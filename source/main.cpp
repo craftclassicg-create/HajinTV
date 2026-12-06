@@ -4509,7 +4509,7 @@ private:
             for (int i = 0; i < shown; ++i) {
                 bool sel = (searchFocusZone_ == 1 && searchRecentIdx_ == i);
                 int cw = std::clamp(text_.measureWidth(text_.small(), recentSearches_[i]) + 28, 64, 170);
-                fillRect(renderer_, cx, cy, cw, 32, sel ? accentSoft_ : {24, 30, 44, 255});
+                fillRect(renderer_, cx, cy, cw, 32, sel ? accentSoft_ : SDL_Color{24, 30, 44, 255});
                 strokeRect(renderer_, cx, cy, cw, 32, sel ? accentBright_ : COL_BORDER);
                 text_.draw(text_.small(), recentSearches_[i], cx + 14, cy + 7,
                            sel ? COL_TEXT : COL_TEXT_MUTED, cw - 24);
