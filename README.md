@@ -4,6 +4,8 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Interface Moderna com Botões e Pílulas Arredondados (`v2.2.0`)**:
+  - Renderizador nativo de cantos arredondados sem sobreposição de alfa (`fillRoundedRect` / `strokeRoundedRect`) aplicado em todas as abas, botões, pílulas de filtro, barras de pesquisa, selos (`AO VIVO`, `FILME`, `SÉRIE`, `FAV`), controles do player, botões de Pular Abertura/Resumo, tela bloqueada e notificações.
 - **Aba Avaliar & Dicas de Melhoria (`Avaliar` / `Feedback`)**:
   - Permite dar **nota de 1 a 5 estrelas** (com feedback visual dinâmico), escolher o motivo (**Está ótimo!**, **Dica de melhoria**, **Reportar erro**, **Pedir recurso**), escolher a **área do app** (**Geral**, **Player**, **Catálogo**, **Ao Vivo**, **Visual**) e escrever comentários com o teclado nativo do Switch (`swkbdShow`).
   - Painel lateral com **média geral de satisfação**, histórico completo de avaliações e dicas salvas no cartão SD (`sdmc:/switch/HajinTV/feedback.tsv`) e suporte opcional a **Webhook (Discord / API)** (`[-]`) para receber feedbacks online em segundo plano.

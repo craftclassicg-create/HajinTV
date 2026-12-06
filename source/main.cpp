@@ -445,6 +445,72 @@ void strokeRect(SDL_Renderer* r, int x, int y, int w, int h, SDL_Color c) {
     SDL_RenderDrawRect(r, &rc);
 }
 
+void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int radius, SDL_Color c) {
+    if (w <= 0 || h <= 0) return;
+    int rad = std::clamp(radius, 0, std::min(w / 2, h / 2));
+    if (rad <= 1) {
+        fillRect(r, x, y, w, h, c);
+        return;
+    }
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    if (h > 2 * rad) {
+        SDL_Rect mid{x, y + rad, w, h - 2 * rad};
+        SDL_RenderFillRect(r, &mid);
+    }
+    double r2 = static_cast<double>(rad * rad);
+    for (int i = 0; i < rad; ++i) {
+        double dy = static_cast<double>(rad - i) - 0.5;
+        double dx = std::sqrt(std::max(0.0, r2 - dy * dy));
+        int inset = std::max(0, rad - static_cast<int>(std::floor(dx + 0.5)));
+        int x0 = x + inset;
+        int x1 = x + w - 1 - inset;
+        if (x0 <= x1) {
+            SDL_RenderDrawLine(r, x0, y + i, x1, y + i);
+            SDL_RenderDrawLine(r, x0, y + h - 1 - i, x1, y + h - 1 - i);
+        }
+    }
+}
+
+void strokeRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int radius, SDL_Color c) {
+    if (w <= 0 || h <= 0) return;
+    int rad = std::clamp(radius, 0, std::min(w / 2, h / 2));
+    if (rad <= 1) {
+        strokeRect(r, x, y, w, h, c);
+        return;
+    }
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    // Straight edges
+    if (w > 2 * rad) {
+        SDL_RenderDrawLine(r, x + rad, y, x + w - 1 - rad, y);
+        SDL_RenderDrawLine(r, x + rad, y + h - 1, x + w - 1 - rad, y + h - 1);
+    }
+    if (h > 2 * rad) {
+        SDL_RenderDrawLine(r, x, y + rad, x, y + h - 1 - rad);
+        SDL_RenderDrawLine(r, x + w - 1, y + rad, x + w - 1, y + h - 1 - rad);
+    }
+    // 4 smooth connected rounded corners
+    double r2 = static_cast<double>(rad * rad);
+    auto calcInset = [&](int row) -> int {
+        if (row >= rad) return 0;
+        double dy = static_cast<double>(rad - row) - 0.5;
+        double dx = std::sqrt(std::max(0.0, r2 - dy * dy));
+        return std::max(0, rad - static_cast<int>(std::floor(dx + 0.5)));
+    };
+    for (int i = 0; i < rad; ++i) {
+        int ins = calcInset(i);
+        int nxt = (i + 1 < rad) ? calcInset(i + 1) : 0;
+        int segStart = std::min(ins, nxt);
+        int segEnd = std::max(ins, nxt);
+        if (segEnd > segStart) --segEnd;
+        // Top-left & Top-right
+        SDL_RenderDrawLine(r, x + segStart, y + i, x + segEnd, y + i);
+        SDL_RenderDrawLine(r, x + w - 1 - segEnd, y + i, x + w - 1 - segStart, y + i);
+        // Bottom-left & Bottom-right
+        SDL_RenderDrawLine(r, x + segStart, y + h - 1 - i, x + segEnd, y + h - 1 - i);
+        SDL_RenderDrawLine(r, x + w - 1 - segEnd, y + h - 1 - i, x + w - 1 - segStart, y + h - 1 - i);
+    }
+}
+
 void fillCircle(SDL_Renderer* r, int cx, int cy, int radius, SDL_Color c) {
     SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
     for (int dy = -radius; dy <= radius; ++dy) {
@@ -520,10 +586,10 @@ void drawBadge(SDL_Renderer* r,
                SDL_Color fg,
                int& outNextX) {
     int tw = tr.measureWidth(tr.small(), label);
-    int bw = tw + 14;
+    int bw = tw + 16;
     int bh = 22;
-    fillRect(r, x, y, bw, bh, bg);
-    tr.draw(tr.small(), label, x + 7, y + 3, fg);
+    fillRoundedRect(r, x, y, bw, bh, bh / 2, bg);
+    tr.draw(tr.small(), label, x + 8, y + 3, fg);
     outNextX = x + bw + 8;
 }
 
@@ -4865,34 +4931,34 @@ private:
             bool active = (currentTab_ == t);
             int tabX = tabPosX(i);
 
-            fillRect(renderer_, tabX, 16, TAB_W, 42, active ? accentSoft_ : COL_PANEL);
+            fillRoundedRect(renderer_, tabX, 16, TAB_W, 42, 12, active ? accentSoft_ : COL_PANEL);
             if (active) {
                 Uint8 glowA = static_cast<Uint8>(26 + tabPulse * 28);
-                fillRect(renderer_, tabX + 1, 17, TAB_W - 2, 40,
-                         SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
+                fillRoundedRect(renderer_, tabX + 1, 17, TAB_W - 2, 40, 11,
+                                SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
                 if (tabSweep >= 0.0) {
                     int swX = tabX + static_cast<int>(tabSweep * (TAB_W - 18));
                     Uint8 swA = static_cast<Uint8>((1.0 - tabSweep) * 140.0);
-                    fillRect(renderer_, swX, 16, 18, 42, SDL_Color{255, 255, 255, swA});
+                    fillRoundedRect(renderer_, swX, 18, 18, 38, 8, SDL_Color{255, 255, 255, swA});
                 }
-                strokeRect(renderer_, tabX, 16, TAB_W, 42, accentBright_);
+                strokeRoundedRect(renderer_, tabX, 16, TAB_W, 42, 12, accentBright_);
             } else {
-                strokeRect(renderer_, tabX, 16, TAB_W, 42, COL_BORDER);
+                strokeRoundedRect(renderer_, tabX, 16, TAB_W, 42, 12, COL_BORDER);
             }
             text_.draw(text_.small(), tabLabel(t), tabX + TAB_W / 2, 28,
                        active ? COL_TEXT : COL_TEXT_MUTED, 0, true);
         }
 
         int indX = static_cast<int>(std::round(tabIndicatorX_));
-        fillRect(renderer_, indX, 55, TAB_W, 4, accent_);
-        fillRect(renderer_, indX + 16, 54, TAB_W - 32, 2, accentBright_);
+        fillRoundedRect(renderer_, indX + 8, 55, TAB_W - 16, 4, 2, accent_);
+        fillRoundedRect(renderer_, indX + 18, 54, TAB_W - 36, 2, 1, accentBright_);
 
         // Quick-search pill on top right (opens Search tab + Switch keyboard!)
         int sx = 1082, sy = 16, sw = 182, sh = 42;
         const std::string& activeQ = (currentTab_ == AppTab::Search) ? globalSearchQuery_ : searchQuery_;
         bool hasQuery = !activeQ.empty();
-        fillRect(renderer_, sx, sy, sw, sh, hasQuery ? accentSoft_ : COL_PANEL);
-        strokeRect(renderer_, sx, sy, sw, sh, hasQuery ? accentBright_ : COL_BORDER);
+        fillRoundedRect(renderer_, sx, sy, sw, sh, 21, hasQuery ? accentSoft_ : COL_PANEL);
+        strokeRoundedRect(renderer_, sx, sy, sw, sh, 21, hasQuery ? accentBright_ : COL_BORDER);
         drawSearchIcon(renderer_, sx + 18, sy + 19, 6, hasQuery ? COL_TEXT : COL_TEXT_MUTED);
         std::string searchLabel = hasQuery
                                       ? activeQ
@@ -4953,8 +5019,8 @@ private:
         // LEFT COLUMN: Interactive Rating & Suggestions Form (x: 40..720, y: 152..622)
         // =========================================================================
         const int lx = 40, ly = 150, lw = 680, lh = 474;
-        fillRect(renderer_, lx, ly, lw, lh, COL_SURFACE);
-        strokeRect(renderer_, lx, ly, lw, lh, (feedbackPane_ == 0) ? accent_ : COL_BORDER);
+        fillRoundedRect(renderer_, lx, ly, lw, lh, 14, COL_SURFACE);
+        strokeRoundedRect(renderer_, lx, ly, lw, lh, 14, (feedbackPane_ == 0) ? accent_ : COL_BORDER);
 
         // Row 0: 1..5 Star Rating
         bool r0Focus = (feedbackPane_ == 0 && feedbackRow_ == 0);
@@ -4967,15 +5033,15 @@ private:
             int sy = ly + 34;
             bool filled = (i < feedbackRating_);
             bool isSelectedStar = (r0Focus && i == feedbackRating_ - 1);
-            fillRect(renderer_, sx, sy, 58, 46,
-                     filled ? SDL_Color{56, 44, 16, 255} : COL_PANEL);
+            fillRoundedRect(renderer_, sx, sy, 58, 46, 12,
+                            filled ? SDL_Color{56, 44, 16, 255} : COL_PANEL);
             if (isSelectedStar) {
                 Uint8 ga = static_cast<Uint8>(30 + pulse * 30);
-                fillRect(renderer_, sx + 1, sy + 1, 56, 44, SDL_Color{COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, ga});
-                strokeRect(renderer_, sx, sy, 58, 46, COL_GOLD);
-                strokeRect(renderer_, sx + 1, sy + 1, 56, 44, COL_GOLD);
+                fillRoundedRect(renderer_, sx + 1, sy + 1, 56, 44, 11, SDL_Color{COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, ga});
+                strokeRoundedRect(renderer_, sx, sy, 58, 46, 12, COL_GOLD);
+                strokeRoundedRect(renderer_, sx + 1, sy + 1, 56, 44, 11, COL_GOLD);
             } else {
-                strokeRect(renderer_, sx, sy, 58, 46, filled ? SDL_Color{180, 140, 24, 255} : COL_BORDER);
+                strokeRoundedRect(renderer_, sx, sy, 58, 46, 12, filled ? SDL_Color{180, 140, 24, 255} : COL_BORDER);
             }
             text_.draw(text_.heading(), filled ? "★" : "☆", sx + 29, sy + 5,
                        filled ? COL_GOLD : COL_TEXT_DIM, 0, true);
@@ -4985,8 +5051,8 @@ private:
 
         // Dynamic mood badge next to the 5 stars
         int moodX = lx + 356;
-        fillRect(renderer_, moodX, ly + 34, 306, 46, COL_PANEL);
-        strokeRect(renderer_, moodX, ly + 34, 306, 46, r0Focus ? accentBright_ : COL_BORDER);
+        fillRoundedRect(renderer_, moodX, ly + 34, 306, 46, 12, COL_PANEL);
+        strokeRoundedRect(renderer_, moodX, ly + 34, 306, 46, 12, r0Focus ? accentBright_ : COL_BORDER);
         std::string scoreTxt = std::to_string(feedbackRating_) + "/5  •  " + feedbackRatingMood(feedbackRating_);
         text_.draw(text_.body(), scoreTxt, moodX + 14, ly + 46,
                    feedbackRating_ >= 4 ? COL_GOLD : COL_TEXT, 282);
@@ -5004,9 +5070,9 @@ private:
             int ky = ly + 116;
             SDL_Color bg = active ? accentSoft_ : COL_PANEL;
             SDL_Color bd = active ? (r1Focus ? accentBright_ : accent_) : COL_BORDER;
-            fillRect(renderer_, kx, ky, kw, 38, bg);
-            strokeRect(renderer_, kx, ky, kw, 38, bd);
-            if (active && r1Focus) strokeRect(renderer_, kx + 1, ky + 1, kw - 2, 36, accentBright_);
+            fillRoundedRect(renderer_, kx, ky, kw, 38, 19, bg);
+            strokeRoundedRect(renderer_, kx, ky, kw, 38, 19, bd);
+            if (active && r1Focus) strokeRoundedRect(renderer_, kx + 1, ky + 1, kw - 2, 36, 18, accentBright_);
             text_.draw(text_.small(), feedbackKindLabel(feedbackKindKey(i)),
                        kx + kw / 2, ky + 10, active ? COL_TEXT : COL_TEXT_MUTED, kw - 10, true);
             kx += kw + 10;
@@ -5023,10 +5089,10 @@ private:
             bool active = (feedbackAreaIdx_ == i);
             int aw = 122;
             int ay = ly + 194;
-            fillRect(renderer_, ax, ay, aw, 36, active ? accentSoft_ : COL_PANEL);
-            strokeRect(renderer_, ax, ay, aw, 36,
-                       active ? (r2Focus ? accentBright_ : accent_) : COL_BORDER);
-            if (active && r2Focus) strokeRect(renderer_, ax + 1, ay + 1, aw - 2, 34, accentBright_);
+            fillRoundedRect(renderer_, ax, ay, aw, 36, 18, active ? accentSoft_ : COL_PANEL);
+            strokeRoundedRect(renderer_, ax, ay, aw, 36, 18,
+                              active ? (r2Focus ? accentBright_ : accent_) : COL_BORDER);
+            if (active && r2Focus) strokeRoundedRect(renderer_, ax + 1, ay + 1, aw - 2, 34, 17, accentBright_);
             text_.draw(text_.small(), feedbackAreaLabel(i),
                        ax + aw / 2, ay + 9, active ? COL_TEXT : COL_TEXT_MUTED, aw - 10, true);
             ax += aw + 9;
@@ -5040,9 +5106,9 @@ private:
                    lx + 18, ly + 244, r3Focus ? accentBright_ : COL_TEXT_MUTED);
 
         int mx = lx + 16, my = ly + 266, mw = lw - 32, mh = 114;
-        fillRect(renderer_, mx, my, mw, mh, {14, 19, 30, 255});
-        strokeRect(renderer_, mx, my, mw, mh, r3Focus ? accentBright_ : COL_BORDER);
-        if (r3Focus) strokeRect(renderer_, mx + 1, my + 1, mw - 2, mh - 2, accent_);
+        fillRoundedRect(renderer_, mx, my, mw, mh, 12, {14, 19, 30, 255});
+        strokeRoundedRect(renderer_, mx, my, mw, mh, 12, r3Focus ? accentBright_ : COL_BORDER);
+        if (r3Focus) strokeRoundedRect(renderer_, mx + 1, my + 1, mw - 2, mh - 2, 11, accent_);
 
         if (feedbackDraftMessage_.empty()) {
             drawWrappedLines(text_.body(),
@@ -5057,24 +5123,24 @@ private:
         int ccw = text_.measureWidth(text_.small(), charCnt);
         text_.draw(text_.small(), charCnt, mx + mw - ccw - 12, my + mh - 22, COL_TEXT_DIM);
 
-        // Row 4: Primary Submit button + Clear button
+        // Row 4: Primary Submit button + Clear button (sleek pill buttons!)
         bool r4Focus = (feedbackPane_ == 0 && feedbackRow_ == 4);
         int by = ly + 400;
         bool subSel = (r4Focus && feedbackBtnIdx_ == 0);
-        fillRect(renderer_, lx + 16, by, 300, 52, subSel ? accent_ : accentSoft_);
+        fillRoundedRect(renderer_, lx + 16, by, 300, 52, 24, subSel ? accent_ : accentSoft_);
         if (subSel) {
             Uint8 ga = static_cast<Uint8>(26 + pulse * 30);
-            fillRect(renderer_, lx + 17, by + 1, 298, 50, SDL_Color{255, 255, 255, ga});
-            strokeRect(renderer_, lx + 16, by, 300, 52, COL_TEXT);
+            fillRoundedRect(renderer_, lx + 17, by + 1, 298, 50, 23, SDL_Color{255, 255, 255, ga});
+            strokeRoundedRect(renderer_, lx + 16, by, 300, 52, 24, COL_TEXT);
         } else {
-            strokeRect(renderer_, lx + 16, by, 300, 52, accentBright_);
+            strokeRoundedRect(renderer_, lx + 16, by, 300, 52, 24, accentBright_);
         }
         text_.draw(text_.heading(), tr("✓ Enviar Avaliação", "✓ Submit Feedback"),
                    lx + 166, by + 13, COL_TEXT, 0, true);
 
         bool clrSel = (r4Focus && feedbackBtnIdx_ == 1);
-        fillRect(renderer_, lx + 332, by, 144, 52, clrSel ? SDL_Color{76, 30, 42, 255} : COL_PANEL);
-        strokeRect(renderer_, lx + 332, by, 144, 52, clrSel ? COL_LIVE_RED : COL_BORDER);
+        fillRoundedRect(renderer_, lx + 332, by, 144, 52, 24, clrSel ? SDL_Color{76, 30, 42, 255} : COL_PANEL);
+        strokeRoundedRect(renderer_, lx + 332, by, 144, 52, 24, clrSel ? COL_LIVE_RED : COL_BORDER);
         text_.draw(text_.body(), tr("Limpar", "Clear"), lx + 404, by + 15,
                    clrSel ? COL_TEXT : COL_TEXT_MUTED, 0, true);
 
@@ -5092,8 +5158,8 @@ private:
         const int rx = 744, rw = 496;
 
         // Summary card (y: 150..254)
-        fillRect(renderer_, rx, 150, rw, 104, COL_SURFACE);
-        strokeRect(renderer_, rx, 150, rw, 104, COL_BORDER);
+        fillRoundedRect(renderer_, rx, 150, rw, 104, 14, COL_SURFACE);
+        strokeRoundedRect(renderer_, rx, 150, rw, 104, 14, COL_BORDER);
 
         double avgRating = 0.0;
         if (!feedbacks_.empty()) {
@@ -5117,18 +5183,18 @@ private:
 
         // Optional Webhook pill button (top right of summary card)
         bool whActive = hajin::isHttpUrl(config_.feedbackWebhookUrl);
-        fillRect(renderer_, rx + rw - 180, 158, 164, 30, whActive ? SDL_Color{18, 56, 38, 255} : COL_PANEL);
-        strokeRect(renderer_, rx + rw - 180, 158, 164, 30, whActive ? COL_GREEN : COL_BORDER);
+        fillRoundedRect(renderer_, rx + rw - 180, 158, 164, 30, 15, whActive ? SDL_Color{18, 56, 38, 255} : COL_PANEL);
+        strokeRoundedRect(renderer_, rx + rw - 180, 158, 164, 30, 15, whActive ? COL_GREEN : COL_BORDER);
         text_.draw(text_.small(),
                    whActive ? tr("● Webhook OK [-]", "● Webhook ON [-]")
                             : tr("Webhook [-] (opc.)", "Webhook [-] (opt.)"),
                    rx + rw - 98, 164, whActive ? COL_GREEN : COL_TEXT_MUTED, 154, true);
 
         // Satisfaction bar at bottom of summary card
-        fillRect(renderer_, rx + 20, 232, rw - 40, 6, COL_PANEL);
+        fillRoundedRect(renderer_, rx + 20, 232, rw - 40, 6, 3, COL_PANEL);
         if (!feedbacks_.empty()) {
             int barW = static_cast<int>((rw - 40) * std::clamp(avgRating / 5.0, 0.0, 1.0));
-            fillRect(renderer_, rx + 20, 232, barW, 6, COL_GOLD);
+            fillRoundedRect(renderer_, rx + 20, 232, barW, 6, 3, COL_GOLD);
         }
 
         // Saved Reviews list header
@@ -5137,8 +5203,8 @@ private:
                    rx, 268, (feedbackPane_ == 1) ? accentBright_ : COL_TEXT);
 
         if (feedbacks_.empty()) {
-            fillRect(renderer_, rx, 302, rw, 150, COL_SURFACE);
-            strokeRect(renderer_, rx, 302, rw, 150, COL_BORDER);
+            fillRoundedRect(renderer_, rx, 302, rw, 150, 14, COL_SURFACE);
+            strokeRoundedRect(renderer_, rx, 302, rw, 150, 14, COL_BORDER);
             text_.draw(text_.body(),
                        tr("Nenhuma avaliação enviada ainda!", "No feedback submitted yet!"),
                        rx + rw / 2, 348, COL_TEXT, 0, true);
@@ -5155,9 +5221,8 @@ private:
                 bool sel = (feedbackPane_ == 1 && idx == feedbackSelectedIdx_);
                 int cy = 302 + i * 116;
 
-                fillRect(renderer_, rx, cy, rw, 104, sel ? COL_CARD_FOCUS : COL_CARD);
-                strokeRect(renderer_, rx, cy, rw, 104, sel ? accentBright_ : COL_BORDER);
-                if (sel) fillRect(renderer_, rx, cy, 4, 104, accentBright_);
+                fillRoundedRect(renderer_, rx, cy, rw, 104, 12, sel ? COL_CARD_FOCUS : COL_CARD);
+                strokeRoundedRect(renderer_, rx, cy, rw, 104, 12, sel ? accentBright_ : COL_BORDER);
 
                 // Stars + kind badge + area badge + date
                 std::string stars;
@@ -5190,7 +5255,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v2.1.0");
+            "HajinTV v2.2.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -5206,15 +5271,15 @@ private:
 
         int bx = 240, by = 136, bw = 800, bh = 48;
         bool barFocused = (searchFocusZone_ == 0);
-        fillRect(renderer_, bx, by, bw, bh, {18, 24, 38, 255});
+        fillRoundedRect(renderer_, bx, by, bw, bh, 24, {18, 24, 38, 255});
         if (barFocused) {
             Uint8 glowA = static_cast<Uint8>(20 + pulse * 24);
-            fillRect(renderer_, bx + 1, by + 1, bw - 2, bh - 2,
-                     SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
-            strokeRect(renderer_, bx, by, bw, bh, accentBright_);
-            strokeRect(renderer_, bx + 1, by + 1, bw - 2, bh - 2, accent_);
+            fillRoundedRect(renderer_, bx + 1, by + 1, bw - 2, bh - 2, 23,
+                            SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
+            strokeRoundedRect(renderer_, bx, by, bw, bh, 24, accentBright_);
+            strokeRoundedRect(renderer_, bx + 1, by + 1, bw - 2, bh - 2, 23, accent_);
         } else {
-            strokeRect(renderer_, bx, by, bw, bh, COL_BORDER);
+            strokeRoundedRect(renderer_, bx, by, bw, bh, 24, COL_BORDER);
         }
 
         // Magnifying glass icon inside left of bar
@@ -5227,10 +5292,10 @@ private:
                        bx + 50, by + 13, COL_TEXT_DIM, bw - 190);
             std::string typeHint = tr("[A] Digitar", "[A] Type");
             int tw = text_.measureWidth(text_.small(), typeHint);
-            fillRect(renderer_, bx + bw - tw - 26, by + 11, tw + 16, 26,
-                     barFocused ? accentSoft_ : COL_SURFACE);
-            strokeRect(renderer_, bx + bw - tw - 26, by + 11, tw + 16, 26,
-                       barFocused ? accentBright_ : COL_BORDER);
+            fillRoundedRect(renderer_, bx + bw - tw - 26, by + 11, tw + 16, 26, 13,
+                            barFocused ? accentSoft_ : COL_SURFACE);
+            strokeRoundedRect(renderer_, bx + bw - tw - 26, by + 11, tw + 16, 26, 13,
+                              barFocused ? accentBright_ : COL_BORDER);
             text_.draw(text_.small(), typeHint, bx + bw - tw - 18, by + 15,
                        barFocused ? COL_TEXT : COL_TEXT_MUTED);
         } else {
@@ -5238,8 +5303,8 @@ private:
             // Clear pill inside right side of bar
             std::string clrTxt = tr("× Limpar [Y]", "× Clear [Y]");
             int cw = text_.measureWidth(text_.small(), clrTxt);
-            fillRect(renderer_, bx + bw - cw - 24, by + 11, cw + 14, 26, {48, 26, 36, 255});
-            strokeRect(renderer_, bx + bw - cw - 24, by + 11, cw + 14, 26, {239, 68, 68, 190});
+            fillRoundedRect(renderer_, bx + bw - cw - 24, by + 11, cw + 14, 26, 13, {48, 26, 36, 255});
+            strokeRoundedRect(renderer_, bx + bw - cw - 24, by + 11, cw + 14, 26, 13, {239, 68, 68, 190});
             text_.draw(text_.small(), clrTxt, bx + bw - cw - 17, by + 15, {252, 165, 165, 255});
         }
 
@@ -5258,8 +5323,8 @@ private:
             for (int i = 0; i < shown; ++i) {
                 bool sel = (searchFocusZone_ == 1 && searchRecentIdx_ == i);
                 int cw = std::clamp(text_.measureWidth(text_.small(), recentSearches_[i]) + 28, 64, 170);
-                fillRect(renderer_, cx, cy, cw, 32, sel ? accentSoft_ : SDL_Color{24, 30, 44, 255});
-                strokeRect(renderer_, cx, cy, cw, 32, sel ? accentBright_ : COL_BORDER);
+                fillRoundedRect(renderer_, cx, cy, cw, 32, 16, sel ? accentSoft_ : SDL_Color{24, 30, 44, 255});
+                strokeRoundedRect(renderer_, cx, cy, cw, 32, 16, sel ? accentBright_ : COL_BORDER);
                 text_.draw(text_.small(), recentSearches_[i], cx + 14, cy + 7,
                            sel ? COL_TEXT : COL_TEXT_MUTED, cw - 24);
                 cx += cw + 10;
@@ -5268,8 +5333,8 @@ private:
             bool clrSel = (searchFocusZone_ == 1 && searchRecentIdx_ >= shown);
             std::string clrLabel = tr("Limpar", "Clear");
             int clrw = text_.measureWidth(text_.small(), clrLabel) + 28;
-            fillRect(renderer_, cx, cy, clrw, 32, clrSel ? SDL_Color{110, 32, 46, 255} : SDL_Color{32, 36, 50, 255});
-            strokeRect(renderer_, cx, cy, clrw, 32, clrSel ? COL_LIVE_RED : COL_BORDER);
+            fillRoundedRect(renderer_, cx, cy, clrw, 32, 16, clrSel ? SDL_Color{110, 32, 46, 255} : SDL_Color{32, 36, 50, 255});
+            strokeRoundedRect(renderer_, cx, cy, clrw, 32, 16, clrSel ? COL_LIVE_RED : COL_BORDER);
             text_.draw(text_.small(), clrLabel, cx + 14, cy + 7,
                        clrSel ? COL_TEXT : COL_TEXT_MUTED);
         }
@@ -5291,8 +5356,8 @@ private:
                 bool active = (searchFilter_ == i);
                 std::string lbl = std::string(filterNames[i]) + " (" + std::to_string(searchCounts_[i]) + ")";
                 int fw = text_.measureWidth(text_.small(), lbl) + 28;
-                fillRect(renderer_, fx, fy, fw, 32, active ? accent_ : COL_PANEL);
-                strokeRect(renderer_, fx, fy, fw, 32, active ? accentBright_ : COL_BORDER);
+                fillRoundedRect(renderer_, fx, fy, fw, 32, 16, active ? accent_ : COL_PANEL);
+                strokeRoundedRect(renderer_, fx, fy, fw, 32, 16, active ? accentBright_ : COL_BORDER);
                 text_.draw(text_.small(), lbl, fx + 14, fy + 7,
                            active ? COL_TEXT : COL_TEXT_MUTED);
                 fx += fw + 10;
@@ -5453,7 +5518,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v2.1.0");
+            "HajinTV v2.2.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -5511,7 +5576,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v2.1.0");
+                         "HajinTV v2.2.0");
             return;
         }
 
@@ -5631,7 +5696,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.1.0");
+                     "HajinTV v2.2.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -5652,24 +5717,24 @@ private:
                    148 + slideX, 118, COL_TEXT_MUTED, 1080);
 
         // 2. Dark Horizontal Sub-Navigation Bar (Catálogo | Filmes | Séries | Animes | Doramas | Novelas | Kids + Buscar)
-        fillRect(renderer_, 28, 150, SCREEN_W - 56, 44, {16, 21, 33, 240});
-        strokeRect(renderer_, 28, 150, SCREEN_W - 56, 44, COL_BORDER);
+        fillRoundedRect(renderer_, 28, 150, SCREEN_W - 56, 44, 22, {16, 21, 33, 240});
+        strokeRoundedRect(renderer_, 28, 150, SCREEN_W - 56, 44, 22, COL_BORDER);
 
         int px = 38;
         for (int i = 0; i < NUM_CATALOG_SUBS; ++i) {
             auto sub = static_cast<CatalogSubView>(i);
             bool active = (catalogSubView_ == sub);
             int pw = 104;
-            fillRect(renderer_, px, 157, pw, 30, active ? COL_TEXT : SDL_Color{22, 29, 44, 220});
-            if (!active) strokeRect(renderer_, px, 157, pw, 30, COL_BORDER);
+            fillRoundedRect(renderer_, px, 157, pw, 30, 15, active ? COL_TEXT : SDL_Color{22, 29, 44, 220});
+            if (!active) strokeRoundedRect(renderer_, px, 157, pw, 30, 15, COL_BORDER);
             text_.draw(text_.small(), catalogSubLabel(sub), px + pw / 2, 163,
                        active ? SDL_Color{10, 13, 20, 255} : COL_TEXT_MUTED, 0, true);
             px += pw + 8;
         }
 
         // Inline search pill inside sub-bar
-        fillRect(renderer_, 990, 157, 250, 30, searchQuery_.empty() ? COL_PANEL : accentSoft_);
-        strokeRect(renderer_, 990, 157, 250, 30, searchQuery_.empty() ? COL_BORDER : accentBright_);
+        fillRoundedRect(renderer_, 990, 157, 250, 30, 15, searchQuery_.empty() ? COL_PANEL : accentSoft_);
+        strokeRoundedRect(renderer_, 990, 157, 250, 30, 15, searchQuery_.empty() ? COL_BORDER : accentBright_);
         text_.draw(text_.small(),
                    searchQuery_.empty() ? tr("Buscar título... [X]", "Search title... [X]") : searchQuery_,
                    1002, 163, searchQuery_.empty() ? COL_TEXT_DIM : COL_TEXT, 226);
@@ -5817,7 +5882,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v2.1.0");
+                         "HajinTV v2.2.0");
             return;
         }
 
@@ -5997,8 +6062,8 @@ private:
         // Left Translucent "Canais" Drawer (EXACTLY like the SaimoTV screenshot!)
         if (!liveFullscreen_ && liveSidebarOpen_) {
             const int sx = 14, sy = 82, sw = 326, sh = 576;
-            fillRect(renderer_, sx, sy, sw, sh, {11, 14, 22, 232});
-            strokeRect(renderer_, sx, sy, sw, sh, {46, 58, 86, 210});
+            fillRoundedRect(renderer_, sx, sy, sw, sh, 16, {11, 14, 22, 232});
+            strokeRoundedRect(renderer_, sx, sy, sw, sh, 16, {46, 58, 86, 210});
 
             text_.draw(text_.title(), tr("Canais", "Channels"), sx + 16, sy + 12, COL_TEXT);
             int totalCh = static_cast<int>(liveFilteredIndices_.size());
@@ -6010,8 +6075,8 @@ private:
             text_.draw(text_.small(), totStr, sx + sw - 16 - totW, sy + 20, COL_TEXT_DIM);
             text_.draw(text_.small(), curStr, sx + sw - 16 - totW - curW, sy + 20, accentBright_);
 
-            fillRect(renderer_, sx + 12, sy + 46, sw - 24, 30, {22, 28, 42, 235});
-            strokeRect(renderer_, sx + 12, sy + 46, sw - 24, 30, COL_BORDER);
+            fillRoundedRect(renderer_, sx + 12, sy + 46, sw - 24, 30, 15, {22, 28, 42, 235});
+            strokeRoundedRect(renderer_, sx + 12, sy + 46, sw - 24, 30, 15, COL_BORDER);
             std::string sTxt = searchQuery_.empty()
                                    ? tr("Buscar canal... [X]", "Search channel... [X]")
                                    : searchQuery_;
@@ -6025,8 +6090,8 @@ private:
                 std::string lbl = liveCategories_[i];
                 int pw = std::min(112, text_.measureWidth(text_.small(), lbl) + 20);
                 if (px + pw > sx + sw - 10) break;
-                fillRect(renderer_, px, py, pw, 26, active ? COL_TEXT : SDL_Color{26, 33, 49, 230});
-                if (!active) strokeRect(renderer_, px, py, pw, 26, COL_BORDER);
+                fillRoundedRect(renderer_, px, py, pw, 26, 13, active ? COL_TEXT : SDL_Color{26, 33, 49, 230});
+                if (!active) strokeRoundedRect(renderer_, px, py, pw, 26, 13, COL_BORDER);
                 text_.draw(text_.small(), lbl, px + pw / 2, py + 4,
                            active ? SDL_Color{10, 13, 20, 255} : COL_TEXT_MUTED, pw - 8, true);
                 px += pw + 6;
@@ -6043,11 +6108,10 @@ private:
                 bool playingNow = liveInlinePlaying_ && (static_cast<int>(chIdx) == livePlayingChannelIdx_);
 
                 if (sel) {
-                    fillRect(renderer_, sx + 10, rowY, sw - 20, 46, {24, 36, 52, 235});
-                    strokeRect(renderer_, sx + 10, rowY, sw - 20, 46, accent_);
-                    fillRect(renderer_, sx + 10, rowY, 4, 46, accentBright_);
+                    fillRoundedRect(renderer_, sx + 10, rowY, sw - 20, 46, 10, {24, 36, 52, 235});
+                    strokeRoundedRect(renderer_, sx + 10, rowY, sw - 20, 46, 10, accent_);
                 } else if (playingNow) {
-                    fillRect(renderer_, sx + 10, rowY, sw - 20, 46, {18, 26, 40, 210});
+                    fillRoundedRect(renderer_, sx + 10, rowY, sw - 20, 46, 10, {18, 26, 40, 210});
                 }
 
                 char numBuf[12];
@@ -6093,19 +6157,19 @@ private:
             fillRect(renderer_, 0, SCREEN_H - 54, SCREEN_W, 54, {9, 12, 19, 228});
             fillRect(renderer_, 0, SCREEN_H - 54, SCREEN_W, 1, COL_BORDER);
 
-            fillRect(renderer_, 18, SCREEN_H - 42, 48, 30, !liveFullscreen_ ? accentSoft_ : COL_PANEL);
-            strokeRect(renderer_, 18, SCREEN_H - 42, 48, 30, !liveFullscreen_ ? accent_ : COL_BORDER);
+            fillRoundedRect(renderer_, 18, SCREEN_H - 42, 48, 30, 12, !liveFullscreen_ ? accentSoft_ : COL_PANEL);
+            strokeRoundedRect(renderer_, 18, SCREEN_H - 42, 48, 30, 12, !liveFullscreen_ ? accent_ : COL_BORDER);
             fillRect(renderer_, 32, SCREEN_H - 34, 20, 2, COL_TEXT);
             fillRect(renderer_, 32, SCREEN_H - 28, 20, 2, COL_TEXT);
             fillRect(renderer_, 32, SCREEN_H - 22, 20, 2, COL_TEXT);
 
-            fillRect(renderer_, 76, SCREEN_H - 42, 46, 30, COL_PANEL);
-            strokeRect(renderer_, 76, SCREEN_H - 42, 46, 30, COL_BORDER);
+            fillRoundedRect(renderer_, 76, SCREEN_H - 42, 46, 30, 12, COL_PANEL);
+            strokeRoundedRect(renderer_, 76, SCREEN_H - 42, 46, 30, 12, COL_BORDER);
             if (st == hajin::PlayerState::Paused) drawPlayIcon(renderer_, 99, SCREEN_H - 27, 12, COL_TEXT);
             else drawPauseIcon(renderer_, 99, SCREEN_H - 27, 12, COL_TEXT);
 
-            fillRect(renderer_, 130, SCREEN_H - 42, 46, 30, COL_PANEL);
-            strokeRect(renderer_, 130, SCREEN_H - 42, 46, 30, COL_BORDER);
+            fillRoundedRect(renderer_, 130, SCREEN_H - 42, 46, 30, 12, COL_PANEL);
+            strokeRoundedRect(renderer_, 130, SCREEN_H - 42, 46, 30, 12, COL_BORDER);
             text_.draw(text_.small(), ">>", 153, SCREEN_H - 36, COL_TEXT, 0, true);
 
             int bx = 192;
@@ -6136,8 +6200,8 @@ private:
             int rhw = text_.measureWidth(text_.small(), rHint);
             text_.draw(text_.small(), rHint, SCREEN_W - 156 - rhw, SCREEN_H - 35, COL_TEXT_DIM);
 
-            fillRect(renderer_, SCREEN_W - 140, SCREEN_H - 42, 122, 30, accentSoft_);
-            strokeRect(renderer_, SCREEN_W - 140, SCREEN_H - 42, 122, 30, accent_);
+            fillRoundedRect(renderer_, SCREEN_W - 140, SCREEN_H - 42, 122, 30, 15, accentSoft_);
+            strokeRoundedRect(renderer_, SCREEN_W - 140, SCREEN_H - 42, 122, 30, 15, accent_);
             text_.draw(text_.small(),
                        liveFullscreen_ ? tr("Canais [B]", "List [B]") : tr("Tela Cheia", "Fullscreen"),
                        SCREEN_W - 79, SCREEN_H - 35, COL_TEXT, 0, true);
@@ -6200,14 +6264,14 @@ private:
             text_.draw(text_.hero(), heroTitle, 36, 128, COL_TEXT, 960);
             text_.draw(text_.body(), heroDesc, 36, 174, COL_TEXT_MUTED, 920);
 
-            fillRect(renderer_, 36, 212, 214, 42, accent_);
+            fillRoundedRect(renderer_, 36, 212, 214, 42, 21, accent_);
             drawPlayIcon(renderer_, 62, 233, 15, COL_TEXT);
             text_.draw(text_.body(),
                        selItem.isSeries ? tr("Abrir Série", "Open Series") : tr("Assistir Agora", "Watch Now"),
                        82, 222, COL_TEXT);
 
-            fillRect(renderer_, 264, 212, 216, 42, COL_PANEL);
-            strokeRect(renderer_, 264, 212, 216, 42, COL_BORDER);
+            fillRoundedRect(renderer_, 264, 212, 216, 42, 21, COL_PANEL);
+            strokeRoundedRect(renderer_, 264, 212, 216, 42, 21, COL_BORDER);
             text_.draw(text_.small(), tr("[Y] Remover dos Favoritos", "[Y] Remove Favorite"),
                        372, 224, COL_TEXT_MUTED, 0, true);
         } else {
@@ -6234,8 +6298,8 @@ private:
         int px = 36;
         for (int i = 0; i < 3; ++i) {
             bool active = (selectedFavFilter_ == i);
-            fillRect(renderer_, px, 334, pillW[i], 34, active ? accentSoft_ : COL_PANEL);
-            strokeRect(renderer_, px, 334, pillW[i], 34, active ? accentBright_ : COL_BORDER);
+            fillRoundedRect(renderer_, px, 334, pillW[i], 34, 17, active ? accentSoft_ : COL_PANEL);
+            strokeRoundedRect(renderer_, px, 334, pillW[i], 34, 17, active ? accentBright_ : COL_BORDER);
             text_.draw(text_.small(), pillLabels[i], px + pillW[i] / 2, 342,
                        active ? COL_TEXT : COL_TEXT_MUTED, 0, true);
             px += pillW[i] + 10;
@@ -6349,7 +6413,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v2.1.0");
+                     "HajinTV v2.2.0");
     }
 
     void renderHistoryTab() {
@@ -6377,10 +6441,10 @@ private:
         for (int i = 0; i < 3; ++i) {
             bool sel = (selectedHistoryFilter_ == i);
             bool foc = sel && (focusPane_ == FocusPane::Groups);
-            fillRect(renderer_, sideX + 10, fy, sideW - 20, 48,
-                     foc ? COL_CARD_FOCUS : (sel ? accentSoft_ : COL_CARD));
+            fillRoundedRect(renderer_, sideX + 10, fy, sideW - 20, 48, 12,
+                            foc ? COL_CARD_FOCUS : (sel ? accentSoft_ : COL_CARD));
             if (sel) {
-                fillRect(renderer_, sideX + 10, fy, 4, 48, foc ? accentBright_ : accent_);
+                strokeRoundedRect(renderer_, sideX + 10, fy, sideW - 20, 48, 12, foc ? accentBright_ : accent_);
             }
             std::string cntStr = std::to_string(filterCounts[i]);
             int cw = text_.measureWidth(text_.small(), cntStr);
@@ -6495,7 +6559,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.1.0");
+                     "HajinTV v2.2.0");
     }
 
     void renderVisualTab() {
@@ -6581,11 +6645,11 @@ private:
                    lx + 24, 528, langFocused ? accentBright_ : COL_TEXT_DIM);
 
         auto drawLangBtn = [&](int x, const char* label, bool active) {
-            fillRect(renderer_, x, 558, 204, 56, active ? accentSoft_ : COL_PANEL);
-            strokeRect(renderer_, x, 558, 204, 56,
-                       (active || langFocused) ? accent_ : COL_BORDER);
+            fillRoundedRect(renderer_, x, 558, 204, 56, 16, active ? accentSoft_ : COL_PANEL);
+            strokeRoundedRect(renderer_, x, 558, 204, 56, 16,
+                              (active || langFocused) ? accent_ : COL_BORDER);
             if (active) {
-                fillRect(renderer_, x, 610, 204, 4, accent_);
+                fillRoundedRect(renderer_, x + 28, 608, 148, 4, 2, accent_);
             }
             text_.draw(text_.body(), label, x + 102, 575, active ? COL_TEXT : COL_TEXT_MUTED, 0, true);
         };
@@ -6664,7 +6728,7 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.1.0");
+                     "HajinTV v2.2.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -6891,8 +6955,8 @@ private:
         int topSweepW = static_cast<int>(SCREEN_W * heroT);
         fillRect(renderer_, 0, 80, topSweepW, 2, accent_);
 
-        fillRect(renderer_, 28, 22, 118, 38, COL_PANEL);
-        strokeRect(renderer_, 28, 22, 118, 38, COL_BORDER);
+        fillRoundedRect(renderer_, 28, 22, 118, 38, 19, COL_PANEL);
+        strokeRoundedRect(renderer_, 28, 22, 118, 38, 19, COL_BORDER);
         text_.draw(text_.small(), tr("[B] Voltar", "[B] Back"), 87, 32, COL_TEXT, 0, true);
 
         text_.draw(text_.title(), sg.name, 168 + heroSlideX, 24, COL_TEXT, 780);
@@ -6935,14 +6999,14 @@ private:
                 playBtnText = std::string(tr("Continuar ", "Resume ")) + formatTimeSec(hist->positionSec);
             }
         }
-        fillRect(renderer_, 36 + heroSlideX, 236, 252, 48, accent_);
+        fillRoundedRect(renderer_, 36 + heroSlideX, 236, 252, 48, 24, accent_);
         drawPlayIcon(renderer_, 66 + heroSlideX, 260, 18, COL_TEXT);
         text_.draw(text_.body(), playBtnText, 90 + heroSlideX, 249, COL_TEXT);
 
         // Favorite Series button right next to Play button (Prime Video / SaimoTV style!)
         bool seriesFav = isSeriesFavorite(sg);
-        fillRect(renderer_, 302 + heroSlideX, 236, 234, 48, seriesFav ? SDL_Color{66, 52, 14, 255} : COL_PANEL);
-        strokeRect(renderer_, 302 + heroSlideX, 236, 234, 48, seriesFav ? COL_GOLD : COL_BORDER);
+        fillRoundedRect(renderer_, 302 + heroSlideX, 236, 234, 48, 24, seriesFav ? SDL_Color{66, 52, 14, 255} : COL_PANEL);
+        strokeRoundedRect(renderer_, 302 + heroSlideX, 236, 234, 48, 24, seriesFav ? COL_GOLD : COL_BORDER);
         text_.draw(text_.body(),
                    seriesFav ? tr("★ Nos Favoritos [Y]", "★ Favorited [Y]")
                              : tr("☆ Favoritar Série [Y]", "☆ Favorite Series [Y]"),
@@ -6956,9 +7020,8 @@ private:
         for (size_t i = 0; i < sg.seasons.size(); ++i) {
             bool active = (static_cast<int>(i) == selectedSeasonIdx_);
             int sw = 136;
-            fillRect(renderer_, sx, 336, sw, 36, active ? accentSoft_ : COL_PANEL);
-            strokeRect(renderer_, sx, 336, sw, 36, active ? accent_ : COL_BORDER);
-            if (active) fillRect(renderer_, sx, 369, sw, 3, accent_);
+            fillRoundedRect(renderer_, sx, 336, sw, 36, 18, active ? accentSoft_ : COL_PANEL);
+            strokeRoundedRect(renderer_, sx, 336, sw, 36, 18, active ? accent_ : COL_BORDER);
             std::string sLbl = std::string(tr("Temporada ", "Season ")) + std::to_string(sg.seasons[i]);
             text_.draw(text_.small(), sLbl, sx + sw / 2, 345, active ? COL_TEXT : COL_TEXT_MUTED, 0, true);
             sx += sw + 10;
@@ -7083,13 +7146,12 @@ private:
         // Field 0: Canais (Channels)
         bool f0 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 0);
         text_.draw(text_.body(), tr("Canais", "Live Channels"), lx + 24, 180, COL_TEXT);
-        fillRect(renderer_, lx + lw - 108, 178, 84, 26, {48, 18, 24, 255});
-        strokeRect(renderer_, lx + lw - 108, 178, 84, 26, {180, 62, 74, 255});
+        fillRoundedRect(renderer_, lx + lw - 108, 178, 84, 26, 13, {48, 18, 24, 255});
+        strokeRoundedRect(renderer_, lx + lw - 108, 178, 84, 26, 13, {180, 62, 74, 255});
         text_.draw(text_.small(), tr("Apagar [Y]", "Clear [Y]"), lx + lw - 66, 182, {252, 165, 165, 255}, 0, true);
 
-        fillRect(renderer_, lx + 24, 210, lw - 48, 42, f0 ? COL_CARD_FOCUS : COL_PANEL);
-        strokeRect(renderer_, lx + 24, 210, lw - 48, 42, f0 ? accentBright_ : COL_BORDER);
-        if (f0) fillRect(renderer_, lx + 24, 210, 5, 42, accent_);
+        fillRoundedRect(renderer_, lx + 24, 210, lw - 48, 42, 12, f0 ? COL_CARD_FOCUS : COL_PANEL);
+        strokeRoundedRect(renderer_, lx + 24, 210, lw - 48, 42, 12, f0 ? accentBright_ : COL_BORDER);
         text_.draw(text_.body(),
                    config_.channelsSourceUrl.empty()
                        ? tr("(desativado — pressione [A] para digitar o endereço)",
@@ -7106,13 +7168,12 @@ private:
         // Field 1: Filmes e séries (Movies & Series)
         bool f1 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 1);
         text_.draw(text_.body(), tr("Filmes e séries", "Movies & Series"), lx + 24, 290, COL_TEXT);
-        fillRect(renderer_, lx + lw - 108, 288, 84, 26, {48, 18, 24, 255});
-        strokeRect(renderer_, lx + lw - 108, 288, 84, 26, {180, 62, 74, 255});
+        fillRoundedRect(renderer_, lx + lw - 108, 288, 84, 26, 13, {48, 18, 24, 255});
+        strokeRoundedRect(renderer_, lx + lw - 108, 288, 84, 26, 13, {180, 62, 74, 255});
         text_.draw(text_.small(), tr("Apagar [Y]", "Clear [Y]"), lx + lw - 66, 292, {252, 165, 165, 255}, 0, true);
 
-        fillRect(renderer_, lx + 24, 320, lw - 48, 42, f1 ? COL_CARD_FOCUS : COL_PANEL);
-        strokeRect(renderer_, lx + 24, 320, lw - 48, 42, f1 ? accentBright_ : COL_BORDER);
-        if (f1) fillRect(renderer_, lx + 24, 320, 5, 42, accent_);
+        fillRoundedRect(renderer_, lx + 24, 320, lw - 48, 42, 12, f1 ? COL_CARD_FOCUS : COL_PANEL);
+        strokeRoundedRect(renderer_, lx + 24, 320, lw - 48, 42, 12, f1 ? accentBright_ : COL_BORDER);
         text_.draw(text_.body(),
                    config_.vodSourceUrl.empty()
                        ? tr("(desativado — pressione [A] para digitar o endereço)",
@@ -7126,16 +7187,16 @@ private:
                       "Movies, series, anime & drama catalog (ex: https://filmes-saimo.pages.dev/)"),
                    lx + 24, 367, COL_TEXT_DIM, lw - 48);
 
-        // Action 2: Salvar e Carregar (White prominent button like SaimoTV!) & Action 3: Restaurar Padrão
+        // Action 2: Salvar e Carregar (White rounded pill button like SaimoTV!) & Action 3: Restaurar Padrão
         bool f2 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 2);
-        fillRect(renderer_, lx + 24, 398, 268, 46, f2 ? COL_TEXT : accent_);
-        strokeRect(renderer_, lx + 24, 398, 268, 46, f2 ? accentBright_ : accent_);
+        fillRoundedRect(renderer_, lx + 24, 398, 268, 46, 23, f2 ? COL_TEXT : accent_);
+        strokeRoundedRect(renderer_, lx + 24, 398, 268, 46, 23, f2 ? accentBright_ : accent_);
         text_.draw(text_.body(), tr("Salvar e Carregar", "Save & Load"),
                    lx + 158, 410, f2 ? SDL_Color{10, 13, 20, 255} : COL_TEXT, 0, true);
 
         bool f3 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 3);
-        fillRect(renderer_, lx + 308, 398, 294, 46, f3 ? COL_CARD_FOCUS : COL_PANEL);
-        strokeRect(renderer_, lx + 308, 398, 294, 46, f3 ? accentBright_ : COL_BORDER);
+        fillRoundedRect(renderer_, lx + 308, 398, 294, 46, 23, f3 ? COL_CARD_FOCUS : COL_PANEL);
+        strokeRoundedRect(renderer_, lx + 308, 398, 294, 46, 23, f3 ? accentBright_ : COL_BORDER);
         text_.draw(text_.body(), tr("Restaurar Padrão", "Restore Defaults"),
                    lx + 455, 410, f3 ? COL_TEXT : COL_TEXT_MUTED, 0, true);
 
@@ -7166,9 +7227,8 @@ private:
             int by = 496 + row * 74;
             int bw = 282;
             int bh = 62;
-            fillRect(renderer_, bx, by, bw, bh, sel ? COL_CARD_FOCUS : COL_CARD);
-            strokeRect(renderer_, bx, by, bw, bh, sel ? accentBright_ : COL_BORDER);
-            if (sel) fillRect(renderer_, bx, by, 4, bh, accent_);
+            fillRoundedRect(renderer_, bx, by, bw, bh, 14, sel ? COL_CARD_FOCUS : COL_CARD);
+            strokeRoundedRect(renderer_, bx, by, bw, bh, 14, sel ? accentBright_ : COL_BORDER);
             text_.draw(text_.body(), extraLabels[i], bx + 14, by + 10, sel ? COL_TEXT : COL_TEXT_MUTED, bw - 24);
             text_.draw(text_.small(), extraSub[i], bx + 14, by + 35, COL_TEXT_DIM, bw - 24);
         }
@@ -7236,7 +7296,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.1.0");
+                     "HajinTV v2.2.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -7289,12 +7349,12 @@ private:
             }
         }
 
-        // Screen Locked Overlay (only shows minimal unlock pill on interaction!)
+        // Screen Locked Overlay (only shows minimal rounded unlock pill on interaction!)
         if (screenLocked_) {
             if (now < showLockHintUntil_) {
                 int bx = 430, by = 584, bw = 420, bh = 58;
-                fillRect(renderer_, bx, by, bw, bh, {10, 13, 20, 225});
-                strokeRect(renderer_, bx, by, bw, bh, accent_);
+                fillRoundedRect(renderer_, bx, by, bw, bh, 26, {10, 13, 20, 225});
+                strokeRoundedRect(renderer_, bx, by, bw, bh, 26, accent_);
                 drawLockIcon(renderer_, bx + 30, by + 29, true, accentBright_);
                 text_.draw(text_.small(),
                            tr("Tela Bloqueada — Toque aqui ou segure [B]",
@@ -7302,25 +7362,25 @@ private:
                            bx + 54, by + 20, COL_TEXT);
                 if (bHoldStart_ > 0) {
                     double frac = std::clamp(static_cast<double>(now - bHoldStart_) / 800.0, 0.0, 1.0);
-                    fillRect(renderer_, bx, by + bh - 4, static_cast<int>(bw * frac), 4, accent_);
+                    fillRoundedRect(renderer_, bx + 20, by + bh - 6, static_cast<int>((bw - 40) * frac), 4, 2, accent_);
                 }
             }
             return;
         }
 
-        // Contextual Skip Recap / Skip Intro floating button (appears ONLY during recap/intro, vanishes once used!)
+        // Contextual Skip Recap / Skip Intro floating pill button (appears ONLY during recap/intro, vanishes once used!)
         if (st == hajin::PlayerState::Playing || st == hajin::PlayerState::Paused) {
             bool showRecap = canShowSkipRecap(info);
             bool showIntro = !showRecap && canShowSkipIntro(info);
             if (showRecap || showIntro) {
                 int sx = 980, sy = playerEpisodesOpen_ ? 396 : 518, sw = 272, sh = 50;
-                fillRect(renderer_, sx, sy, sw, sh, {12, 16, 26, 232});
-                strokeRect(renderer_, sx, sy, sw, sh, accent_);
-                fillRect(renderer_, sx, sy, 5, sh, accent_);
+                fillRoundedRect(renderer_, sx, sy, sw, sh, 25, {12, 16, 26, 235});
+                strokeRoundedRect(renderer_, sx, sy, sw, sh, 25, accentBright_);
+                strokeRoundedRect(renderer_, sx + 1, sy + 1, sw - 2, sh - 2, 24, accent_);
                 std::string skipLabel = showRecap
                                             ? tr("Pular Resumo  [ZR]", "Skip Recap  [ZR]")
                                             : tr("Pular Abertura  [ZR]", "Skip Intro  [ZR]");
-                text_.draw(text_.body(), skipLabel, sx + sw / 2 + 2, sy + 14, COL_TEXT, 0, true);
+                text_.draw(text_.body(), skipLabel, sx + sw / 2, sy + 14, COL_TEXT, 0, true);
             }
         }
 
@@ -7335,10 +7395,10 @@ private:
         if (isSeriesPlaying) {
             const auto& sg = allSeries_[playingSeriesIdx_];
             // Top Series Name Pill/Tab
-            int tabW = std::min(560, text_.measureWidth(text_.heading(), sg.name) + 34);
-            fillRect(renderer_, 28, 12, tabW, 34, accentSoft_);
-            fillRect(renderer_, 28, 12, 4, 34, accent_);
-            text_.draw(text_.heading(), sg.name, 42, 16, COL_TEXT, tabW - 22);
+            int tabW = std::min(560, text_.measureWidth(text_.heading(), sg.name) + 36);
+            fillRoundedRect(renderer_, 28, 12, tabW, 34, 17, accentSoft_);
+            strokeRoundedRect(renderer_, 28, 12, tabW, 34, 17, accent_);
+            text_.draw(text_.heading(), sg.name, 46, 16, COL_TEXT, tabW - 28);
 
             if (playingChannelIdx_ >= 0 && playingChannelIdx_ < static_cast<int>(channels_.size())) {
                 const auto& ep = channels_[playingChannelIdx_];
@@ -7520,9 +7580,9 @@ private:
             bool foc = (focusedPlayerBtn_ == static_cast<int>(rowBtns[i].id));
             bool dim = (rowBtns[i].id == PlayerControlBtn::Episodes && !isSeriesPlaying);
 
-            fillRect(renderer_, bx, by, bw, bh, foc ? accentSoft_ : SDL_Color{18, 24, 38, 210});
-            strokeRect(renderer_, bx, by, bw, bh, foc ? accent_ : COL_BORDER);
-            if (foc) fillRect(renderer_, bx, by + bh - 3, bw, 3, accent_);
+            fillRoundedRect(renderer_, bx, by, bw, bh, 20, foc ? accentSoft_ : SDL_Color{18, 24, 38, 210});
+            strokeRoundedRect(renderer_, bx, by, bw, bh, 20, foc ? accentBright_ : COL_BORDER);
+            if (foc) strokeRoundedRect(renderer_, bx + 1, by + 1, bw - 2, bh - 2, 19, accent_);
 
             if (rowBtns[i].id == PlayerControlBtn::Lock) {
                 drawLockIcon(renderer_, bx + 22, by + 23, true, foc ? COL_TEXT : accentBright_);
@@ -7538,8 +7598,8 @@ private:
 
     void renderLoadingOverlay(Uint32 now) {
         fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {6, 9, 15, 195});
-        fillRect(renderer_, 340, 270, 600, 175, COL_SURFACE);
-        strokeRect(renderer_, 340, 270, 600, 175, accent_);
+        fillRoundedRect(renderer_, 340, 270, 600, 175, 18, COL_SURFACE);
+        strokeRoundedRect(renderer_, 340, 270, 600, 175, 18, accent_);
 
         std::string prog;
         {
@@ -7563,11 +7623,11 @@ private:
 
     void renderToast() {
         int tw = text_.measureWidth(text_.small(), toastMsg_);
-        int boxW = std::min(SCREEN_W - 80, tw + 44);
+        int boxW = std::min(SCREEN_W - 80, tw + 48);
         int boxX = (SCREEN_W - boxW) / 2;
         int boxY = SCREEN_H - 104;
-        fillRect(renderer_, boxX, boxY, boxW, 40, {18, 24, 38, 245});
-        strokeRect(renderer_, boxX, boxY, boxW, 40, accent_);
+        fillRoundedRect(renderer_, boxX, boxY, boxW, 40, 20, {18, 24, 38, 245});
+        strokeRoundedRect(renderer_, boxX, boxY, boxW, 40, 20, accentBright_);
         text_.draw(text_.small(), toastMsg_, boxX + boxW / 2, boxY + 11, COL_TEXT, boxW - 24, true);
     }
 
