@@ -4,6 +4,8 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Interface 100% Arredondada (`v3.2.0`)**:
+  - Todos os painéis, cartões, pôsteres, listas, episódios, modais do player, barras de progresso, barras de rolagem e o menu lateral flutuante (`(X) Menu`) agora possuem cantos suavemente arredondados (`fillRoundedRect` / `strokeRoundedRect`), sem nenhum bloco quadrado na interface.
 - **Visual Claro por Padrão + Versão Preto (OLED) + Sistema de Cores (`v3.1.0`)**:
   - **Inicia no Visual Claro estilo Switch OS** (`#EBECEE` + branco puro + **Ciano Switch `#10B8C8`**), inclusive na tela de abertura (Splash Intro).
   - Na aba **Visual** (pelo menu `(X) Menu → Visual & Idioma`), o usuário pode escolher a qualquer momento entre **Claro (Padrão)** e **Preto** (OLED `#040508`) usando **`D-Pad` / `ZL`/`ZR` / `[Y]` / Toque**, mantendo integrado todo o **sistema de cores (Roda de Cores HSV + 8 cores rápidas)** nos dois temas e salvo no cartão SD (`config.ini`).
