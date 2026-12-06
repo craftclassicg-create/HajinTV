@@ -62,16 +62,17 @@ void applyThemePalette(bool light) {
         COL_BADGE_BG   = {218, 244, 247, 255};
         COL_BADGE_TXT  = {9, 134, 148, 255};
     } else {
-        COL_BG         = {9, 12, 18, 255};
-        COL_SURFACE    = {16, 21, 33, 255};
-        COL_PANEL      = {21, 28, 44, 255};
-        COL_CARD       = {24, 32, 50, 255};
-        COL_CARD_FOCUS = {34, 46, 72, 255};
-        COL_BORDER     = {42, 54, 82, 255};
+        // Versão Preto (Deep OLED Black)
+        COL_BG         = {4, 5, 8, 255};
+        COL_SURFACE    = {10, 12, 16, 255};
+        COL_PANEL      = {18, 21, 28, 255};
+        COL_CARD       = {14, 16, 22, 255};
+        COL_CARD_FOCUS = {24, 30, 42, 255};
+        COL_BORDER     = {38, 44, 58, 255};
         COL_TEXT       = {248, 250, 252, 255};
-        COL_TEXT_MUTED = {148, 163, 184, 255};
-        COL_TEXT_DIM   = {100, 116, 139, 255};
-        COL_BADGE_BG   = {28, 48, 76, 255};
+        COL_TEXT_MUTED = {152, 164, 182, 255};
+        COL_TEXT_DIM   = {104, 116, 134, 255};
+        COL_BADGE_BG   = {20, 34, 52, 255};
         COL_BADGE_TXT  = {125, 211, 252, 255};
     }
 }
@@ -152,7 +153,8 @@ enum class FocusPane {
 enum class VisualFocus {
     ColorWheel = 0,
     Presets = 1,
-    Language = 2
+    ThemeMode = 2,
+    Language = 3
 };
 
 enum class PlayerControlBtn {
@@ -1128,8 +1130,8 @@ private:
         applyAccentFromConfig();
         hajin::saveConfig(config_);
         text_.clearCache();
-        setToast(light ? tr("Tema alterado: Modo Claro (Switch)", "Theme: Switch Light Mode")
-                       : tr("Tema alterado: Modo Escuro (Cinema)", "Theme: Cinema Dark Mode"),
+        setToast(light ? tr("Visual alterado: Modo Claro (Padrão)", "Theme: Light Mode (Default)")
+                       : tr("Visual alterado: Versão Preto", "Theme: Black Mode"),
                  2200);
     }
 
@@ -3444,12 +3446,12 @@ private:
                 return true;
             }
             if (kDown & HidNpadButton_ZL) {
-                int f = (static_cast<int>(visualFocus_) + 2) % 3;
+                int f = (static_cast<int>(visualFocus_) + 3) % 4;
                 visualFocus_ = static_cast<VisualFocus>(f);
                 return true;
             }
             if (kDown & HidNpadButton_ZR) {
-                int f = (static_cast<int>(visualFocus_) + 1) % 3;
+                int f = (static_cast<int>(visualFocus_) + 1) % 4;
                 visualFocus_ = static_cast<VisualFocus>(f);
                 return true;
             }
@@ -3479,8 +3481,6 @@ private:
                 if (kDown & HidNpadButton_A) {
                     hajin::saveConfig(config_);
                     setToast(std::string(tr("Cor salva: ", "Color saved: ")) + colorToHex(accent_), 2000);
-                } else if (kDown & HidNpadButton_Y) {
-                    visualFocus_ = VisualFocus::Presets;
                 }
             } else if (visualFocus_ == VisualFocus::Presets) {
                 if (kDir & HidNpadButton_AnyLeft) {
@@ -3490,7 +3490,7 @@ private:
                 } else if (kDir & HidNpadButton_AnyUp) {
                     visualFocus_ = VisualFocus::ColorWheel;
                 } else if (kDir & HidNpadButton_AnyDown) {
-                    visualFocus_ = VisualFocus::Language;
+                    visualFocus_ = VisualFocus::ThemeMode;
                 }
                 if (kDown & HidNpadButton_A) {
                     const auto& pr = COLOR_PRESETS[selectedPresetIdx_];
@@ -3499,9 +3499,21 @@ private:
                     setToast(std::string(tr("Cor aplicada: ", "Color applied: ")) +
                              (isEn() ? pr.nameEn : pr.namePt), 2000);
                 }
-            } else if (visualFocus_ == VisualFocus::Language) {
+            } else if (visualFocus_ == VisualFocus::ThemeMode) {
                 if (kDir & HidNpadButton_AnyUp) {
                     visualFocus_ = VisualFocus::Presets;
+                } else if (kDir & HidNpadButton_AnyDown) {
+                    visualFocus_ = VisualFocus::Language;
+                } else if (kDir & HidNpadButton_AnyLeft) {
+                    setLightThemeMode(true);
+                } else if (kDir & HidNpadButton_AnyRight) {
+                    setLightThemeMode(false);
+                } else if (kDown & HidNpadButton_A) {
+                    setLightThemeMode(!config_.lightTheme);
+                }
+            } else if (visualFocus_ == VisualFocus::Language) {
+                if (kDir & HidNpadButton_AnyUp) {
+                    visualFocus_ = VisualFocus::ThemeMode;
                 } else if ((kDir & HidNpadButton_AnyLeft) || (kDir & HidNpadButton_AnyRight) ||
                            (kDown & HidNpadButton_A)) {
                     config_.language = isEn() ? "pt-BR" : "en";
@@ -4527,25 +4539,29 @@ private:
                     }
                 }
             }
-            // Language selector buttons (y: 558..614) & Light/Dark Theme toggle buttons (y: 558..614 right)
+            // Language selector buttons (y: 558..614 left) & Light/Black Theme toggle buttons (y: 558..614 right)
             if (ty >= 554 && ty <= 618) {
                 if (tx >= 44 && tx <= 198) {
+                    visualFocus_ = VisualFocus::Language;
                     config_.language = "pt-BR";
                     hajin::saveConfig(config_);
                     text_.clearCache();
                     return;
                 }
                 if (tx >= 208 && tx <= 354) {
+                    visualFocus_ = VisualFocus::Language;
                     config_.language = "en";
                     hajin::saveConfig(config_);
                     text_.clearCache();
                     return;
                 }
                 if (tx >= 374 && tx <= 492) {
+                    visualFocus_ = VisualFocus::ThemeMode;
                     setLightThemeMode(true);
                     return;
                 }
                 if (tx >= 500 && tx <= 616) {
+                    visualFocus_ = VisualFocus::ThemeMode;
                     setLightThemeMode(false);
                     return;
                 }
@@ -5129,7 +5145,7 @@ private:
         Uint32 elapsed = now - splashStartTick_;
         double t = std::clamp(static_cast<double>(elapsed) / static_cast<double>(SPLASH_DURATION_MS), 0.0, 1.0);
 
-        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {6, 8, 13, 255});
+        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
 
         // Expanding glowing ambient rings from center
         int cx = SCREEN_W / 2;
@@ -5314,10 +5330,10 @@ private:
         fillRect(renderer_, drawerX, 0, drawerW, SCREEN_H, COL_SURFACE);
         fillRect(renderer_, drawerX, 0, 1, SCREEN_H, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v3.0.0")
+        // Drawer Header ("☰ Menu   v3.1.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v3.0.0";
+        std::string ver = "v3.1.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -5359,9 +5375,9 @@ private:
              "- VOD (filmes-saimo.pages.dev)", "- Movies & Series URL source",
              "- Listas M3U, SD, User-Agent", "- M3U, SD files & User-Agent", "CF"},
             {"Visual & Idioma", "Theme & Language",
-             "Personalize a aparência do HajinTV.", "Customize HajinTV appearance.",
-             "- Modo Claro (Switch) / Escuro", "- Light (Switch) / Dark Mode",
-             "- Roda de cores interativa", "- Interactive HSV color wheel",
+             "Escolha Claro ou Preto + cor do tema.", "Choose Light or Black + theme color.",
+             "- Inicia no Modo Claro (Padrão)", "- Starts in Light Mode (Default)",
+             "- Versão Preto + Roda de cores", "- Black Mode + HSV color wheel",
              "- Português (Brasil) / English", "- Portuguese (BR) / English", "VS"},
             {"Avaliar & Feedback", "Rate & Feedback",
              "Envie sua nota e dicas de melhoria.", "Share your rating & improvement tips.",
@@ -5724,7 +5740,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v3.0.0");
+            "HajinTV v3.1.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -5987,7 +6003,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v3.0.0");
+            "HajinTV v3.1.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -6045,7 +6061,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v3.0.0");
+                         "HajinTV v3.1.0");
             return;
         }
 
@@ -6165,7 +6181,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.0.0");
+                     "HajinTV v3.1.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -6351,7 +6367,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v3.0.0");
+                         "HajinTV v3.1.0");
             return;
         }
 
@@ -6531,8 +6547,8 @@ private:
         // Left Translucent "Canais" Drawer (adapts cleanly to Light & Dark theme!)
         if (!liveFullscreen_ && liveSidebarOpen_) {
             const int sx = 14, sy = 82, sw = 326, sh = 576;
-            SDL_Color drawerBg = g_lightTheme ? SDL_Color{247, 248, 250, 238} : SDL_Color{11, 14, 22, 232};
-            SDL_Color drawerBd = g_lightTheme ? COL_BORDER : SDL_Color{46, 58, 86, 210};
+            SDL_Color drawerBg = g_lightTheme ? SDL_Color{247, 248, 250, 238} : SDL_Color{8, 9, 13, 238};
+            SDL_Color drawerBd = g_lightTheme ? COL_BORDER : SDL_Color{38, 44, 58, 210};
             fillRoundedRect(renderer_, sx, sy, sw, sh, 16, drawerBg);
             strokeRoundedRect(renderer_, sx, sy, sw, sh, 16, drawerBd);
 
@@ -6625,7 +6641,7 @@ private:
 
         // Bottom Live Control Bar (adapts cleanly to Light & Dark theme)
         if (!liveFullscreen_ || showFsHud) {
-            SDL_Color barBg = g_lightTheme ? SDL_Color{247, 248, 250, 240} : SDL_Color{9, 12, 19, 228};
+            SDL_Color barBg = g_lightTheme ? SDL_Color{247, 248, 250, 240} : SDL_Color{6, 8, 11, 234};
             fillRect(renderer_, 0, SCREEN_H - 54, SCREEN_W, 54, barBg);
             fillRect(renderer_, 0, SCREEN_H - 54, SCREEN_W, 1, COL_BORDER);
 
@@ -6885,7 +6901,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v3.0.0");
+                     "HajinTV v3.1.0");
     }
 
     void renderHistoryTab() {
@@ -7031,7 +7047,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.0.0");
+                     "HajinTV v3.1.0");
     }
 
     void renderVisualTab() {
@@ -7040,11 +7056,11 @@ private:
         fillRect(renderer_, lx, ly, lw, lh, COL_SURFACE);
         strokeRect(renderer_, lx, ly, lw, lh, COL_BORDER);
 
-        text_.draw(text_.heading(), tr("Personalizar Cor do Tema", "Customize Theme Color"),
+        text_.draw(text_.heading(), tr("Visual: Claro / Preto e Cores", "Theme: Light / Black & Colors"),
                    lx + 24, ly + 16, COL_TEXT);
         text_.draw(text_.small(),
-                   tr("Mova a bolinha na roda de cores com o analógico, D-Pad ou toque na tela",
-                      "Move the dot on the color wheel with stick, D-Pad, or touch screen"),
+                   tr("Inicia no Claro • Escolha Versão Preto + sua cor na roda ou cores rápidas",
+                      "Starts in Light • Choose Black Mode + your custom color wheel or presets"),
                    lx + 24, ly + 46, COL_TEXT_MUTED, lw - 48);
 
         // Color Wheel container highlight
@@ -7110,68 +7126,83 @@ private:
             text_.draw(text_.small(), isEn() ? pr.nameEn : pr.namePt, 495, 466, COL_TEXT);
         }
 
-        // Language selector (PT-BR / EN) + Light/Dark Switch OS Theme Mode!
+        // Language selector (PT-BR / EN) + Light / Black Theme Mode!
+        bool themeFocused = (visualFocus_ == VisualFocus::ThemeMode);
         bool langFocused = (visualFocus_ == VisualFocus::Language);
         text_.draw(text_.small(),
                    tr("IDIOMA / LANGUAGE", "LANGUAGE / IDIOMA"),
                    lx + 24, 528, langFocused ? accentBright_ : COL_TEXT_DIM);
         text_.draw(text_.small(),
-                   tr("MODO [Y]", "MODE [Y]"),
-                   374, 528, accentBright_);
+                   tr("VISUAL: CLARO / PRETO [Y]", "THEME: LIGHT / BLACK [Y]"),
+                   374, 528, themeFocused ? accentBright_ : COL_TEXT_DIM);
 
-        auto drawCompactBtn = [&](int x, int w, const char* label, bool active) {
+        auto drawCompactBtn = [&](int x, int w, const char* label, bool active, bool sectionFocused) {
             fillRoundedRect(renderer_, x, 558, w, 56, 16, active ? accent_ : COL_PANEL);
-            strokeRoundedRect(renderer_, x, 558, w, 56, 16, active ? accentBright_ : COL_BORDER);
+            SDL_Color bd = active ? accentBright_ : (sectionFocused ? accent_ : COL_BORDER);
+            strokeRoundedRect(renderer_, x, 558, w, 56, 16, bd);
+            if (sectionFocused && active) {
+                strokeRoundedRect(renderer_, x - 2, 556, w + 4, 60, 18, accent_);
+            }
             text_.draw(text_.small(), label, x + w / 2, 577, active ? COL_WHITE : COL_TEXT_MUTED, w - 12, true);
         };
-        drawCompactBtn(44, 154, "Português (BR)", !isEn());
-        drawCompactBtn(208, 146, "English (US)", isEn());
-        drawCompactBtn(374, 118, tr("Claro", "Light"), config_.lightTheme);
-        drawCompactBtn(500, 116, tr("Escuro", "Dark"), !config_.lightTheme);
+        drawCompactBtn(44, 154, "Português (BR)", !isEn(), langFocused);
+        drawCompactBtn(208, 146, "English (US)", isEn(), langFocused);
+        drawCompactBtn(374, 118, tr("Claro", "Light"), config_.lightTheme, themeFocused);
+        drawCompactBtn(500, 116, tr("Preto", "Black"), !config_.lightTheme, themeFocused);
 
-        // Right Card: Live Theme Preview (Prime Video Clean Style!)
+        // Right Card: Live Theme Preview (Light/Black + Accent Color + Prime Clean Player!)
         const int rx = 656, ry = 86, rw = 600, rh = 578;
         fillRect(renderer_, rx, ry, rw, rh, COL_SURFACE);
         strokeRect(renderer_, rx, ry, rw, rh, COL_BORDER);
 
         text_.draw(text_.heading(), tr("Pré-visualização ao Vivo", "Live Theme Preview"),
                    rx + 24, ry + 16, COL_TEXT);
+        std::string modeBadge = std::string(config_.lightTheme
+                                                ? tr("Modo Claro (Padrão)", "Light Mode (Default)")
+                                                : tr("Versão Preto", "Black Mode")) +
+                                " • " + colorToHex(accent_);
+        int mbw = text_.measureWidth(text_.small(), modeBadge) + 26;
+        fillRoundedRect(renderer_, rx + rw - 24 - mbw, ry + 16, mbw, 28, 14, accentSoft_);
+        strokeRoundedRect(renderer_, rx + rw - 24 - mbw, ry + 16, mbw, 28, 14, accent_);
+        text_.draw(text_.small(), modeBadge, rx + rw - 24 - mbw / 2, ry + 21, accentBright_, 0, true);
+
         text_.draw(text_.small(),
-                   tr("Veja como ficam o tema, os episódios e o player clean",
-                      "Preview how your theme, episodes and clean player look"),
+                   tr("Veja como ficam o tema (Claro/Preto), sua cor e o player clean",
+                      "Preview how Light/Black mode, your accent color and clean player look"),
                    rx + 24, ry + 46, COL_TEXT_MUTED);
 
         // Mini player preview mockup
         int mx = rx + 24, my = ry + 84, mw = rw - 48, mh = 310;
-        fillRect(renderer_, mx, my, mw, mh, {8, 10, 15, 255});
-        strokeRect(renderer_, mx, my, mw, mh, accent_);
+        fillRoundedRect(renderer_, mx, my, mw, mh, 14, SDL_Color{8, 10, 15, 255});
+        strokeRoundedRect(renderer_, mx, my, mw, mh, 14, accent_);
 
         // Top series bar preview
-        fillRect(renderer_, mx, my, mw, 48, {12, 16, 26, 220});
-        fillRect(renderer_, mx, my + 47, mw, 2, accent_);
-        text_.draw(text_.body(), "HAJIN ORIGINALS", mx + 16, my + 13, COL_TEXT);
-        text_.draw(text_.small(), tr("T1 E01 • Piloto", "S1 E01 • Pilot"), mx + 190, my + 16, accentBright_);
+        fillRect(renderer_, mx + 2, my + 2, mw - 4, 46, SDL_Color{12, 16, 24, 230});
+        fillRect(renderer_, mx + 2, my + 47, mw - 4, 2, accent_);
+        text_.draw(text_.body(), "HAJIN ORIGINALS", mx + 16, my + 13, COL_WHITE);
+        text_.draw(text_.small(), tr("T1 E01 • Piloto", "S1 E01 • Pilot"), mx + 190, my + 16,
+                   mixColor(accent_, COL_WHITE, 0.35));
 
         // Center play button preview
         fillCircle(renderer_, mx + mw / 2, my + 135, 30, accent_);
-        drawPlayIcon(renderer_, mx + mw / 2, my + 135, 22, COL_TEXT);
+        drawPlayIcon(renderer_, mx + mw / 2, my + 135, 22, COL_WHITE);
 
         // Floating Skip Intro preview button
-        fillRect(renderer_, mx + mw - 178, my + 178, 162, 34, {16, 21, 33, 235});
-        strokeRect(renderer_, mx + mw - 178, my + 178, 162, 34, accent_);
-        text_.draw(text_.small(), tr("Pular Abertura", "Skip Intro"), mx + mw - 97, my + 187, COL_TEXT, 0, true);
+        fillRoundedRect(renderer_, mx + mw - 178, my + 178, 162, 34, 17, SDL_Color{16, 20, 30, 238});
+        strokeRoundedRect(renderer_, mx + mw - 178, my + 178, 162, 34, 17, accent_);
+        text_.draw(text_.small(), tr("Pular Abertura", "Skip Intro"), mx + mw - 97, my + 187, COL_WHITE, 0, true);
 
         // Clean progress bar preview
-        fillRect(renderer_, mx + 18, my + 228, mw - 36, 6, COL_PANEL);
-        fillRect(renderer_, mx + 18, my + 228, (mw - 36) * 42 / 100, 6, accent_);
-        fillCircle(renderer_, mx + 18 + (mw - 36) * 42 / 100, my + 231, 6, COL_TEXT);
+        fillRoundedRect(renderer_, mx + 18, my + 228, mw - 36, 6, 3, SDL_Color{42, 48, 62, 255});
+        fillRoundedRect(renderer_, mx + 18, my + 228, (mw - 36) * 42 / 100, 6, 3, accent_);
+        fillCircle(renderer_, mx + 18 + (mw - 36) * 42 / 100, my + 231, 6, COL_WHITE);
 
         // Mini Prime Video episode cards at bottom of preview
         int epY = my + 248;
         for (int i = 0; i < 3; ++i) {
             int cx = mx + 16 + i * 176;
-            fillRect(renderer_, cx, epY, 164, 48, i == 0 ? accentSoft_ : COL_CARD);
-            strokeRect(renderer_, cx, epY, 164, 48, i == 0 ? accent_ : COL_BORDER);
+            fillRoundedRect(renderer_, cx, epY, 164, 48, 10, i == 0 ? accentSoft_ : COL_CARD);
+            strokeRoundedRect(renderer_, cx, epY, 164, 48, 10, i == 0 ? accent_ : COL_BORDER);
             char epLbl[24];
             std::snprintf(epLbl, sizeof(epLbl), "E0%d", i + 1);
             text_.draw(text_.small(), epLbl, cx + 10, epY + 6, accentBright_);
@@ -7182,26 +7213,26 @@ private:
 
         // Feature summary chips below preview
         int fy = my + mh + 22;
-        fillRect(renderer_, mx, fy, mw, 134, COL_PANEL);
-        strokeRect(renderer_, mx, fy, mw, 134, COL_BORDER);
-        text_.draw(text_.body(), tr("Recursos do Player HajinTV", "HajinTV Player Features"),
+        fillRoundedRect(renderer_, mx, fy, mw, 134, 14, COL_PANEL);
+        strokeRoundedRect(renderer_, mx, fy, mw, 134, 14, COL_BORDER);
+        text_.draw(text_.body(), tr("Visual Claro / Preto + Cores", "Light / Black Mode + Colors"),
                    mx + 18, fy + 14, accentBright_);
         text_.draw(text_.small(),
-                   tr("• Pular Resumo e Pular Abertura automáticos (somem após usar)",
-                      "• Automatic Skip Recap & Skip Intro buttons (disappear after use)"),
+                   tr("• O app inicia sempre no Modo Claro limpo estilo Nintendo Switch",
+                      "• App starts in clean Nintendo Switch Light Mode by default"),
                    mx + 18, fy + 44, COL_TEXT_MUTED, mw - 36);
         text_.draw(text_.small(),
-                   tr("• Bloqueio de tela contra toques e botões acidentais",
-                      "• Screen lock to prevent accidental touches and button presses"),
+                   tr("• Troque para Versão Preto a qualquer hora com [Y], D-Pad ou toque",
+                      "• Switch to Black Mode anytime with [Y], D-Pad or touch"),
                    mx + 18, fy + 70, COL_TEXT_MUTED, mw - 36);
         text_.draw(text_.small(),
-                   tr("• Nome da série no topo e lista de episódios em baixo (estilo Prime)",
-                      "• Series title bar on top and episodes strip at bottom (Prime style)"),
+                   tr("• Sua cor da Roda de Cores vale nos dois modos e fica salva no SD",
+                      "• Your Color Wheel accent applies to both modes and saves on SD"),
                    mx + 18, fy + 96, COL_TEXT_MUTED, mw - 36);
 
-        renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
-                        "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.0.0");
+        renderFooter(tr("[Analógico/D-Pad] Cor/Tema   [Y] Claro/Preto   [ZL/ZR] Seção   [A] Aplicar   [X] Menu",
+                        "[Stick/D-Pad] Color/Theme   [Y] Light/Black   [ZL/ZR] Section   [A] Apply   [X] Menu"),
+                     "HajinTV v3.1.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -7769,7 +7800,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.0.0");
+                     "HajinTV v3.1.0");
     }
 
     // Clean Prime Video style Video Player!

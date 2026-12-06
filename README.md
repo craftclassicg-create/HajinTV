@@ -1,11 +1,13 @@
 # HajinTV
 
-Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch** (homebrew `.nro`), com visual escuro personalizável, interface de séries e reprodutor clean inspirados no **Prime Video**, tradução completa **Português (Brasil)** e **Inglês (US)**, reprodução nativa com **FFmpeg + SDL2** e build automático no **GitHub Actions** (`devkitpro/devkita64`).
+Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch** (homebrew `.nro`), que inicia com **visual claro limpo estilo Nintendo Switch OS** e permite escolher a **Versão Preto (OLED)** junto com o **sistema de cores personalizável (Roda de Cores + 8 cores rápidas)**, interface de séries e reprodutor clean inspirados no **Prime Video**, tradução completa **Português (Brasil)** e **Inglês (US)**, reprodução nativa com **FFmpeg + SDL2** e build automático no **GitHub Actions** (`devkitpro/devkita64`).
 
 ## Funcionalidades
 
+- **Visual Claro por Padrão + Versão Preto (OLED) + Sistema de Cores (`v3.1.0`)**:
+  - **Inicia no Visual Claro estilo Switch OS** (`#EBECEE` + branco puro + **Ciano Switch `#10B8C8`**), inclusive na tela de abertura (Splash Intro).
+  - Na aba **Visual** (pelo menu `(X) Menu → Visual & Idioma`), o usuário pode escolher a qualquer momento entre **Claro (Padrão)** e **Preto** (OLED `#040508`) usando **`D-Pad` / `ZL`/`ZR` / `[Y]` / Toque**, mantendo integrado todo o **sistema de cores (Roda de Cores HSV + 8 cores rápidas)** nos dois temas e salvo no cartão SD (`config.ini`).
 - **Design Nintendo Switch OS Clean + Menu Oculto Animado (`v3.0.0`)**:
-  - **Paleta clara limpa estilo Switch OS** (`#EBECEE` + branco puro + **Ciano Switch `#10B8C8`**) por padrão, com alternância instantânea entre **Modo Claro (Switch)** e **Modo Escuro (Cinema)** na tela **Visual** (`[Y]` ou toque).
   - **Barra superior minimalista de console**: 5 ícones circulares à esquerda com destaque ciano (`Catálogo`, `Ao Vivo`, `Eventos`, `Favoritos`, `Buscar`) e status nativo à direita (**`FPS:60`**, **relógio ao vivo**, **Wi-Fi** e **bateria real do Nintendo Switch** via `libnx psm`).
   - **Menu lateral oculto com animação (`(X) Menu`)**: fica escondido mantendo a tela limpa; ao pressionar **`[X]`** ou tocar em **`(X) Menu`** na barra inferior, o menu desliza suavemente pela direita com **borda ciano pulsante** no item focado e **cartão flutuante animado** ao lado explicando cada seção.
   - **Barra inferior com ícones circulares dos botões do Switch** (`(A)`, `(Y)`, `(R)`, `(-)`, `(X) Menu`).

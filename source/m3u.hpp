@@ -1311,7 +1311,8 @@ inline AppConfig loadConfig() {
         } else if (k == "language") {
             if (v == "en" || v == "pt-BR") cfg.language = v;
         } else if (k == "theme_mode") {
-            cfg.lightTheme = (toLowerAscii(v) != "dark");
+            std::string lv = toLowerAscii(v);
+            cfg.lightTheme = (lv != "dark" && lv != "black" && lv != "preto");
         } else if (k == "accent_r") {
             cfg.accentR = static_cast<uint8_t>(parseIntClamped(v, 16, 0, 255));
         } else if (k == "accent_g") {
