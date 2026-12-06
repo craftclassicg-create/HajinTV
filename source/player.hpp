@@ -115,7 +115,8 @@ public:
               const std::string& title,
               const std::string& group,
               bool isLiveHint,
-              bool isSeriesHint = false) {
+              bool isSeriesHint = false,
+              double startPositionSec = 0.0) {
         stop();
 
         {
@@ -150,7 +151,8 @@ public:
             SDL_PauseAudioDevice(audioDev_, 0);
         }
 
-        workerThread_ = std::thread(&MediaPlayer::workerLoop, this, url, userAgent, referer, isLiveHint, isSeriesHint);
+        workerThread_ = std::thread(&MediaPlayer::workerLoop, this, url, userAgent, referer,
+                                    isLiveHint, isSeriesHint, startPositionSec);
     }
 
     void stop() {
@@ -459,7 +461,8 @@ private:
                     std::string userAgent,
                     std::string referer,
                     bool isLiveHint,
-                    bool isSeriesHint) {
+                    bool isSeriesHint,
+                    double startPositionSec) {
         AVFormatContext* fmtCtx = avformat_alloc_context();
         if (!fmtCtx) {
             setError("Falha ao alocar contexto FFmpeg.");
@@ -681,6 +684,17 @@ private:
             std::lock_guard<std::mutex> lock(infoMutex_);
             info_.positionSec = pos;
         };
+
+        // Auto-resume from saved watch history position for seekable VOD streams
+        if (seekable && startPositionSec > 5.0 &&
+            (durationSec <= 0.0 || startPositionSec < durationSec - 8.0)) {
+            int64_t targetTs = static_cast<int64_t>(startPositionSec * static_cast<double>(AV_TIME_BASE));
+            if (av_seek_frame(fmtCtx, -1, targetTs, AVSEEK_FLAG_BACKWARD) >= 0) {
+                if (videoCtx) avcodec_flush_buffers(videoCtx);
+                if (audioCtx) avcodec_flush_buffers(audioCtx);
+                updatePositionInfo(startPositionSec);
+            }
+        }
 
         while (!stopRequested_.load()) {
             // Handle pause

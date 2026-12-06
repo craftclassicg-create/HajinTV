@@ -4,6 +4,10 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Histórico & Continuar Assistindo (`Histórico` / `History`)**:
+  - Salva automaticamente a cada 10 segundos (e ao pausar/sair) exatamente onde você parou em filmes e séries (`sdmc:/switch/HajinTV/history.tsv`), igual Prime Video, Netflix e HBO.
+  - Filtros **Continuar Assistindo**, **Todo o Histórico** e **Já Assistidos** (`✓`), com barras de progresso nos cartões de filmes, episódios e histórico.
+  - Retomada automática do ponto exato onde parou (`[A]`) ou opção para assistir desde o início (`[Y]`).
 - **Aba Visual (`Visual` / `Appearance`)**:
   - **Roda de cores com bolinha interativa** (analógico, D-Pad ou toque/arrastar na tela) + **8 cores rápidas** com pré-visualização ao vivo.
   - **Tradução instantânea** entre **Português (Brasil)** e **English (US)**, salva em `sdmc:/switch/HajinTV/config.ini`.

@@ -67,11 +67,12 @@ enum class AppTab {
     Live = 0,
     Movies = 1,
     Series = 2,
-    Favorites = 3,
-    Lists = 4,
-    Visual = 5
+    History = 3,
+    Favorites = 4,
+    Lists = 5,
+    Visual = 6
 };
-constexpr int NUM_TABS = 6;
+constexpr int NUM_TABS = 7;
 
 enum class AppMode {
     Browser,
@@ -514,6 +515,8 @@ public:
         hajin::ensureDirectories();
         config_ = hajin::loadConfig();
         favorites_ = hajin::loadFavorites();
+        history_ = hajin::loadWatchHistory();
+        rebuildHistoryLookup();
         applyAccentFromConfig();
         refreshAllPlaylists();
 
@@ -564,6 +567,9 @@ public:
         while (appletMainLoop() && running) {
             Uint32 now = SDL_GetTicks();
             pollPlaylistLoader();
+            if (mode_ == AppMode::Player) {
+                tickWatchHistoryAutoSave(now);
+            }
 
             SDL_Event ev;
             while (SDL_PollEvent(&ev)) {
@@ -617,6 +623,9 @@ public:
     }
 
     void shutdown() {
+        if (mode_ == AppMode::Player) {
+            saveCurrentPlaybackProgress(false);
+        }
         loader_.joinIfNeeded();
         player_.shutdown();
         if (colorWheelTex_) { SDL_DestroyTexture(colorWheelTex_); colorWheelTex_ = nullptr; }
@@ -644,6 +653,7 @@ private:
             case AppTab::Live:      return tr("Ao Vivo", "Live TV");
             case AppTab::Movies:    return tr("Filmes", "Movies");
             case AppTab::Series:    return tr("Séries", "Series");
+            case AppTab::History:   return tr("Histórico", "History");
             case AppTab::Favorites: return tr("Favoritos", "Favorites");
             case AppTab::Lists:     return tr("Listas", "Lists");
             case AppTab::Visual:    return tr("Visual", "Appearance");
@@ -845,12 +855,106 @@ private:
         });
     }
 
+    void rebuildHistoryLookup() {
+        historyByUrl_.clear();
+        for (size_t i = 0; i < history_.size(); ++i) {
+            historyByUrl_[history_[i].url] = i;
+        }
+        rebuildFilteredHistory();
+    }
+
+    const hajin::WatchHistoryEntry* findHistoryByUrl(const std::string& url) const {
+        auto it = historyByUrl_.find(url);
+        if (it == historyByUrl_.end() || it->second >= history_.size()) return nullptr;
+        return &history_[it->second];
+    }
+
+    void rebuildFilteredHistory() {
+        filteredHistoryIndices_.clear();
+        std::string normQuery = hajin::normalizeSearch(searchQuery_);
+        for (size_t i = 0; i < history_.size(); ++i) {
+            const auto& e = history_[i];
+            if (selectedHistoryFilter_ == 0) {
+                // Continue Watching: VOD items with progress and not completed
+                if (e.category == hajin::MediaCategory::Live || e.completed || e.positionSec < 5.0) {
+                    continue;
+                }
+            } else if (selectedHistoryFilter_ == 2) {
+                // Watched / Completed
+                if (!e.completed) continue;
+            }
+            if (!normQuery.empty()) {
+                if (hajin::normalizeSearch(e.title).find(normQuery) == std::string::npos &&
+                    hajin::normalizeSearch(e.seriesName).find(normQuery) == std::string::npos &&
+                    hajin::normalizeSearch(e.group).find(normQuery) == std::string::npos) {
+                    continue;
+                }
+            }
+            filteredHistoryIndices_.push_back(i);
+        }
+        if (selectedHistoryIdx_ >= static_cast<int>(filteredHistoryIndices_.size())) {
+            selectedHistoryIdx_ = std::max(0, static_cast<int>(filteredHistoryIndices_.size()) - 1);
+        }
+        clampHistoryScroll();
+    }
+
+    void clampHistoryScroll() {
+        constexpr int maxVisible = 7;
+        if (selectedHistoryIdx_ < historyScroll_) historyScroll_ = selectedHistoryIdx_;
+        if (selectedHistoryIdx_ >= historyScroll_ + maxVisible) {
+            historyScroll_ = selectedHistoryIdx_ - maxVisible + 1;
+        }
+        if (historyScroll_ < 0) historyScroll_ = 0;
+    }
+
+    void saveCurrentPlaybackProgress(bool forceEnded) {
+        if (playingChannelSnapshot_.url.empty()) return;
+        hajin::PlayerState st = player_.state();
+        if (!forceEnded && st != hajin::PlayerState::Playing &&
+            st != hajin::PlayerState::Paused && st != hajin::PlayerState::Ended) {
+            return;
+        }
+
+        hajin::StreamInfo info = player_.getInfo();
+        double pos = info.positionSec;
+        double dur = info.durationSec;
+
+        if (forceEnded || st == hajin::PlayerState::Ended) {
+            if (dur > 0.0) pos = dur;
+        }
+
+        if (playingChannelSnapshot_.category == hajin::MediaCategory::Live) {
+            hajin::upsertWatchHistory(history_, playingChannelSnapshot_, pos, 0.0);
+            rebuildHistoryLookup();
+            return;
+        }
+
+        if (pos >= 5.0 || forceEnded || st == hajin::PlayerState::Ended) {
+            hajin::upsertWatchHistory(history_, playingChannelSnapshot_, pos, dur);
+            rebuildHistoryLookup();
+        }
+    }
+
+    void tickWatchHistoryAutoSave(Uint32 now) {
+        hajin::PlayerState st = player_.state();
+        if (st == hajin::PlayerState::Ended && !endedHistorySaved_) {
+            endedHistorySaved_ = true;
+            saveCurrentPlaybackProgress(true);
+            return;
+        }
+        if (st == hajin::PlayerState::Playing && now >= nextHistorySaveTick_) {
+            nextHistorySaveTick_ = now + 10000; // Auto-save every 10s
+            saveCurrentPlaybackProgress(false);
+        }
+    }
+
     bool channelMatchesTab(const hajin::Channel& ch, AppTab tab) const {
         switch (tab) {
             case AppTab::Live:      return ch.category == hajin::MediaCategory::Live;
             case AppTab::Movies:    return ch.category == hajin::MediaCategory::Movies;
             case AppTab::Series:    return ch.category == hajin::MediaCategory::Series;
             case AppTab::Favorites: return ch.isFavorite;
+            case AppTab::History:
             case AppTab::Lists:
             case AppTab::Visual:    return false;
         }
@@ -858,6 +962,10 @@ private:
     }
 
     void rebuildView(bool resetSelection) {
+        if (currentTab_ == AppTab::History) {
+            rebuildFilteredHistory();
+            return;
+        }
         if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual) return;
 
         std::string prevGroup = (selectedGroupIdx_ >= 0 && selectedGroupIdx_ < static_cast<int>(groups_.size()))
@@ -1003,9 +1111,45 @@ private:
         if (seriesIdx >= allSeries_.size()) return;
         activeSeriesIdx_ = static_cast<int>(seriesIdx);
         selectedSeasonIdx_ = 0;
-        rebuildSeasonEpisodes();
         selectedEpIdx_ = 0;
         epScroll_ = 0;
+
+        // Auto-select the most recently watched episode of this series (Prime Video / Netflix style!)
+        const auto& sg = allSeries_[seriesIdx];
+        int64_t bestTime = -1;
+        size_t bestChIdx = 0;
+        bool foundRecent = false;
+        for (size_t chIdx : sg.episodeIndices) {
+            const auto* hist = findHistoryByUrl(channels_[chIdx].url);
+            if (hist && hist->updatedAt > bestTime) {
+                bestTime = hist->updatedAt;
+                bestChIdx = chIdx;
+                foundRecent = true;
+            }
+        }
+
+        if (foundRecent) {
+            int targetSeason = std::max(1, channels_[bestChIdx].season);
+            for (size_t s = 0; s < sg.seasons.size(); ++s) {
+                if (sg.seasons[s] == targetSeason) {
+                    selectedSeasonIdx_ = static_cast<int>(s);
+                    break;
+                }
+            }
+        }
+
+        rebuildSeasonEpisodes();
+
+        if (foundRecent) {
+            for (size_t i = 0; i < seasonEpisodeChannels_.size(); ++i) {
+                if (seasonEpisodeChannels_[i] == bestChIdx) {
+                    selectedEpIdx_ = static_cast<int>(i);
+                    constexpr int visibleCards = 4;
+                    if (selectedEpIdx_ >= visibleCards) epScroll_ = selectedEpIdx_ - visibleCards + 1;
+                    break;
+                }
+            }
+        }
         mode_ = AppMode::SeriesDetail;
     }
 
@@ -1053,17 +1197,37 @@ private:
                        const std::vector<size_t>& queueList,
                        int queuePos,
                        int seriesGroupIdx,
-                       AppMode returnMode) {
+                       AppMode returnMode,
+                       bool restartFromZero = false) {
         if (channelIndex >= channels_.size()) return;
-        const auto& ch = channels_[channelIndex];
+        startPlaybackWithChannel(channels_[channelIndex],
+                                 static_cast<int>(channelIndex),
+                                 queueList,
+                                 queuePos,
+                                 seriesGroupIdx,
+                                 returnMode,
+                                 restartFromZero);
+    }
 
+    void startPlaybackWithChannel(const hajin::Channel& ch,
+                                  int channelIndex,
+                                  const std::vector<size_t>& queueList,
+                                  int queuePos,
+                                  int seriesGroupIdx,
+                                  AppMode returnMode,
+                                  bool restartFromZero) {
+        if (mode_ == AppMode::Player) {
+            saveCurrentPlaybackProgress(false);
+        }
+
+        playingChannelSnapshot_ = ch;
         playingQueue_ = queueList;
         playingQueuePos_ = queuePos;
-        playingChannelIdx_ = static_cast<int>(channelIndex);
+        playingChannelIdx_ = channelIndex;
         playerReturnMode_ = returnMode;
         playingSeriesIdx_ = seriesGroupIdx;
 
-        // If playing a series episode from Favorites or Search, locate its SeriesGroup so the Prime Video drawer works!
+        // If playing a series episode from History/Favorites/Search, locate its SeriesGroup so the Prime Video drawer works!
         if (playingSeriesIdx_ < 0 && ch.category == hajin::MediaCategory::Series) {
             std::string targetKey = hajin::normalizeSearch(ch.seriesName.empty() ? ch.title : ch.seriesName);
             for (size_t i = 0; i < allSeries_.size(); ++i) {
@@ -1074,7 +1238,6 @@ private:
             }
         }
 
-        // Sync season episode list for the in-player Prime Video drawer
         if (playingSeriesIdx_ >= 0 && playingSeriesIdx_ < static_cast<int>(allSeries_.size())) {
             activeSeriesIdx_ = playingSeriesIdx_;
             const auto& sg = allSeries_[playingSeriesIdx_];
@@ -1088,7 +1251,7 @@ private:
             }
             rebuildSeasonEpisodes();
             for (size_t i = 0; i < seasonEpisodeChannels_.size(); ++i) {
-                if (seasonEpisodeChannels_[i] == channelIndex) {
+                if (static_cast<int>(seasonEpisodeChannels_[i]) == channelIndex) {
                     playerEpCursor_ = static_cast<int>(i);
                     break;
                 }
@@ -1096,22 +1259,67 @@ private:
             clampPlayerEpisodeScroll();
         }
 
+        // Check saved watch history for auto-resume!
+        double resumePos = 0.0;
+        if (!restartFromZero && ch.category != hajin::MediaCategory::Live) {
+            const auto* hist = findHistoryByUrl(ch.url);
+            if (hist && !hist->completed && hist->positionSec > 5.0) {
+                resumePos = hist->positionSec;
+            }
+        }
+
         std::string effUa = !ch.userAgent.empty() ? ch.userAgent : config_.defaultUserAgent;
         std::string effRef = !ch.referer.empty() ? ch.referer : config_.defaultReferer;
         bool isLiveHint = (ch.category == hajin::MediaCategory::Live);
         bool isSeriesHint = (ch.category == hajin::MediaCategory::Series);
 
-        recapSkipped_ = false;
-        introSkipped_ = false;
+        recapSkipped_ = (resumePos > 45.0);
+        introSkipped_ = (resumePos > 130.0);
+        endedHistorySaved_ = false;
         screenLocked_ = false;
         showLockHintUntil_ = 0;
         bHoldStart_ = 0;
         playerEpisodesOpen_ = false;
         focusedPlayerBtn_ = static_cast<int>(PlayerControlBtn::PlayPause);
+        nextHistorySaveTick_ = SDL_GetTicks() + 10000;
 
-        player_.open(ch.url, effUa, effRef, ch.title, ch.group, isLiveHint, isSeriesHint);
+        player_.open(ch.url, effUa, effRef, ch.title, ch.group, isLiveHint, isSeriesHint, resumePos);
         mode_ = AppMode::Player;
         showHudUntil_ = SDL_GetTicks() + 4500;
+
+        if (resumePos > 5.0) {
+            setToast(std::string(tr("Retomando de ", "Resuming from ")) + formatTimeSec(resumePos), 2400);
+        }
+    }
+
+    void playFromHistoryIndex(size_t histIdx, bool restartFromZero) {
+        if (histIdx >= history_.size()) return;
+        const auto& e = history_[histIdx];
+
+        // If present in currently loaded playlist, use the full Channel (preserving custom UA/Referer & queue)
+        for (size_t i = 0; i < channels_.size(); ++i) {
+            if (channels_[i].url == e.url) {
+                std::vector<size_t> singleQueue = {i};
+                startPlayback(i, singleQueue, 0, -1, AppMode::Browser, restartFromZero);
+                return;
+            }
+        }
+
+        // Otherwise play directly from saved WatchHistoryEntry metadata!
+        hajin::Channel ch;
+        ch.url = e.url;
+        ch.title = e.title;
+        ch.group = e.group;
+        ch.seriesName = e.seriesName;
+        ch.episodeTitle = e.title;
+        ch.season = e.season;
+        ch.episode = e.episode;
+        ch.category = e.category;
+        ch.isFavorite = (favorites_.find(ch.url) != favorites_.end());
+        hajin::parseSeriesMetadata(ch);
+
+        std::vector<size_t> emptyQueue;
+        startPlaybackWithChannel(ch, -1, emptyQueue, -1, -1, AppMode::Browser, restartFromZero);
     }
 
     void playNextInQueue(int step) {
@@ -1327,6 +1535,9 @@ private:
             selectedListAction_ = 0;
         } else if (currentTab_ == AppTab::Visual) {
             visualFocus_ = VisualFocus::ColorWheel;
+        } else if (currentTab_ == AppTab::History) {
+            rebuildFilteredHistory();
+            focusPane_ = filteredHistoryIndices_.empty() ? FocusPane::Groups : FocusPane::Items;
         } else {
             rebuildView(true);
             focusPane_ = (activeBrowserItemCount() == 0) ? FocusPane::Groups : FocusPane::Items;
@@ -1422,6 +1633,64 @@ private:
                     text_.clearCache();
                     setToast(tr("Idioma alterado para Português (Brasil)",
                                 "Language changed to English (US)"), 2500);
+                }
+            }
+            return true;
+        }
+
+        // History Tab (Continue Watching / All History / Watched)
+        if (currentTab_ == AppTab::History) {
+            constexpr int numFilters = 3;
+            if (kDir & HidNpadButton_AnyLeft) {
+                focusPane_ = FocusPane::Groups;
+            } else if (kDir & HidNpadButton_AnyRight) {
+                if (!filteredHistoryIndices_.empty()) focusPane_ = FocusPane::Items;
+            } else if (kDir & HidNpadButton_AnyUp) {
+                if (focusPane_ == FocusPane::Groups) {
+                    selectedHistoryFilter_ = (selectedHistoryFilter_ + numFilters - 1) % numFilters;
+                    selectedHistoryIdx_ = 0;
+                    historyScroll_ = 0;
+                    rebuildFilteredHistory();
+                } else if (!filteredHistoryIndices_.empty()) {
+                    selectedHistoryIdx_ = std::max(0, selectedHistoryIdx_ - 1);
+                    clampHistoryScroll();
+                }
+            } else if (kDir & HidNpadButton_AnyDown) {
+                if (focusPane_ == FocusPane::Groups) {
+                    selectedHistoryFilter_ = (selectedHistoryFilter_ + 1) % numFilters;
+                    selectedHistoryIdx_ = 0;
+                    historyScroll_ = 0;
+                    rebuildFilteredHistory();
+                } else if (!filteredHistoryIndices_.empty()) {
+                    selectedHistoryIdx_ = std::min(static_cast<int>(filteredHistoryIndices_.size()) - 1,
+                                                   selectedHistoryIdx_ + 1);
+                    clampHistoryScroll();
+                }
+            }
+
+            if (kDown & HidNpadButton_A) {
+                if (focusPane_ == FocusPane::Groups) {
+                    if (!filteredHistoryIndices_.empty()) focusPane_ = FocusPane::Items;
+                } else if (selectedHistoryIdx_ >= 0 &&
+                           selectedHistoryIdx_ < static_cast<int>(filteredHistoryIndices_.size())) {
+                    playFromHistoryIndex(filteredHistoryIndices_[selectedHistoryIdx_], false);
+                }
+            } else if (kDown & HidNpadButton_Y && focusPane_ == FocusPane::Items &&
+                       selectedHistoryIdx_ >= 0 &&
+                       selectedHistoryIdx_ < static_cast<int>(filteredHistoryIndices_.size())) {
+                playFromHistoryIndex(filteredHistoryIndices_[selectedHistoryIdx_], true);
+            } else if (kDown & HidNpadButton_Minus) {
+                if (focusPane_ == FocusPane::Items && selectedHistoryIdx_ >= 0 &&
+                    selectedHistoryIdx_ < static_cast<int>(filteredHistoryIndices_.size())) {
+                    size_t removeIdx = filteredHistoryIndices_[selectedHistoryIdx_];
+                    std::string removedTitle = history_[removeIdx].title;
+                    history_.erase(history_.begin() + static_cast<std::ptrdiff_t>(removeIdx));
+                    hajin::saveWatchHistory(history_);
+                    rebuildHistoryLookup();
+                    setToast(std::string(tr("Removido do histórico: ", "Removed from history: ")) + removedTitle, 2200);
+                } else if (!searchQuery_.empty()) {
+                    searchQuery_.clear();
+                    rebuildFilteredHistory();
                 }
             }
             return true;
@@ -1637,12 +1906,11 @@ private:
             case PlayerControlBtn::PlayPause:
                 if (player_.state() == hajin::PlayerState::Error ||
                     player_.state() == hajin::PlayerState::Ended) {
-                    if (playingChannelIdx_ >= 0) {
-                        startPlayback(static_cast<size_t>(playingChannelIdx_), playingQueue_,
-                                      playingQueuePos_, playingSeriesIdx_, playerReturnMode_);
-                    }
+                    startPlaybackWithChannel(playingChannelSnapshot_, playingChannelIdx_, playingQueue_,
+                                             playingQueuePos_, playingSeriesIdx_, playerReturnMode_, true);
                 } else {
                     player_.togglePause();
+                    saveCurrentPlaybackProgress(false);
                 }
                 break;
             case PlayerControlBtn::Forward:
@@ -1681,6 +1949,7 @@ private:
                 }
                 break;
             case PlayerControlBtn::Back:
+                saveCurrentPlaybackProgress(false);
                 player_.stop();
                 mode_ = playerReturnMode_;
                 break;
@@ -1765,6 +2034,7 @@ private:
 
         // Normal clean player controls
         if (kDown & HidNpadButton_B) {
+            saveCurrentPlaybackProgress(false);
             player_.stop();
             mode_ = playerReturnMode_;
             return;
@@ -2026,19 +2296,41 @@ private:
 
         // Top bar tabs & search
         if (ty >= 12 && ty <= 64) {
-            if (tx >= 942 && tx <= 1256) {
+            if (tx >= 970 && tx <= 1258) {
                 triggerSearchKeyboard();
                 return;
             }
-            int tabX = 198;
+            int tabX = 172;
             for (int i = 0; i < NUM_TABS; ++i) {
-                int tabW = 116;
+                int tabW = 108;
                 if (tx >= tabX && tx <= tabX + tabW) {
                     switchTab(static_cast<AppTab>(i));
                     return;
                 }
-                tabX += tabW + 6;
+                tabX += tabW + 5;
             }
+        }
+
+        if (currentTab_ == AppTab::History) {
+            if (tx >= 24 && tx <= 316 && ty >= 120) {
+                int idx = (ty - 120) / 56;
+                if (idx >= 0 && idx < 3) {
+                    focusPane_ = FocusPane::Groups;
+                    selectedHistoryFilter_ = idx;
+                    selectedHistoryIdx_ = 0;
+                    historyScroll_ = 0;
+                    rebuildFilteredHistory();
+                }
+            } else if (tx >= 336 && tx <= 1256 && ty >= 120) {
+                int rel = (ty - 120) / 76;
+                int idx = historyScroll_ + rel;
+                if (idx >= 0 && idx < static_cast<int>(filteredHistoryIndices_.size())) {
+                    focusPane_ = FocusPane::Items;
+                    selectedHistoryIdx_ = idx;
+                    playFromHistoryIndex(filteredHistoryIndices_[idx], false);
+                }
+            }
+            return;
         }
 
         if (currentTab_ == AppTab::Lists) {
@@ -2093,18 +2385,18 @@ private:
         fillRect(renderer_, 0, 73, SCREEN_W, 1, COL_BORDER);
 
         // HajinTV brand logo with dynamic accent
-        fillRect(renderer_, 20, 18, 7, 38, accent_);
-        fillRect(renderer_, 27, 18, 3, 38, accentBright_);
-        text_.draw(text_.title(), "HAJIN", 38, 21, COL_TEXT);
-        int tvX = 38 + text_.measureWidth(text_.title(), "HAJIN") + 3;
+        fillRect(renderer_, 16, 18, 6, 38, accent_);
+        fillRect(renderer_, 22, 18, 3, 38, accentBright_);
+        text_.draw(text_.title(), "HAJIN", 32, 21, COL_TEXT);
+        int tvX = 32 + text_.measureWidth(text_.title(), "HAJIN") + 2;
         text_.draw(text_.title(), "TV", tvX, 21, accent_);
 
-        // 6 Tabs
-        int tabX = 198;
+        // 7 Tabs
+        int tabX = 172;
         for (int i = 0; i < NUM_TABS; ++i) {
             AppTab t = static_cast<AppTab>(i);
             bool active = (currentTab_ == t);
-            int tabW = 116;
+            int tabW = 108;
             fillRect(renderer_, tabX, 16, tabW, 42, active ? accentSoft_ : COL_PANEL);
             if (active) {
                 fillRect(renderer_, tabX, 55, tabW, 3, accent_);
@@ -2114,17 +2406,17 @@ private:
             }
             text_.draw(text_.small(), tabLabel(t), tabX + tabW / 2, 28,
                        active ? COL_TEXT : COL_TEXT_MUTED, 0, true);
-            tabX += tabW + 6;
+            tabX += tabW + 5;
         }
 
         // Search box
-        int sx = 942, sy = 16, sw = 314, sh = 42;
+        int sx = 970, sy = 16, sw = 288, sh = 42;
         bool hasQuery = !searchQuery_.empty();
         fillRect(renderer_, sx, sy, sw, sh, hasQuery ? accentSoft_ : COL_PANEL);
         strokeRect(renderer_, sx, sy, sw, sh, hasQuery ? accentBright_ : COL_BORDER);
         std::string searchLabel = hasQuery
                                       ? (std::string(tr("Busca: ", "Search: ")) + searchQuery_)
-                                      : tr("[X] Pesquisar filmes e séries...", "[X] Search movies & series...");
+                                      : tr("[X] Pesquisar...", "[X] Search...");
         text_.draw(text_.small(), searchLabel, sx + 14, sy + 12,
                    hasQuery ? COL_TEXT : COL_TEXT_MUTED, sw - 28);
     }
@@ -2139,13 +2431,161 @@ private:
 
     void renderBrowser(Uint32 /*now*/) {
         renderTopBar();
-        if (currentTab_ == AppTab::Lists) {
+        if (currentTab_ == AppTab::History) {
+            renderHistoryTab();
+        } else if (currentTab_ == AppTab::Lists) {
             renderListsTab();
         } else if (currentTab_ == AppTab::Visual) {
             renderVisualTab();
         } else {
             renderMediaTab();
         }
+    }
+
+    void renderHistoryTab() {
+        const int sideX = 24, sideY = 86, sideW = 294, sideH = 578;
+        fillRect(renderer_, sideX, sideY, sideW, sideH, COL_SURFACE);
+        strokeRect(renderer_, sideX, sideY, sideW, sideH,
+                   focusPane_ == FocusPane::Groups ? accent_ : COL_BORDER);
+
+        text_.draw(text_.small(), tr("HISTÓRICO", "WATCH HISTORY"), sideX + 16, sideY + 10, COL_TEXT_DIM);
+
+        int continueCnt = 0, watchedCnt = 0;
+        for (const auto& e : history_) {
+            if (e.completed) ++watchedCnt;
+            else if (e.category != hajin::MediaCategory::Live && e.positionSec >= 5.0) ++continueCnt;
+        }
+
+        const char* filterLabels[3] = {
+            tr("Continuar Assistindo", "Continue Watching"),
+            tr("Todo o Histórico", "All History"),
+            tr("Já Assistidos", "Watched")
+        };
+        int filterCounts[3] = {continueCnt, static_cast<int>(history_.size()), watchedCnt};
+
+        int fy = sideY + 38;
+        for (int i = 0; i < 3; ++i) {
+            bool sel = (selectedHistoryFilter_ == i);
+            bool foc = sel && (focusPane_ == FocusPane::Groups);
+            fillRect(renderer_, sideX + 10, fy, sideW - 20, 48,
+                     foc ? COL_CARD_FOCUS : (sel ? accentSoft_ : COL_CARD));
+            if (sel) {
+                fillRect(renderer_, sideX + 10, fy, 4, 48, foc ? accentBright_ : accent_);
+            }
+            std::string cntStr = std::to_string(filterCounts[i]);
+            int cw = text_.measureWidth(text_.small(), cntStr);
+            text_.draw(text_.body(), filterLabels[i], sideX + 22, fy + 13,
+                       sel ? COL_TEXT : COL_TEXT_MUTED, sideW - 52 - cw);
+            text_.draw(text_.small(), cntStr, sideX + sideW - 20 - cw, fy + 15,
+                       sel ? accentBright_ : COL_TEXT_DIM);
+            fy += 56;
+        }
+
+        // Info card explaining auto-resume
+        int tipY = fy + 24;
+        fillRect(renderer_, sideX + 12, tipY, sideW - 24, 152, COL_PANEL);
+        strokeRect(renderer_, sideX + 12, tipY, sideW - 24, 152, COL_BORDER);
+        text_.draw(text_.small(), tr("Salvo automaticamente", "Auto-saved progress"),
+                   sideX + 24, tipY + 14, accentBright_);
+        text_.draw(text_.small(),
+                   tr("Seu progresso em filmes e séries", "Your movie and series progress"),
+                   sideX + 24, tipY + 42, COL_TEXT_MUTED, sideW - 48);
+        text_.draw(text_.small(),
+                   tr("é salvo a cada 10s no cartão SD.", "is saved every 10s on SD card."),
+                   sideX + 24, tipY + 64, COL_TEXT_MUTED, sideW - 48);
+        text_.draw(text_.small(),
+                   tr("[A] Retoma de onde parou", "[A] Resumes where you left off"),
+                   sideX + 24, tipY + 96, COL_TEXT, sideW - 48);
+        text_.draw(text_.small(),
+                   tr("[Y] Assiste desde o início", "[Y] Starts from 00:00"),
+                   sideX + 24, tipY + 120, COL_TEXT_DIM, sideW - 48);
+
+        // Right Pane: History items with Netflix/Prime Video progress bars
+        const int mainX = 334, mainY = 86, mainW = 922, mainH = 578;
+        fillRect(renderer_, mainX, mainY, mainW, mainH, COL_SURFACE);
+        strokeRect(renderer_, mainX, mainY, mainW, mainH,
+                   focusPane_ == FocusPane::Items ? accent_ : COL_BORDER);
+
+        text_.draw(text_.small(), filterLabels[selectedHistoryFilter_], mainX + 18, mainY + 10, accentBright_);
+        std::string cntInfo = std::to_string(filteredHistoryIndices_.size()) + tr(" item(ns)", " item(s)");
+        int ciw = text_.measureWidth(text_.small(), cntInfo);
+        text_.draw(text_.small(), cntInfo, mainX + mainW - 18 - ciw, mainY + 10, COL_TEXT_DIM);
+
+        if (filteredHistoryIndices_.empty()) {
+            text_.draw(text_.heading(),
+                       tr("Nenhum histórico encontrado ainda", "No watch history yet"),
+                       mainX + mainW / 2, mainY + 230, COL_TEXT_MUTED, 0, true);
+            text_.draw(text_.small(),
+                       tr("Assista a um filme ou série para continuar exatamente de onde parou.",
+                          "Watch a movie or series to resume right where you left off."),
+                       mainX + mainW / 2, mainY + 266, COL_TEXT_DIM, 0, true);
+        } else {
+            constexpr int maxVisible = 7;
+            int iy = mainY + 36;
+            for (int i = 0; i < maxVisible; ++i) {
+                int idx = historyScroll_ + i;
+                if (idx >= static_cast<int>(filteredHistoryIndices_.size())) break;
+
+                const auto& e = history_[filteredHistoryIndices_[idx]];
+                bool isSel = (idx == selectedHistoryIdx_) && (focusPane_ == FocusPane::Items);
+
+                fillRect(renderer_, mainX + 12, iy, mainW - 32, 68, isSel ? COL_CARD_FOCUS : COL_CARD);
+                if (isSel) {
+                    fillRect(renderer_, mainX + 12, iy, 5, 68, accent_);
+                    strokeRect(renderer_, mainX + 12, iy, mainW - 32, 68, accent_);
+                } else {
+                    strokeRect(renderer_, mainX + 12, iy, mainW - 32, 68, COL_BORDER);
+                }
+
+                // Title line (for series show "Series Name • T1 E02")
+                std::string mainTitle = e.title;
+                std::string subLine = e.group;
+                if (e.category == hajin::MediaCategory::Series && !e.seriesName.empty()) {
+                    char code[32];
+                    std::snprintf(code, sizeof(code), "  •  %s%d E%02d",
+                                  tr("T", "S"), std::max(1, e.season), e.episode);
+                    mainTitle = e.seriesName + code;
+                    subLine = e.title;
+                }
+
+                text_.draw(text_.body(), mainTitle, mainX + 28, iy + 8, COL_TEXT, mainW - 290);
+                text_.draw(text_.small(), subLine, mainX + 28, iy + 31, COL_TEXT_MUTED, mainW - 310);
+
+                // Status / time remaining on right
+                int bx = mainX + mainW - 245;
+                if (e.completed) {
+                    drawBadge(renderer_, text_, tr("✓ ASSISTIDO", "✓ WATCHED"),
+                              bx, iy + 12, {20, 62, 42, 255}, COL_GREEN, bx);
+                } else if (e.category == hajin::MediaCategory::Live) {
+                    drawBadge(renderer_, text_, tr("AO VIVO", "LIVE"),
+                              bx, iy + 12, COL_LIVE_RED, COL_TEXT, bx);
+                } else {
+                    std::string timeMeta = std::string(tr("Parou em ", "Stopped at ")) + formatTimeSec(e.positionSec);
+                    if (e.durationSec > e.positionSec + 60.0) {
+                        int remMin = static_cast<int>((e.durationSec - e.positionSec) / 60.0);
+                        timeMeta += isEn() ? (" • " + std::to_string(remMin) + "m left")
+                                           : (" • Faltam " + std::to_string(remMin) + "m");
+                    }
+                    int tmw = text_.measureWidth(text_.small(), timeMeta);
+                    text_.draw(text_.small(), timeMeta, mainX + mainW - 32 - tmw, iy + 14, accentBright_);
+                }
+
+                // Visual progress bar along bottom of card
+                if (e.category != hajin::MediaCategory::Live && e.durationSec > 0.0) {
+                    int pbX = mainX + 28, pbY = iy + 55, pbW = mainW - 68, pbH = 5;
+                    fillRect(renderer_, pbX, pbY, pbW, pbH, COL_PANEL);
+                    double frac = e.completed ? 1.0 : std::clamp(e.positionSec / e.durationSec, 0.0, 1.0);
+                    fillRect(renderer_, pbX, pbY, static_cast<int>(pbW * frac), pbH,
+                             e.completed ? COL_GREEN : accent_);
+                }
+
+                iy += 76;
+            }
+        }
+
+        renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
+                        "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
+                     "HajinTV v1.2.0");
     }
 
     void renderVisualTab() {
@@ -2314,7 +2754,7 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.1.0");
+                     "HajinTV v1.2.0");
     }
 
     void renderMediaTab() {
@@ -2425,7 +2865,23 @@ private:
                     text_.draw(text_.body(), ch.title, mainX + 48, iy + 7, COL_TEXT, mainW - 260);
                     text_.draw(text_.small(), ch.group, mainX + 48, iy + 30, COL_TEXT_MUTED, mainW - 280);
 
-                    int badgeX = mainX + mainW - 205;
+                    int badgeX = mainX + mainW - 230;
+                    const auto* hist = findHistoryByUrl(ch.url);
+                    if (hist && ch.category != hajin::MediaCategory::Live) {
+                        if (hist->completed) {
+                            drawBadge(renderer_, text_, tr("✓ VISTO", "✓ SEEN"),
+                                      badgeX, iy + 16, {20, 62, 42, 255}, COL_GREEN, badgeX);
+                        } else if (hist->positionSec >= 5.0) {
+                            drawBadge(renderer_, text_, formatTimeSec(hist->positionSec),
+                                      badgeX, iy + 16, accentSoft_, accentBright_, badgeX);
+                            if (hist->durationSec > 0.0) {
+                                double frac = std::clamp(hist->positionSec / hist->durationSec, 0.0, 1.0);
+                                fillRect(renderer_, mainX + 18, iy + 50, mainW - 44, 3, COL_PANEL);
+                                fillRect(renderer_, mainX + 18, iy + 50,
+                                         static_cast<int>((mainW - 44) * frac), 3, accent_);
+                            }
+                        }
+                    }
                     if (ch.isFavorite) {
                         drawBadge(renderer_, text_, "FAV", badgeX, iy + 16, {66, 52, 14, 255}, COL_GOLD, badgeX);
                     }
@@ -2500,10 +2956,18 @@ private:
                        36, 194, accentBright_, 960);
         }
 
-        // Primary Prime-style Play button
-        fillRect(renderer_, 36, 236, 224, 48, accent_);
+        // Primary Prime-style Play / Resume button
+        std::string playBtnText = tr("Assistir Episódio", "Watch Episode");
+        if (!seasonEpisodeChannels_.empty() && selectedEpIdx_ < static_cast<int>(seasonEpisodeChannels_.size())) {
+            const auto& ep = channels_[seasonEpisodeChannels_[selectedEpIdx_]];
+            const auto* hist = findHistoryByUrl(ep.url);
+            if (hist && !hist->completed && hist->positionSec > 5.0) {
+                playBtnText = std::string(tr("Continuar ", "Resume ")) + formatTimeSec(hist->positionSec);
+            }
+        }
+        fillRect(renderer_, 36, 236, 252, 48, accent_);
         drawPlayIcon(renderer_, 66, 260, 18, COL_TEXT);
-        text_.draw(text_.body(), tr("Assistir Episódio", "Watch Episode"), 90, 249, COL_TEXT);
+        text_.draw(text_.body(), playBtnText, 90, 249, COL_TEXT);
 
         // Season Selector Pills
         fillRect(renderer_, 0, 304, SCREEN_W, 74, COL_BG);
@@ -2557,13 +3021,32 @@ private:
                 drawBadge(renderer_, text_, "FAV", cx + cardW - 56, cardY + 20, {66, 52, 14, 230}, COL_GOLD, bx);
             }
 
+            // Episode progress bar on thumbnail bottom (Prime Video / Netflix style!)
+            const auto* epHist = findHistoryByUrl(ep.url);
+            if (epHist && epHist->durationSec > 0.0) {
+                double frac = epHist->completed ? 1.0 : std::clamp(epHist->positionSec / epHist->durationSec, 0.0, 1.0);
+                fillRect(renderer_, cx + 10, cardY + 125, cardW - 20, 5, {10, 13, 20, 220});
+                fillRect(renderer_, cx + 10, cardY + 125,
+                         static_cast<int>((cardW - 20) * frac), 5,
+                         epHist->completed ? COL_GREEN : accent_);
+            }
+
             // Episode title & info below thumbnail
             text_.draw(text_.body(), ep.episodeTitle, cx + 14, cardY + 142, COL_TEXT, cardW - 28);
             text_.draw(text_.small(), sg.name, cx + 14, cardY + 172, COL_TEXT_MUTED, cardW - 28);
-            text_.draw(text_.small(),
-                       sel ? tr("Pressione [A] para assistir", "Press [A] to watch")
-                           : tr("Episódio completo", "Full episode"),
-                       cx + 14, cardY + 202, sel ? accentBright_ : COL_TEXT_DIM, cardW - 28);
+            std::string epStatus = sel ? tr("Pressione [A] para assistir", "Press [A] to watch")
+                                       : tr("Episódio completo", "Full episode");
+            SDL_Color epStatusCol = sel ? accentBright_ : COL_TEXT_DIM;
+            if (epHist) {
+                if (epHist->completed) {
+                    epStatus = tr("✓ Assistido", "✓ Watched");
+                    epStatusCol = COL_GREEN;
+                } else if (epHist->positionSec >= 5.0) {
+                    epStatus = std::string(tr("Parou em ", "Stopped at ")) + formatTimeSec(epHist->positionSec);
+                    epStatusCol = accentBright_;
+                }
+            }
+            text_.draw(text_.small(), epStatus, cx + 14, cardY + 202, epStatusCol, cardW - 28);
         }
 
         // Scroll indicator
@@ -2692,7 +3175,7 @@ private:
 
         renderFooter(tr("[A] Selecionar/Carregar   [Y] Editar UA/Referer   [-] Apagar link   [L/R] Abas   [+] Sair",
                         "[A] Select/Load   [Y] Edit UA/Referer   [-] Delete link   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.1.0");
+                     "HajinTV v1.2.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -2882,11 +3365,29 @@ private:
                     drawBadge(renderer_, text_, tr("NO AR", "NOW"), bx, cy + 18, accent_, COL_TEXT, bx);
                 }
 
+                const auto* epHist = findHistoryByUrl(ep.url);
+                if (epHist && epHist->durationSec > 0.0) {
+                    double frac = epHist->completed ? 1.0 : std::clamp(epHist->positionSec / epHist->durationSec, 0.0, 1.0);
+                    fillRect(renderer_, cx + 10, cy + 82, cw - 20, 4, {10, 13, 20, 220});
+                    fillRect(renderer_, cx + 10, cy + 82,
+                             static_cast<int>((cw - 20) * frac), 4,
+                             epHist->completed ? COL_GREEN : accent_);
+                }
+
                 text_.draw(text_.body(), ep.episodeTitle, cx + 12, cy + 98, COL_TEXT, cw - 24);
-                text_.draw(text_.small(),
-                           playingNow ? tr("Assistindo agora", "Watching now")
-                                      : tr("Pressione [A] para reproduzir", "Press [A] to play"),
-                           cx + 12, cy + 130, playingNow ? accentBright_ : COL_TEXT_DIM, cw - 24);
+                std::string cardSub = playingNow ? tr("Assistindo agora", "Watching now")
+                                                 : tr("Pressione [A] para reproduzir", "Press [A] to play");
+                SDL_Color cardSubCol = playingNow ? accentBright_ : COL_TEXT_DIM;
+                if (!playingNow && epHist) {
+                    if (epHist->completed) {
+                        cardSub = tr("✓ Assistido", "✓ Watched");
+                        cardSubCol = COL_GREEN;
+                    } else if (epHist->positionSec >= 5.0) {
+                        cardSub = std::string(tr("Parou em ", "Resume ")) + formatTimeSec(epHist->positionSec);
+                        cardSubCol = accentBright_;
+                    }
+                }
+                text_.draw(text_.small(), cardSub, cx + 12, cy + 130, cardSubCol, cw - 24);
             }
             return;
         }
@@ -3019,6 +3520,13 @@ private:
     int selectedPresetIdx_ = 0;
 
     std::unordered_set<std::string> favorites_;
+    std::vector<hajin::WatchHistoryEntry> history_;
+    std::unordered_map<std::string, size_t> historyByUrl_;
+    std::vector<size_t> filteredHistoryIndices_;
+    int selectedHistoryFilter_ = 0; // 0 = Continue Watching, 1 = All, 2 = Watched
+    int selectedHistoryIdx_ = 0;
+    int historyScroll_ = 0;
+
     std::vector<hajin::PlaylistSource> remotePlaylists_;
     std::vector<hajin::PlaylistSource> localPlaylists_;
     std::vector<hajin::PlaylistSource> playlists_;
@@ -3059,12 +3567,15 @@ private:
     int epScroll_ = 0;
 
     // Player state
+    hajin::Channel playingChannelSnapshot_;
     std::vector<size_t> playingQueue_;
     int playingQueuePos_ = -1;
     int playingChannelIdx_ = -1;
     int playingSeriesIdx_ = -1;
     hajin::AspectMode aspectMode_ = hajin::AspectMode::Fit;
     Uint32 showHudUntil_ = 0;
+    Uint32 nextHistorySaveTick_ = 0;
+    bool endedHistorySaved_ = false;
     int focusedPlayerBtn_ = static_cast<int>(PlayerControlBtn::PlayPause);
 
     bool screenLocked_ = false;

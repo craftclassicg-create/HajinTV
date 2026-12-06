@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -23,6 +24,7 @@ inline constexpr const char* LISTS_DIR = "sdmc:/switch/HajinTV/lists";
 inline constexpr const char* PLAYLISTS_FILE = "sdmc:/switch/HajinTV/playlists.tsv";
 inline constexpr const char* LINKS_TXT_FILE = "sdmc:/switch/HajinTV/lists.txt";
 inline constexpr const char* FAVORITES_FILE = "sdmc:/switch/HajinTV/favorites.txt";
+inline constexpr const char* HISTORY_FILE = "sdmc:/switch/HajinTV/history.tsv";
 inline constexpr const char* CONFIG_FILE = "sdmc:/switch/HajinTV/config.ini";
 inline constexpr const char* DEFAULT_USER_AGENT = "HajinTV/1.0 (Nintendo Switch; IPTV)";
 inline constexpr size_t MAX_M3U_DOWNLOAD_BYTES = 48 * 1024 * 1024; // 48 MB safety cap
@@ -65,6 +67,20 @@ struct AppConfig {
     uint8_t accentR = 124;
     uint8_t accentG = 92;
     uint8_t accentB = 255;
+};
+
+struct WatchHistoryEntry {
+    std::string url;
+    std::string title;
+    std::string group;
+    std::string seriesName;
+    int season = 0;
+    int episode = 0;
+    MediaCategory category = MediaCategory::Movies;
+    double positionSec = 0.0;
+    double durationSec = 0.0;
+    int64_t updatedAt = 0;
+    bool completed = false;
 };
 
 inline std::string trim(const std::string& s) {
@@ -919,6 +935,123 @@ inline int parseIntClamped(const std::string& s, int fallback, int minVal, int m
     if (v < minVal) v = minVal;
     if (v > maxVal) v = maxVal;
     return static_cast<int>(v);
+}
+
+inline double parseDoubleSafe(const std::string& s, double fallback) {
+    if (s.empty()) return fallback;
+    char* end = nullptr;
+    double v = std::strtod(s.c_str(), &end);
+    if (end == s.c_str()) return fallback;
+    return v;
+}
+
+inline int64_t parseInt64Safe(const std::string& s, int64_t fallback) {
+    if (s.empty()) return fallback;
+    char* end = nullptr;
+    long long v = std::strtoll(s.c_str(), &end, 10);
+    if (end == s.c_str()) return fallback;
+    return static_cast<int64_t>(v);
+}
+
+inline std::vector<WatchHistoryEntry> loadWatchHistory() {
+    ensureDirectories();
+    std::vector<WatchHistoryEntry> list;
+    std::ifstream f(HISTORY_FILE);
+    std::string line;
+    while (std::getline(f, line)) {
+        line = trim(line);
+        if (line.empty() || line[0] == '#') continue;
+
+        std::vector<std::string> cols;
+        size_t start = 0;
+        while (true) {
+            size_t tab = line.find('\t', start);
+            if (tab == std::string::npos) {
+                cols.push_back(line.substr(start));
+                break;
+            }
+            cols.push_back(line.substr(start, tab - start));
+            start = tab + 1;
+        }
+        if (cols.size() >= 10 && !cols[0].empty()) {
+            WatchHistoryEntry e;
+            e.url = trim(cols[0]);
+            e.title = trim(cols[1]);
+            e.group = trim(cols[2]);
+            e.seriesName = trim(cols[3]);
+            e.season = parseIntClamped(cols[4], 0, 0, 999);
+            e.episode = parseIntClamped(cols[5], 0, 0, 9999);
+            int cat = parseIntClamped(cols[6], 1, 0, 2);
+            e.category = static_cast<MediaCategory>(cat);
+            e.positionSec = std::max(0.0, parseDoubleSafe(cols[7], 0.0));
+            e.durationSec = std::max(0.0, parseDoubleSafe(cols[8], 0.0));
+            e.updatedAt = parseInt64Safe(cols[9], 0);
+            e.completed = (cols.size() >= 11) ? (trim(cols[10]) == "1") : false;
+            list.push_back(std::move(e));
+        }
+    }
+
+    std::sort(list.begin(), list.end(), [](const WatchHistoryEntry& a, const WatchHistoryEntry& b) {
+        return a.updatedAt > b.updatedAt;
+    });
+    return list;
+}
+
+inline bool saveWatchHistory(const std::vector<WatchHistoryEntry>& list) {
+    ensureDirectories();
+    std::ofstream f(HISTORY_FILE, std::ios::out | std::ios::trunc);
+    if (!f.is_open()) return false;
+    size_t count = std::min<size_t>(list.size(), 250);
+    for (size_t i = 0; i < count; ++i) {
+        const auto& e = list[i];
+        if (e.url.empty()) continue;
+        f << sanitizeTsvField(e.url) << '\t'
+          << sanitizeTsvField(e.title) << '\t'
+          << sanitizeTsvField(e.group) << '\t'
+          << sanitizeTsvField(e.seriesName) << '\t'
+          << e.season << '\t'
+          << e.episode << '\t'
+          << static_cast<int>(e.category) << '\t'
+          << static_cast<int64_t>(e.positionSec) << '\t'
+          << static_cast<int64_t>(e.durationSec) << '\t'
+          << e.updatedAt << '\t'
+          << (e.completed ? 1 : 0) << '\n';
+    }
+    return true;
+}
+
+inline void upsertWatchHistory(std::vector<WatchHistoryEntry>& list,
+                               const Channel& ch,
+                               double positionSec,
+                               double durationSec) {
+    if (ch.url.empty()) return;
+    if (positionSec < 0.0) positionSec = 0.0;
+    if (durationSec < 0.0) durationSec = 0.0;
+
+    bool completed = false;
+    if (durationSec > 30.0 && (positionSec / durationSec) >= 0.92) {
+        completed = true;
+    }
+
+    WatchHistoryEntry entry;
+    entry.url = ch.url;
+    entry.title = ch.title;
+    entry.group = ch.group;
+    entry.seriesName = ch.seriesName;
+    entry.season = ch.season;
+    entry.episode = ch.episode;
+    entry.category = ch.category;
+    entry.positionSec = positionSec;
+    entry.durationSec = durationSec;
+    entry.updatedAt = static_cast<int64_t>(std::time(nullptr));
+    entry.completed = completed;
+
+    list.erase(std::remove_if(list.begin(), list.end(),
+                              [&](const WatchHistoryEntry& e) { return e.url == ch.url; }),
+               list.end());
+    list.insert(list.begin(), std::move(entry));
+    if (list.size() > 250) list.resize(250);
+    saveWatchHistory(list);
 }
 
 inline AppConfig loadConfig() {
