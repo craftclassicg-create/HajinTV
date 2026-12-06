@@ -19,6 +19,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Switch portlibs
+        shell: bash
         run: |
           dkp-pacman -Syu --noconfirm
           dkp-pacman -S --noconfirm --needed \
@@ -29,17 +30,33 @@ jobs:
             switch-pkg-config
 
       - name: Verify pkg-config dependencies
+        shell: bash
         run: |
-          source /opt/devkitpro/switchvars.sh
-          aarch64-none-elf-pkg-config --modversion \
+          export DEVKITPRO=/opt/devkitpro
+          export PATH="$DEVKITPRO/portlibs/switch/bin:$DEVKITPRO/devkitA64/bin:$DEVKITPRO/tools/bin:$PATH"
+          if [ -f /opt/devkitpro/switchvars.sh ]; then
+            source /opt/devkitpro/switchvars.sh
+          fi
+          export PKG_CONFIG_LIBDIR="$DEVKITPRO/portlibs/switch/lib/pkgconfig"
+          export PKG_CONFIG_PATH="$DEVKITPRO/portlibs/switch/lib/pkgconfig"
+
+          PKG_BIN="$(command -v aarch64-none-elf-pkg-config || command -v pkg-config)"
+          echo "Using pkg-config: $PKG_BIN"
+          "$PKG_BIN" --modversion \
             sdl2 SDL2_ttf libcurl libavformat libavcodec libavutil libswscale libswresample
 
       - name: Compile HajinTV
+        shell: bash
         run: |
-          source /opt/devkitpro/switchvars.sh
+          export DEVKITPRO=/opt/devkitpro
+          export PATH="$DEVKITPRO/portlibs/switch/bin:$DEVKITPRO/devkitA64/bin:$DEVKITPRO/tools/bin:$PATH"
+          if [ -f /opt/devkitpro/switchvars.sh ]; then
+            source /opt/devkitpro/switchvars.sh
+          fi
           make -j"$(nproc)"
 
       - name: Verify output NRO
+        shell: bash
         run: |
           ls -lh HajinTV.nro
 

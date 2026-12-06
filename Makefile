@@ -34,12 +34,16 @@ export APP_VERSION	:=	1.0.0
 #---------------------------------------------------------------------------------
 export PATH := $(DEVKITPRO)/portlibs/switch/bin:$(DEVKITPRO)/tools/bin:$(DEVKITPRO)/devkitA64/bin:$(PATH)
 export PKG_CONFIG_PATH := $(DEVKITPRO)/portlibs/switch/lib/pkgconfig
+export PKG_CONFIG_LIBDIR := $(DEVKITPRO)/portlibs/switch/lib/pkgconfig
 
-PKG_CONFIG	:=	$(firstword $(wildcard $(DEVKITPRO)/portlibs/switch/bin/aarch64-none-elf-pkg-config $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-pkg-config) aarch64-none-elf-pkg-config)
+PKG_CONFIG	:=	$(firstword $(wildcard \
+				$(DEVKITPRO)/portlibs/switch/bin/aarch64-none-elf-pkg-config \
+				$(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-pkg-config \
+				/usr/bin/pkg-config) pkg-config)
 PKG_DEPS	:=	sdl2 SDL2_ttf libcurl libavformat libavcodec libavutil libswscale libswresample
 
-PORT_CFLAGS	:=	$(shell $(PKG_CONFIG) --cflags $(PKG_DEPS))
-PORT_LIBS	:=	$(shell $(PKG_CONFIG) --static --libs $(PKG_DEPS))
+PORT_CFLAGS	:=	$(shell PKG_CONFIG_LIBDIR=$(DEVKITPRO)/portlibs/switch/lib/pkgconfig PKG_CONFIG_PATH=$(DEVKITPRO)/portlibs/switch/lib/pkgconfig $(PKG_CONFIG) --cflags $(PKG_DEPS))
+PORT_LIBS	:=	$(shell PKG_CONFIG_LIBDIR=$(DEVKITPRO)/portlibs/switch/lib/pkgconfig PKG_CONFIG_PATH=$(DEVKITPRO)/portlibs/switch/lib/pkgconfig $(PKG_CONFIG) --static --libs $(PKG_DEPS))
 
 #---------------------------------------------------------------------------------
 # options for code generation
