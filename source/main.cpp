@@ -164,6 +164,20 @@ void rgbToWheelPos(uint8_t r, uint8_t g, uint8_t b, double& outX, double& outY) 
     outY = std::sin(rad) * sat;
 }
 
+double easeOutCubic(double t) {
+    t = std::clamp(t, 0.0, 1.0);
+    double inv = 1.0 - t;
+    return 1.0 - inv * inv * inv;
+}
+
+double easeOutBack(double t) {
+    t = std::clamp(t, 0.0, 1.0);
+    const double c1 = 1.70158;
+    const double c3 = c1 + 1.0;
+    double p = t - 1.0;
+    return 1.0 + c3 * p * p * p + c1 * p * p;
+}
+
 SDL_Color mixColor(SDL_Color a, SDL_Color b, double t) {
     t = std::clamp(t, 0.0, 1.0);
     return SDL_Color{
@@ -559,6 +573,12 @@ public:
                         "Add an M3U link or place .m3u files in sdmc:/switch/HajinTV/"));
         }
 
+        // Start cinematic HajinTV opening splash animation!
+        splashActive_ = true;
+        splashStartTick_ = SDL_GetTicks();
+        tabIndicatorX_ = tabPosX(static_cast<int>(currentTab_));
+        tabAnimStartTick_ = splashStartTick_;
+
         return true;
     }
 
@@ -587,7 +607,13 @@ public:
             u64 kHeld = padGetButtons(&pad_);
             u64 kDir = repeat_.filterHeld(kDown, kHeld, now);
 
-            if (!loader_.active.load()) {
+            if (splashActive_) {
+                Uint32 elapsed = now - splashStartTick_;
+                if (elapsed >= SPLASH_DURATION_MS || kDown != 0) {
+                    splashActive_ = false;
+                    tabAnimStartTick_ = now;
+                }
+            } else if (!loader_.active.load()) {
                 if (mode_ == AppMode::Browser) {
                     if (!handleBrowserInput(kDown, kHeld, kDir, now)) {
                         running = false;
@@ -599,23 +625,32 @@ public:
                 }
             }
 
+            // Smooth spring interpolation for the active tab underline and hover glow
+            double targetTabX = static_cast<double>(tabPosX(static_cast<int>(currentTab_)));
+            tabIndicatorX_ += (targetTabX - tabIndicatorX_) * 0.28;
+            if (std::fabs(targetTabX - tabIndicatorX_) < 0.5) tabIndicatorX_ = targetTabX;
+
             SDL_SetRenderDrawColor(renderer_, COL_BG.r, COL_BG.g, COL_BG.b, 255);
             SDL_RenderClear(renderer_);
 
-            if (mode_ == AppMode::Browser) {
-                renderBrowser(now);
-            } else if (mode_ == AppMode::SeriesDetail) {
-                renderSeriesDetail();
+            if (splashActive_) {
+                renderSplashIntro(now);
             } else {
-                renderPlayer(now);
-            }
+                if (mode_ == AppMode::Browser) {
+                    renderBrowser(now);
+                } else if (mode_ == AppMode::SeriesDetail) {
+                    renderSeriesDetail(now);
+                } else {
+                    renderPlayer(now);
+                }
 
-            if (loader_.active.load()) {
-                renderLoadingOverlay(now);
-            }
+                if (loader_.active.load()) {
+                    renderLoadingOverlay(now);
+                }
 
-            if (!toastMsg_.empty() && now < toastUntil_) {
-                renderToast();
+                if (!toastMsg_.empty() && now < toastUntil_) {
+                    renderToast();
+                }
             }
 
             SDL_RenderPresent(renderer_);
@@ -641,6 +676,11 @@ private:
     static constexpr int WHEEL_CX = 210;
     static constexpr int WHEEL_CY = 278;
     static constexpr int WHEEL_RADIUS = 114;
+    static constexpr Uint32 SPLASH_DURATION_MS = 1950;
+
+    static int tabPosX(int tabIdx) {
+        return 172 + tabIdx * (108 + 5);
+    }
 
     bool isEn() const { return config_.language == "en"; }
 
@@ -1150,6 +1190,8 @@ private:
                 }
             }
         }
+        seriesEnterTick_ = SDL_GetTicks();
+        epFocusTick_ = seriesEnterTick_;
         mode_ = AppMode::SeriesDetail;
     }
 
@@ -1529,7 +1571,10 @@ private:
 
     void switchTab(AppTab newTab) {
         if (currentTab_ == newTab) return;
+        tabSlideDir_ = (static_cast<int>(newTab) > static_cast<int>(currentTab_)) ? 1 : -1;
         currentTab_ = newTab;
+        tabAnimStartTick_ = SDL_GetTicks();
+        seriesFocusTick_ = tabAnimStartTick_;
         if (currentTab_ == AppTab::Lists) {
             focusPane_ = FocusPane::Groups;
             selectedListAction_ = 0;
@@ -1752,7 +1797,9 @@ private:
                 selectedGroupIdx_ = std::max(0, selectedGroupIdx_ - 1);
                 rebuildFilteredItems(true);
             } else if (focusPane_ == FocusPane::Items && itemCount > 0) {
+                int prev = selectedItemIdx_;
                 selectedItemIdx_ = std::max(0, selectedItemIdx_ - 1);
+                if (selectedItemIdx_ != prev) seriesFocusTick_ = SDL_GetTicks();
                 clampScrolls();
             }
         } else if (kDir & HidNpadButton_AnyDown) {
@@ -1760,7 +1807,9 @@ private:
                 selectedGroupIdx_ = std::min(static_cast<int>(groups_.size()) - 1, selectedGroupIdx_ + 1);
                 rebuildFilteredItems(true);
             } else if (focusPane_ == FocusPane::Items && itemCount > 0) {
+                int prev = selectedItemIdx_;
                 selectedItemIdx_ = std::min(itemCount - 1, selectedItemIdx_ + 1);
+                if (selectedItemIdx_ != prev) seriesFocusTick_ = SDL_GetTicks();
                 clampScrolls();
             }
         }
@@ -1852,11 +1901,13 @@ private:
 
         int epCount = static_cast<int>(seasonEpisodeChannels_.size());
         if (epCount > 0) {
+            int prevEp = selectedEpIdx_;
             if ((kDir & HidNpadButton_AnyLeft) || (kDir & HidNpadButton_AnyUp)) {
                 selectedEpIdx_ = std::max(0, selectedEpIdx_ - 1);
             } else if ((kDir & HidNpadButton_AnyRight) || (kDir & HidNpadButton_AnyDown)) {
                 selectedEpIdx_ = std::min(epCount - 1, selectedEpIdx_ + 1);
             }
+            if (selectedEpIdx_ != prevEp) epFocusTick_ = SDL_GetTicks();
             constexpr int visibleCards = 4;
             if (selectedEpIdx_ < epScroll_) epScroll_ = selectedEpIdx_;
             if (selectedEpIdx_ >= epScroll_ + visibleCards) epScroll_ = selectedEpIdx_ - visibleCards + 1;
@@ -2106,6 +2157,13 @@ private:
     }
 
     void handleTouch(int tx, int ty, bool isMotion, Uint32 now) {
+        if (splashActive_) {
+            if (!isMotion) {
+                splashActive_ = false;
+                tabAnimStartTick_ = now;
+            }
+            return;
+        }
         if (loader_.active.load()) return;
 
         // Player touchscreen interaction
@@ -2380,7 +2438,84 @@ private:
         }
     }
 
-    void renderTopBar() {
+    void renderSplashIntro(Uint32 now) {
+        Uint32 elapsed = now - splashStartTick_;
+        double t = std::clamp(static_cast<double>(elapsed) / static_cast<double>(SPLASH_DURATION_MS), 0.0, 1.0);
+
+        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {6, 8, 13, 255});
+
+        // Expanding glowing ambient rings from center
+        int cx = SCREEN_W / 2;
+        int cy = SCREEN_H / 2 - 20;
+        for (int ring = 0; ring < 3; ++ring) {
+            double rt = std::clamp((t - ring * 0.12) / 0.72, 0.0, 1.0);
+            if (rt <= 0.0) continue;
+            double e = easeOutCubic(rt);
+            int rad = static_cast<int>(40 + e * (260 + ring * 95));
+            Uint8 alpha = static_cast<Uint8>((1.0 - rt) * 115.0);
+            strokeCircle(renderer_, cx, cy, rad, 3, SDL_Color{accent_.r, accent_.g, accent_.b, alpha});
+        }
+
+        // Soft glowing aura behind logo
+        double auraT = easeOutCubic(std::min(1.0, t / 0.45));
+        int auraR = static_cast<int>(90 + auraT * 95);
+        Uint8 auraA = static_cast<Uint8>(auraT * 42.0);
+        fillCircle(renderer_, cx, cy, auraR, SDL_Color{accent_.r, accent_.g, accent_.b, auraA});
+
+        // Cinematic accent vertical bar & logo slide-in
+        double logoT = easeOutBack(std::clamp((t - 0.08) / 0.42, 0.0, 1.0));
+        int slideY = static_cast<int>((1.0 - logoT) * 42.0);
+
+        int wHajin = text_.measureWidth(text_.hero(), "HAJIN");
+        int wTv = text_.measureWidth(text_.hero(), "TV");
+        int totalW = 16 + wHajin + 8 + wTv;
+        int startX = cx - totalW / 2;
+        int logoY = cy - 28 + slideY;
+
+        int barH = static_cast<int>(46 * std::clamp(logoT, 0.0, 1.0));
+        fillRect(renderer_, startX, logoY + (46 - barH) / 2, 8, barH, accent_);
+        fillRect(renderer_, startX + 8, logoY + (46 - barH) / 2, 4, barH, accentBright_);
+
+        text_.draw(text_.hero(), "HAJIN", startX + 20, logoY + 2, COL_TEXT);
+        text_.draw(text_.hero(), "TV", startX + 20 + wHajin + 6, logoY + 2, accent_);
+
+        // Light sweep across the logo between t = 0.35 and 0.72
+        if (t >= 0.32 && t <= 0.75) {
+            double st = (t - 0.32) / 0.43;
+            int sweepX = startX - 20 + static_cast<int>(st * (totalW + 60));
+            fillRect(renderer_, sweepX, logoY - 4, 24, 54, {255, 255, 255, 55});
+            fillRect(renderer_, sweepX + 8, logoY - 4, 8, 54, {255, 255, 255, 110});
+        }
+
+        // Subtitle fade-in
+        if (t >= 0.30) {
+            double subT = easeOutCubic(std::clamp((t - 0.30) / 0.30, 0.0, 1.0));
+            Uint8 subA = static_cast<Uint8>(subT * 235.0);
+            text_.draw(text_.body(),
+                       tr("Filmes, Séries e TV na Nintendo Switch",
+                          "Movies, Series & TV on Nintendo Switch"),
+                       cx, cy + 44 + static_cast<int>((1.0 - subT) * 14.0),
+                       SDL_Color{COL_TEXT_MUTED.r, COL_TEXT_MUTED.g, COL_TEXT_MUTED.b, subA}, 0, true);
+        }
+
+        // Animated glowing progress bar below subtitle
+        int pbW = 280;
+        int pbX = cx - pbW / 2;
+        int pbY = cy + 92;
+        fillRect(renderer_, pbX, pbY, pbW, 4, COL_PANEL);
+        int fillW = static_cast<int>(pbW * easeOutCubic(std::clamp(t / 0.85, 0.0, 1.0)));
+        fillRect(renderer_, pbX, pbY, fillW, 4, accent_);
+        fillCircle(renderer_, pbX + fillW, pbY + 2, 4, COL_TEXT);
+
+        // Smooth fade-out curtain in the last 20%
+        if (t > 0.80) {
+            double fo = (t - 0.80) / 0.20;
+            Uint8 fadeA = static_cast<Uint8>(fo * 255.0);
+            fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {COL_BG.r, COL_BG.g, COL_BG.b, fadeA});
+        }
+    }
+
+    void renderTopBar(Uint32 now) {
         fillRect(renderer_, 0, 0, SCREEN_W, 74, COL_SURFACE);
         fillRect(renderer_, 0, 73, SCREEN_W, 1, COL_BORDER);
 
@@ -2391,23 +2526,41 @@ private:
         int tvX = 32 + text_.measureWidth(text_.title(), "HAJIN") + 2;
         text_.draw(text_.title(), "TV", tvX, 21, accent_);
 
-        // 7 Tabs
-        int tabX = 172;
+        // 7 Tabs with smooth sliding indicator + highlight sweep when passing through a tab!
+        double tabPulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
+        Uint32 tabElapsed = now - tabAnimStartTick_;
+        double tabSweep = (tabElapsed < 360) ? (static_cast<double>(tabElapsed) / 360.0) : -1.0;
+
         for (int i = 0; i < NUM_TABS; ++i) {
             AppTab t = static_cast<AppTab>(i);
             bool active = (currentTab_ == t);
+            int tabX = tabPosX(i);
             int tabW = 108;
+
             fillRect(renderer_, tabX, 16, tabW, 42, active ? accentSoft_ : COL_PANEL);
             if (active) {
-                fillRect(renderer_, tabX, 55, tabW, 3, accent_);
-                strokeRect(renderer_, tabX, 16, tabW, 42, accent_);
+                // Soft breathing aura inside active tab
+                Uint8 glowA = static_cast<Uint8>(26 + tabPulse * 28);
+                fillRect(renderer_, tabX + 1, 17, tabW - 2, 40,
+                         SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
+                // Light sweep flash when entering this tab (especially noticeable on Series!)
+                if (tabSweep >= 0.0) {
+                    int swX = tabX + static_cast<int>(tabSweep * (tabW - 18));
+                    Uint8 swA = static_cast<Uint8>((1.0 - tabSweep) * 140.0);
+                    fillRect(renderer_, swX, 16, 18, 42, SDL_Color{255, 255, 255, swA});
+                }
+                strokeRect(renderer_, tabX, 16, tabW, 42, accentBright_);
             } else {
                 strokeRect(renderer_, tabX, 16, tabW, 42, COL_BORDER);
             }
             text_.draw(text_.small(), tabLabel(t), tabX + tabW / 2, 28,
                        active ? COL_TEXT : COL_TEXT_MUTED, 0, true);
-            tabX += tabW + 5;
         }
+
+        // Smooth sliding underline bar beneath the active tab
+        int indX = static_cast<int>(std::round(tabIndicatorX_));
+        fillRect(renderer_, indX, 55, 108, 4, accent_);
+        fillRect(renderer_, indX + 16, 54, 76, 2, accentBright_);
 
         // Search box
         int sx = 970, sy = 16, sw = 288, sh = 42;
@@ -2429,8 +2582,8 @@ private:
         text_.draw(text_.small(), rightHint, SCREEN_W - 24 - rw, SCREEN_H - 30, COL_TEXT_DIM);
     }
 
-    void renderBrowser(Uint32 /*now*/) {
-        renderTopBar();
+    void renderBrowser(Uint32 now) {
+        renderTopBar(now);
         if (currentTab_ == AppTab::History) {
             renderHistoryTab();
         } else if (currentTab_ == AppTab::Lists) {
@@ -2438,7 +2591,7 @@ private:
         } else if (currentTab_ == AppTab::Visual) {
             renderVisualTab();
         } else {
-            renderMediaTab();
+            renderMediaTab(now);
         }
     }
 
@@ -2585,7 +2738,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.2.0");
+                     "HajinTV v1.3.0");
     }
 
     void renderVisualTab() {
@@ -2754,11 +2907,16 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.2.0");
+                     "HajinTV v1.3.0");
     }
 
-    void renderMediaTab() {
-        const int sideX = 24, sideY = 86, sideW = 294, sideH = 578;
+    void renderMediaTab(Uint32 now) {
+        // Smooth horizontal slide-in effect when switching tabs (e.g., passing into Series!)
+        Uint32 tabElapsed = now - tabAnimStartTick_;
+        double tabT = (tabElapsed < 260) ? easeOutCubic(static_cast<double>(tabElapsed) / 260.0) : 1.0;
+        int slideX = static_cast<int>((1.0 - tabT) * 28.0) * tabSlideDir_;
+
+        const int sideX = 24 + slideX, sideY = 86, sideW = 294, sideH = 578;
         fillRect(renderer_, sideX, sideY, sideW, sideH, COL_SURFACE);
         strokeRect(renderer_, sideX, sideY, sideW, sideH,
                    focusPane_ == FocusPane::Groups ? accent_ : COL_BORDER);
@@ -2791,10 +2949,17 @@ private:
             rowY += 48;
         }
 
-        const int mainX = 334, mainY = 86, mainW = 922, mainH = 578;
+        const int mainX = 334 + slideX, mainY = 86, mainW = 922, mainH = 578;
         fillRect(renderer_, mainX, mainY, mainW, mainH, COL_SURFACE);
         strokeRect(renderer_, mainX, mainY, mainW, mainH,
                    focusPane_ == FocusPane::Items ? accent_ : COL_BORDER);
+
+        // Subtle luminous top sweep line when entering the Series tab!
+        if (currentTab_ == AppTab::Series && tabElapsed < 420) {
+            double st = easeOutCubic(static_cast<double>(tabElapsed) / 420.0);
+            int lineW = static_cast<int>(mainW * st);
+            fillRect(renderer_, mainX, mainY, lineW, 3, accent_);
+        }
 
         std::string headerTitle = std::string(tabLabel(currentTab_));
         if (selectedGroupIdx_ > 0 && selectedGroupIdx_ < static_cast<int>(groups_.size())) {
@@ -2834,12 +2999,41 @@ private:
                 if (idx >= itemCount) break;
 
                 bool isSel = (idx == selectedItemIdx_) && (focusPane_ == FocusPane::Items);
-                fillRect(renderer_, mainX + 12, iy, mainW - 32, 54, isSel ? COL_CARD_FOCUS : COL_CARD);
+                int cardX = mainX + 12;
+                int cardW = mainW - 32;
+                int cardY = iy;
+                int cardH = 54;
+
+                // Animated pop-out + breathing glow + shimmer sweep when selecting a Series (or item)!
                 if (isSel) {
-                    fillRect(renderer_, mainX + 12, iy, 5, 54, accent_);
-                    strokeRect(renderer_, mainX + 12, iy, mainW - 32, 54, accent_);
+                    Uint32 fEl = now - seriesFocusTick_;
+                    double popT = (fEl < 200) ? easeOutBack(static_cast<double>(fEl) / 200.0) : 1.0;
+                    int expand = static_cast<int>(popT * 4.0);
+                    cardX -= expand;
+                    cardW += expand * 2;
+                    cardY -= 1;
+                    cardH += 2;
+
+                    double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 240.0);
+                    Uint8 glowA = static_cast<Uint8>(40 + pulse * 55);
+                    strokeRect(renderer_, cardX - 2, cardY - 2, cardW + 4, cardH + 4,
+                               SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
+                }
+
+                fillRect(renderer_, cardX, cardY, cardW, cardH, isSel ? COL_CARD_FOCUS : COL_CARD);
+                if (isSel) {
+                    fillRect(renderer_, cardX, cardY, 6, cardH, accent_);
+                    strokeRect(renderer_, cardX, cardY, cardW, cardH, accentBright_);
+                    // Smooth highlight shimmer across selected Series card
+                    Uint32 fEl = now - seriesFocusTick_;
+                    if (fEl < 420) {
+                        double shT = static_cast<double>(fEl) / 420.0;
+                        int shX = cardX + static_cast<int>(shT * (cardW - 60));
+                        Uint8 shA = static_cast<Uint8>((1.0 - shT) * 75.0);
+                        fillRect(renderer_, shX, cardY, 60, cardH, SDL_Color{255, 255, 255, shA});
+                    }
                 } else {
-                    strokeRect(renderer_, mainX + 12, iy, mainW - 32, 54, COL_BORDER);
+                    strokeRect(renderer_, cardX, cardY, cardW, cardH, COL_BORDER);
                 }
 
                 if (currentTab_ == AppTab::Series) {
@@ -2917,34 +3111,44 @@ private:
                             tr(" | Ao Vivo: ", " | Live: ") + std::to_string(liveCount_));
     }
 
-    // Prime Video inspired Series Page: Series Name Bar at Top + Episodes Strip at Bottom!
-    void renderSeriesDetail() {
+    // Prime Video inspired Series Page: Series Name Bar at Top + Animated Cascade Episodes Strip at Bottom!
+    void renderSeriesDetail(Uint32 now) {
         if (activeSeriesIdx_ < 0 || activeSeriesIdx_ >= static_cast<int>(allSeries_.size())) return;
         const auto& sg = allSeries_[activeSeriesIdx_];
 
-        // Top Series Title Bar (Prime Video style)
+        Uint32 enterEl = now - seriesEnterTick_;
+        double heroT = (enterEl < 340) ? easeOutCubic(static_cast<double>(enterEl) / 340.0) : 1.0;
+        int heroSlideX = static_cast<int>((1.0 - heroT) * -36.0);
+
+        // Top Series Title Bar (Prime Video style) with animated accent sweep
         fillRect(renderer_, 0, 0, SCREEN_W, 82, COL_SURFACE);
-        fillRect(renderer_, 0, 80, SCREEN_W, 2, accent_);
+        int topSweepW = static_cast<int>(SCREEN_W * heroT);
+        fillRect(renderer_, 0, 80, topSweepW, 2, accent_);
 
         fillRect(renderer_, 28, 22, 118, 38, COL_PANEL);
         strokeRect(renderer_, 28, 22, 118, 38, COL_BORDER);
         text_.draw(text_.small(), tr("[B] Voltar", "[B] Back"), 87, 32, COL_TEXT, 0, true);
 
-        text_.draw(text_.title(), sg.name, 168, 24, COL_TEXT, 780);
+        text_.draw(text_.title(), sg.name, 168 + heroSlideX, 24, COL_TEXT, 780);
         std::string topBadge = sg.group;
         int tbw = text_.measureWidth(text_.small(), topBadge);
         text_.draw(text_.small(), topBadge, SCREEN_W - 28 - tbw, 32, accentBright_);
 
-        // Hero Banner Section
+        // Hero Banner Section with subtle ambient glow
         fillRect(renderer_, 0, 82, SCREEN_W, 222, {13, 18, 30, 255});
         fillRect(renderer_, 0, 82, 6, 222, accent_);
+        if (enterEl < 500) {
+            double flashT = 1.0 - (static_cast<double>(enterEl) / 500.0);
+            fillRect(renderer_, 6, 82, SCREEN_W - 6, 222,
+                     SDL_Color{accent_.r, accent_.g, accent_.b, static_cast<Uint8>(flashT * 38.0)});
+        }
 
-        text_.draw(text_.hero(), sg.name, 36, 108, COL_TEXT, 940);
+        text_.draw(text_.hero(), sg.name, 36 + heroSlideX, 108, COL_TEXT, 940);
         std::string stats = std::to_string(sg.seasons.size()) +
                             (sg.seasons.size() == 1 ? tr(" Temporada", " Season") : tr(" Temporadas", " Seasons")) +
                             "  •  " + std::to_string(sg.episodeIndices.size()) +
                             tr(" Episódios", " Episodes") + "  •  " + sg.group;
-        text_.draw(text_.body(), stats, 36, 158, COL_TEXT_MUTED, 900);
+        text_.draw(text_.body(), stats, 36 + heroSlideX, 158, COL_TEXT_MUTED, 900);
 
         // Selected episode preview summary
         if (!seasonEpisodeChannels_.empty() && selectedEpIdx_ < static_cast<int>(seasonEpisodeChannels_.size())) {
@@ -2953,7 +3157,7 @@ private:
             std::snprintf(epPrefix, sizeof(epPrefix), "%s%d %s%02d  •  ",
                           tr("T", "S"), std::max(1, ep.season), "E", ep.episode);
             text_.draw(text_.body(), std::string(epPrefix) + ep.episodeTitle,
-                       36, 194, accentBright_, 960);
+                       36 + heroSlideX, 194, accentBright_, 960);
         }
 
         // Primary Prime-style Play / Resume button
@@ -2965,9 +3169,9 @@ private:
                 playBtnText = std::string(tr("Continuar ", "Resume ")) + formatTimeSec(hist->positionSec);
             }
         }
-        fillRect(renderer_, 36, 236, 252, 48, accent_);
-        drawPlayIcon(renderer_, 66, 260, 18, COL_TEXT);
-        text_.draw(text_.body(), playBtnText, 90, 249, COL_TEXT);
+        fillRect(renderer_, 36 + heroSlideX, 236, 252, 48, accent_);
+        drawPlayIcon(renderer_, 66 + heroSlideX, 260, 18, COL_TEXT);
+        text_.draw(text_.body(), playBtnText, 90 + heroSlideX, 249, COL_TEXT);
 
         // Season Selector Pills
         fillRect(renderer_, 0, 304, SCREEN_W, 74, COL_BG);
@@ -2986,12 +3190,13 @@ private:
             if (sx > SCREEN_W - 160) break;
         }
 
-        // Prime Video Bottom Horizontal Episode Cards!
+        // Prime Video Bottom Horizontal Episode Cards with Staggered Cascade Entry + Hover Lift!
         constexpr int visibleCards = 4;
         int epCount = static_cast<int>(seasonEpisodeChannels_.size());
-        int cardY = 404;
+        int baseCardY = 404;
         int cardW = 294;
         int cardH = 236;
+        double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 240.0);
 
         for (int i = 0; i < visibleCards; ++i) {
             int idx = epScroll_ + i;
@@ -3001,8 +3206,30 @@ private:
             bool sel = (idx == selectedEpIdx_);
             int cx = 28 + i * (cardW + 14);
 
+            // Staggered slide-up cascade when entering Series page
+            int staggerDelay = i * 55;
+            double cardEnterT = (static_cast<int>(enterEl) > staggerDelay)
+                                    ? easeOutCubic(std::min(1.0, static_cast<double>(static_cast<int>(enterEl) - staggerDelay) / 260.0))
+                                    : 0.0;
+            int cascadeOffset = static_cast<int>((1.0 - cardEnterT) * 46.0);
+
+            // Smooth lift-up effect on selected episode card
+            int liftY = 0;
+            if (sel) {
+                Uint32 epEl = now - epFocusTick_;
+                double liftT = (epEl < 180) ? easeOutBack(static_cast<double>(epEl) / 180.0) : 1.0;
+                liftY = -static_cast<int>(liftT * 10.0);
+            }
+            int cardY = baseCardY + cascadeOffset + liftY;
+
+            if (sel) {
+                Uint8 glowA = static_cast<Uint8>(55 + pulse * 70);
+                strokeRect(renderer_, cx - 3, cardY - 3, cardW + 6, cardH + 6,
+                           SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
+            }
+
             fillRect(renderer_, cx, cardY, cardW, cardH, sel ? COL_CARD_FOCUS : COL_CARD);
-            strokeRect(renderer_, cx, cardY, cardW, cardH, sel ? accent_ : COL_BORDER);
+            strokeRect(renderer_, cx, cardY, cardW, cardH, sel ? accentBright_ : COL_BORDER);
             if (sel) {
                 fillRect(renderer_, cx, cardY, cardW, 4, accent_);
             }
@@ -3175,7 +3402,7 @@ private:
 
         renderFooter(tr("[A] Selecionar/Carregar   [Y] Editar UA/Referer   [-] Apagar link   [L/R] Abas   [+] Sair",
                         "[A] Select/Load   [Y] Edit UA/Referer   [-] Delete link   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.2.0");
+                     "HajinTV v1.3.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -3590,6 +3817,16 @@ private:
     AsyncPlaylistLoad loader_;
     std::string toastMsg_;
     Uint32 toastUntil_ = 0;
+
+    // UI Animation states (Splash intro, tab slide/sweep, series focus & cascade)
+    bool splashActive_ = false;
+    Uint32 splashStartTick_ = 0;
+    double tabIndicatorX_ = 172.0;
+    Uint32 tabAnimStartTick_ = 0;
+    int tabSlideDir_ = 1;
+    Uint32 seriesFocusTick_ = 0;
+    Uint32 seriesEnterTick_ = 0;
+    Uint32 epFocusTick_ = 0;
 };
 
 } // namespace

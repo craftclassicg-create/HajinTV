@@ -4,6 +4,10 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Animações e Efeitos Visuais (60 FPS)**:
+  - **Efeito de abertura (Splash Intro)** cinematográfico ao iniciar o **HajinTV** com anéis luminosos, revelação animada do logo **HAJIN TV** e varredura de luz na cor do tema.
+  - **Efeito ao passar pelas abas**: indicador deslizante suave, brilho/sweep luminoso na aba selecionada e transição horizontal do conteúdo.
+  - **Efeito ao selecionar e abrir séries**: elevação e brilho pulsante + shimmer no cartão focado, e abertura em cascata dos cards de episódios estilo Prime Video.
 - **Histórico & Continuar Assistindo (`Histórico` / `History`)**:
   - Salva automaticamente a cada 10 segundos (e ao pausar/sair) exatamente onde você parou em filmes e séries (`sdmc:/switch/HajinTV/history.tsv`), igual Prime Video, Netflix e HBO.
   - Filtros **Continuar Assistindo**, **Todo o Histórico** e **Já Assistidos** (`✓`), com barras de progresso nos cartões de filmes, episódios e histórico.
