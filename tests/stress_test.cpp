@@ -251,6 +251,7 @@ static void testFeedbackPersistenceAndJson() {
 static void testDesignConfigDefaults() {
     hajin::AppConfig def;
     assert(def.lightTheme == true);
+    assert(def.themePreset == 0);
     assert(def.cornerStyle == 1);
     assert(def.effectsMode == 2);
     assert(def.focusStyle == 0);

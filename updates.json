@@ -1,9 +1,24 @@
 {
-  "latest_version": "3.5.0",
+  "latest_version": "3.6.0",
   "required": true,
   "published_at": "2026-12-06",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.5.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.6.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "3.6.0",
+      "date": "2026-12-06",
+      "title": "6 Novos Estilos de Design Inspirados no Pinterest (Galeria 8 Temas)",
+      "novidades": [
+        "Galeria visual 4x2 na aba Design -> Tema & Fundo com 8 estilos prontos (inicia sempre no Switch Branco)",
+        "6 novos temas exclusivos: Neo-Apple, Vidro Aurora, Bento Pop, Creme & Pink, Sakura Rosa e Nuvem Azul",
+        "Cada estilo aplica paleta própria, cor de destaque e brilho suave mantendo compatibilidade com a Roda de Cores",
+        "Navegação completa em grade 2D com Joy-Con (Setas/A) ou toque direto nos cartões de tema"
+      ],
+      "correcoes": [
+        "Compatibilidade retroativa de config.ini mantendo Tema Branco (Letras Pretas) como padrão inicial",
+        "Transição suave ao alternar entre qualquer um dos 8 estilos de design"
+      ]
+    },
     {
       "version": "3.5.0",
       "date": "2026-12-06",

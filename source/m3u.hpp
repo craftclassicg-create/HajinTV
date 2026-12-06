@@ -122,6 +122,7 @@ struct AppConfig {
     std::string feedbackWebhookUrl;
     std::string language = "pt-BR"; // "pt-BR" or "en"
     bool lightTheme = true;         // true = Tema Branco com letras pretas (padrão), false = Tema Preto (OLED)
+    int themePreset = 0;            // 0=Switch Branco, 1=Preto OLED, 2=Neo-Apple, 3=Vidro Aurora, 4=Bento Pop, 5=Creme & Pink, 6=Sakura Rosa, 7=Nuvem Azul
     int cornerStyle = 1;            // 0 = Suave, 1 = Arredondado (padrão), 2 = Ultra Redondo
     int effectsMode = 2;            // 0 = Desligados, 1 = Suaves, 2 = Completos (padrão)
     int focusStyle = 0;             // 0 = Brilho Pulsante (Switch), 1 = Borda Limpa, 2 = Sombra 3D
@@ -1318,6 +1319,10 @@ inline AppConfig loadConfig() {
         } else if (k == "theme_mode") {
             std::string lv = toLowerAscii(v);
             cfg.lightTheme = (lv != "dark" && lv != "black" && lv != "preto");
+            if (!cfg.lightTheme && cfg.themePreset == 0) cfg.themePreset = 1;
+        } else if (k == "theme_preset") {
+            cfg.themePreset = parseIntClamped(v, 0, 0, 7);
+            cfg.lightTheme = (cfg.themePreset != 1);
         } else if (k == "corner_style") {
             cfg.cornerStyle = parseIntClamped(v, 1, 0, 2);
         } else if (k == "effects_mode") {
@@ -1351,6 +1356,7 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "feedback_webhook_url=" << sanitizeTsvField(cfg.feedbackWebhookUrl) << '\n';
     f << "language=" << sanitizeTsvField(cfg.language) << '\n';
     f << "theme_mode=" << (cfg.lightTheme ? "light" : "dark") << '\n';
+    f << "theme_preset=" << std::clamp(cfg.themePreset, 0, 7) << '\n';
     f << "corner_style=" << std::clamp(cfg.cornerStyle, 0, 2) << '\n';
     f << "effects_mode=" << std::clamp(cfg.effectsMode, 0, 2) << '\n';
     f << "focus_style=" << std::clamp(cfg.focusStyle, 0, 2) << '\n';
@@ -2479,7 +2485,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "3.5.0";
+constexpr const char* APP_CURRENT_VERSION = "3.6.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2682,6 +2688,13 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"3.6.0", "2026-12-06", "6 Novos Estilos de Design Inspirados no Pinterest (Galeria 8 Temas)",
+         {"Galeria visual 4x2 na aba Design -> Tema & Fundo com 8 estilos prontos (inicia sempre no Switch Branco)",
+          "6 novos temas exclusivos: Neo-Apple, Vidro Aurora, Bento Pop, Creme & Pink, Sakura Rosa e Nuvem Azul",
+          "Cada estilo aplica paleta própria, cor de destaque e brilho suave mantendo compatibilidade com a Roda de Cores",
+          "Navegação completa em grade 2D com Joy-Con (Setas/A) ou toque direto nos cartões de tema"},
+         {"Compatibilidade retroativa de config.ini mantendo Tema Branco (Letras Pretas) como padrão inicial",
+          "Transição suave Day <-> Night ao alternar entre qualquer um dos 8 estilos de design"}},
         {"3.5.0", "2026-12-06", "Design Nano Banana + Pinterest otimizado para Switch V1, Lite, V2 e OLED",
          {"Perfis dedicados de tela na aba Design: Auto, Switch Lite (5.5\" alto contraste), V1/V2 e OLED (Preto Puro #000000)",
           "Barra superior com pílulas flutuantes brancas (HAJIN TV e FPS/Hora/Wi-Fi/Bateria) e sombras macias",

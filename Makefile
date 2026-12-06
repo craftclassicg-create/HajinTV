@@ -27,7 +27,7 @@ INCLUDES	:=	source
 #---------------------------------------------------------------------------------
 export APP_TITLE	:=	HajinTV
 export APP_AUTHOR	:=	Hajin
-export APP_VERSION	:=	3.5.0
+export APP_VERSION	:=	3.6.0
 
 #---------------------------------------------------------------------------------
 # Explicitly define devkitPro Switch portlibs and libnx roots

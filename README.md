@@ -4,6 +4,9 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Galeria de 8 Estilos de Design (6 Novos Temas do Pinterest) (`v3.6.0`)**:
+  - Mantém o **Switch Branco (Letras Pretas)** como padrão inicial e adiciona uma **galeria visual 4×2** em **`Design → Tema & Fundo`** com **8 estilos prontos** para alternar quando quiser: **`Switch Branco ★`**, **`Preto OLED`**, **`Neo-Apple`** (vidro lilás suave), **`Vidro Aurora`** (azul/índigo translúcido), **`Bento Pop`** (branco nítido + coral vibrante), **`Creme & Pink`** (creme acolhedor + rosa magenta), **`Sakura Rosa`** (nuvem branca + rosa sakura) e **`Nuvem Azul`** (céu pastel azul & rosa).
+  - Todos os 8 estilos funcionam com a **Roda de Cores HSV**, **Cantos**, **Efeitos** e **Perfis Switch V1/Lite/V2/OLED**.
 - **Design Nano Banana + Pinterest para Switch V1, Lite, V2 e OLED (`v3.5.0`)**:
   - **Otimização por modelo do Nintendo Switch** na aba **Design → Cantos & Efeitos → Tela do Switch**: **`Auto`**, **`Lite 5.5"`** (contraste reforçado para tela portátil menor), **`V1 / V2`** e **`OLED 7"`** (Preto Puro `#000000` real), com escala bilinear nítida tanto em **Portátil 720p** quanto em **Dock TV 1080p**.
   - **Polimento visual completo**: barra superior com pílulas flutuantes e sombras macias, **6 cards de categoria em degradê vibrante**, **transição suave Day ↔ Night** ao trocar entre Tema Branco e Preto OLED, **partículas flutuantes ambientais**, **indicadores de carrossel (`━━ • •`)** e botões **full-pill** com halo ciano no modal de atualização.

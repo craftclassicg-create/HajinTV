@@ -46,10 +46,66 @@ SDL_Color COL_TEXT_DIM   = {112, 120, 134, 255};
 SDL_Color COL_BADGE_BG   = {218, 244, 247, 255};
 SDL_Color COL_BADGE_TXT  = {9, 134, 148, 255};
 bool g_lightTheme = true;
+int g_themePreset = 0;    // 0=Switch Branco, 1=Preto OLED, 2=Neo-Apple, 3=Vidro Aurora, 4=Bento Pop, 5=Creme & Pink, 6=Sakura Rosa, 7=Nuvem Azul
 int g_cornerStyle = 1;    // 0 = Suave, 1 = Arredondado (Padrão), 2 = Ultra Redondo
 int g_effectsMode = 2;    // 0 = Desligados, 1 = Suaves, 2 = Completos (Padrão)
 int g_focusStyle  = 0;    // 0 = Pulso Switch (Padrão), 1 = Borda Limpa, 2 = Sombra 3D
 int g_displayProfile = 0; // 0 = Auto (V1/V2/Lite/OLED), 1 = Switch Lite, 2 = V1/V2, 3 = OLED
+
+struct ThemePresetSpec {
+    const char* namePt;
+    const char* nameEn;
+    const char* subPt;
+    const char* subEn;
+    bool isLight;
+    SDL_Color bg;
+    SDL_Color surface;
+    SDL_Color panel;
+    SDL_Color card;
+    SDL_Color cardFocus;
+    SDL_Color border;
+    SDL_Color text;
+    SDL_Color muted;
+    SDL_Color dim;
+    SDL_Color accent;
+    SDL_Color accent2;
+};
+
+constexpr int NUM_THEME_PRESETS = 8;
+constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
+    {"Switch Branco ★", "Switch White ★", "Branco + Letras Pretas", "White + Black Text", true,
+     {244, 246, 249, 255}, {255, 255, 255, 255}, {236, 239, 245, 255}, {255, 255, 255, 255},
+     {234, 249, 251, 255}, {216, 221, 230, 255}, {10, 12, 16, 255}, {68, 76, 88, 255}, {112, 120, 134, 255},
+     {16, 184, 200, 255}, {0, 152, 218, 255}},
+    {"Preto OLED", "OLED Black", "Modo Noturno Profundo", "Deep OLED Dark", false,
+     {4, 5, 8, 255}, {10, 12, 16, 255}, {18, 21, 28, 255}, {14, 16, 22, 255},
+     {22, 28, 42, 255}, {38, 44, 58, 255}, {250, 252, 255, 255}, {152, 164, 182, 255}, {108, 120, 138, 255},
+     {16, 184, 200, 255}, {56, 130, 246, 255}},
+    {"Neo-Apple", "Neo-Apple", "Vidro Lilás & Pêssego", "Soft Lilac Glass", true,
+     {244, 242, 249, 255}, {255, 255, 255, 255}, {236, 232, 246, 255}, {255, 255, 255, 255},
+     {242, 238, 255, 255}, {222, 216, 238, 255}, {22, 20, 34, 255}, {84, 78, 108, 255}, {128, 122, 150, 255},
+     {139, 124, 255, 255}, {247, 178, 152, 255}},
+    {"Vidro Aurora", "Aurora Glass", "Azul Índigo Translúcido", "Icy Aurora Indigo", true,
+     {222, 232, 250, 255}, {244, 248, 255, 255}, {208, 222, 248, 255}, {248, 251, 255, 255},
+     {232, 243, 255, 255}, {182, 202, 238, 255}, {20, 28, 58, 255}, {62, 78, 124, 255}, {102, 118, 162, 255},
+     {46, 144, 250, 255}, {168, 85, 247, 255}},
+    {"Bento Pop", "Bento Pop", "Branco Nítido + Coral", "Crisp White + Coral", true,
+     {246, 248, 252, 255}, {255, 255, 255, 255}, {236, 240, 248, 255}, {255, 255, 255, 255},
+     {255, 240, 244, 255}, {214, 220, 234, 255}, {11, 13, 20, 255}, {66, 74, 92, 255}, {114, 122, 140, 255},
+     {244, 72, 106, 255}, {132, 204, 245, 255}},
+    {"Creme & Pink", "Cream & Pink", "Creme Quente + Magenta", "Warm Cream + Pink", true,
+     {244, 236, 228, 255}, {255, 253, 249, 255}, {234, 222, 211, 255}, {255, 253, 249, 255},
+     {255, 240, 247, 255}, {218, 204, 192, 255}, {36, 25, 20, 255}, {104, 84, 74, 255}, {146, 126, 116, 255},
+     {236, 59, 153, 255}, {212, 168, 134, 255}},
+    {"Sakura Rosa", "Sakura Pink", "Nuvem Branca + Sakura", "Blush Cloud Pink", true,
+     {255, 241, 246, 255}, {255, 255, 255, 255}, {252, 226, 236, 255}, {255, 255, 255, 255},
+     {255, 234, 243, 255}, {245, 198, 218, 255}, {43, 22, 34, 255}, {118, 74, 98, 255}, {162, 118, 142, 255},
+     {244, 114, 182, 255}, {251, 207, 232, 255}},
+    {"Nuvem Azul", "Cloud Sky", "Céu Pastel Azul & Rosa", "Pastel Sky & Rose", true,
+     {237, 245, 255, 255}, {255, 255, 255, 255}, {220, 235, 255, 255}, {255, 255, 255, 255},
+     {232, 244, 255, 255}, {196, 220, 250, 255}, {21, 34, 56, 255}, {72, 96, 132, 255}, {116, 138, 172, 255},
+     {84, 158, 255, 255}, {244, 143, 177, 255}}
+};
 
 double uiPulse(Uint32 now, double periodMs = 240.0) {
     if (g_effectsMode == 0) return 0.5;
@@ -63,36 +119,29 @@ int uiLift(int px) {
 }
 
 void applyThemePalette(bool light) {
-    g_lightTheme = light;
+    int pIdx = std::clamp(g_themePreset, 0, NUM_THEME_PRESETS - 1);
+    if (!light) pIdx = 1;
+    else if (pIdx == 1) pIdx = 0;
+    const auto& pr = THEME_PRESETS[pIdx];
+    g_lightTheme = pr.isLight;
     bool liteBoost = (g_displayProfile == 1);
     bool trueOled  = (g_displayProfile == 3);
-    if (light) {
-        // Tema Branco (Padrão Nintendo Switch V1/Lite/V2/OLED) com Letras Pretas
-        COL_BG         = {244, 246, 249, 255};
-        COL_SURFACE    = {255, 255, 255, 255};
-        COL_PANEL      = {236, 239, 245, 255};
-        COL_CARD       = {255, 255, 255, 255};
-        COL_CARD_FOCUS = {234, 249, 251, 255};
-        COL_BORDER     = liteBoost ? SDL_Color{196, 204, 218, 255} : SDL_Color{216, 221, 230, 255};
-        COL_TEXT       = {10, 12, 16, 255};
-        COL_TEXT_MUTED = liteBoost ? SDL_Color{50, 58, 70, 255} : SDL_Color{68, 76, 88, 255};
-        COL_TEXT_DIM   = liteBoost ? SDL_Color{90, 98, 112, 255} : SDL_Color{112, 120, 134, 255};
-        COL_BADGE_BG   = {218, 244, 247, 255};
-        COL_BADGE_TXT  = {9, 134, 148, 255};
-    } else {
-        // Versão Preto (Deep Black / True #000000 OLED) com Letras Brancas
-        COL_BG         = trueOled ? SDL_Color{0, 0, 0, 255} : SDL_Color{4, 5, 8, 255};
-        COL_SURFACE    = trueOled ? SDL_Color{6, 8, 12, 255} : SDL_Color{10, 12, 16, 255};
-        COL_PANEL      = trueOled ? SDL_Color{14, 17, 24, 255} : SDL_Color{18, 21, 28, 255};
-        COL_CARD       = trueOled ? SDL_Color{10, 12, 18, 255} : SDL_Color{14, 16, 22, 255};
-        COL_CARD_FOCUS = {22, 28, 42, 255};
-        COL_BORDER     = liteBoost ? SDL_Color{54, 64, 84, 255} : SDL_Color{38, 44, 58, 255};
-        COL_TEXT       = {250, 252, 255, 255};
-        COL_TEXT_MUTED = liteBoost ? SDL_Color{174, 186, 204, 255} : SDL_Color{152, 164, 182, 255};
-        COL_TEXT_DIM   = {108, 120, 138, 255};
-        COL_BADGE_BG   = {20, 34, 52, 255};
-        COL_BADGE_TXT  = {125, 211, 252, 255};
-    }
+
+    COL_BG         = (!pr.isLight && trueOled) ? SDL_Color{0, 0, 0, 255} : pr.bg;
+    COL_SURFACE    = (!pr.isLight && trueOled) ? SDL_Color{6, 8, 12, 255} : pr.surface;
+    COL_PANEL      = (!pr.isLight && trueOled) ? SDL_Color{14, 17, 24, 255} : pr.panel;
+    COL_CARD       = (!pr.isLight && trueOled) ? SDL_Color{10, 12, 18, 255} : pr.card;
+    COL_CARD_FOCUS = pr.cardFocus;
+    COL_BORDER     = liteBoost
+                         ? (pr.isLight ? SDL_Color{184, 192, 208, 255} : SDL_Color{56, 66, 86, 255})
+                         : pr.border;
+    COL_TEXT       = pr.text;
+    COL_TEXT_MUTED = liteBoost
+                         ? (pr.isLight ? SDL_Color{44, 50, 62, 255} : SDL_Color{178, 190, 208, 255})
+                         : pr.muted;
+    COL_TEXT_DIM   = pr.dim;
+    COL_BADGE_BG   = pr.isLight ? SDL_Color{218, 244, 247, 255} : SDL_Color{20, 34, 52, 255};
+    COL_BADGE_TXT  = pr.isLight ? SDL_Color{9, 134, 148, 255} : SDL_Color{125, 211, 252, 255};
 }
 
 struct ColorPreset {
@@ -1299,6 +1348,7 @@ private:
     }
 
     void applyAccentFromConfig() {
+        g_themePreset    = std::clamp(config_.themePreset, 0, NUM_THEME_PRESETS - 1);
         g_cornerStyle    = std::clamp(config_.cornerStyle, 0, 2);
         g_effectsMode    = std::clamp(config_.effectsMode, 0, 2);
         g_focusStyle     = std::clamp(config_.focusStyle, 0, 2);
@@ -1310,6 +1360,26 @@ private:
                             ? mixColor(accent_, {0, 0, 0, 255}, 0.14)
                             : mixColor(accent_, COL_WHITE, 0.28);
         rgbToWheelPos(config_.accentR, config_.accentG, config_.accentB, wheelNormX_, wheelNormY_);
+    }
+
+    void setThemePreset(int preset) {
+        int clamped = std::clamp(preset, 0, NUM_THEME_PRESETS - 1);
+        themeMorphPrevBg_ = COL_BG;
+        themeMorphStartTick_ = SDL_GetTicks();
+        themeMorphActive_ = (g_effectsMode > 0);
+        const auto& pr = THEME_PRESETS[clamped];
+        config_.themePreset = clamped;
+        config_.lightTheme = pr.isLight;
+        config_.accentR = pr.accent.r;
+        config_.accentG = pr.accent.g;
+        config_.accentB = pr.accent.b;
+        designThemeCursor_ = clamped;
+        applyAccentFromConfig();
+        hajin::saveConfig(config_);
+        text_.clearCache();
+        setToast(std::string(tr("Estilo aplicado: ", "Style applied: ")) +
+                     (isEn() ? pr.nameEn : pr.namePt),
+                 2200);
     }
 
     void setDisplayProfile(int prof) {
@@ -1360,6 +1430,7 @@ private:
 
     void resetDesignDefaults() {
         config_.lightTheme = true;
+        config_.themePreset = 0;
         config_.cornerStyle = 1;
         config_.effectsMode = 2;
         config_.focusStyle = 0;
@@ -1368,11 +1439,12 @@ private:
         config_.accentG = 184;
         config_.accentB = 200;
         selectedPresetIdx_ = 0;
+        designThemeCursor_ = 0;
         applyAccentFromConfig();
         hajin::saveConfig(config_);
         text_.clearCache();
-        setToast(tr("Padrão restaurado: Tema Branco, Letras Pretas, Arredondado e Efeitos!",
-                    "Defaults restored: White Theme, Black Text, Rounded & Effects!"), 2600);
+        setToast(tr("Padrão restaurado: Switch Branco, Letras Pretas, Arredondado e Efeitos!",
+                    "Defaults restored: Switch White, Black Text, Rounded & Effects!"), 2600);
     }
 
     void setAccentRgb(uint8_t r, uint8_t g, uint8_t b, bool saveNow) {
@@ -1390,15 +1462,17 @@ private:
     }
 
     void setLightThemeMode(bool light) {
-        if (config_.lightTheme == light) return;
+        if (config_.lightTheme == light && ((light && config_.themePreset != 1) || (!light && config_.themePreset == 1))) return;
         themeMorphPrevBg_ = COL_BG;
         themeMorphStartTick_ = SDL_GetTicks();
         themeMorphActive_ = (g_effectsMode > 0);
         config_.lightTheme = light;
+        config_.themePreset = light ? 0 : 1;
+        designThemeCursor_ = config_.themePreset;
         applyAccentFromConfig();
         hajin::saveConfig(config_);
         text_.clearCache();
-        setToast(light ? tr("Tema alterado: Branco com Letras Pretas (Padrão)", "Theme: White with Black Text (Default)")
+        setToast(light ? tr("Tema alterado: Switch Branco com Letras Pretas (Padrão)", "Theme: Switch White with Black Text (Default)")
                        : tr("Tema alterado: Versão Preto (OLED)", "Theme: Black Mode (OLED)"),
                  2200);
     }
@@ -4038,13 +4112,21 @@ private:
             }
 
             if (designSection_ == 0) {
-                // Tema & Fundo: Branco (Letras Pretas - Padrão) vs Preto (OLED)
+                // Galeria 4x2 de 8 Estilos de Design (Switch Branco, Preto OLED + 6 estilos Pinterest!)
                 if (kDir & HidNpadButton_AnyLeft) {
-                    setLightThemeMode(true);
+                    if (designThemeCursor_ % 4 == 0) {
+                        focusPane_ = FocusPane::Groups;
+                    } else {
+                        --designThemeCursor_;
+                    }
                 } else if (kDir & HidNpadButton_AnyRight) {
-                    setLightThemeMode(false);
+                    designThemeCursor_ = (designThemeCursor_ + 1) % NUM_THEME_PRESETS;
+                } else if (kDir & HidNpadButton_AnyUp) {
+                    designThemeCursor_ = (designThemeCursor_ + 4) % NUM_THEME_PRESETS;
+                } else if (kDir & HidNpadButton_AnyDown) {
+                    designThemeCursor_ = (designThemeCursor_ + 4) % NUM_THEME_PRESETS;
                 } else if (kDown & HidNpadButton_A) {
-                    setLightThemeMode(!config_.lightTheme);
+                    setThemePreset(designThemeCursor_);
                 } else if (kDown & HidNpadButton_ZL) {
                     designSection_ = 4;
                     focusPane_ = FocusPane::Groups;
@@ -5153,14 +5235,15 @@ private:
             // Right Switch OS Detail Panel controls
             if (tx >= 330 && tx <= 1256 && ty >= 86 && ty <= 454) {
                 focusPane_ = FocusPane::Items;
-                if (designSection_ == 0 && ty >= 184 && ty <= 402) {
-                    if (tx >= 354 && tx <= 778) {
-                        setLightThemeMode(true);
-                        return;
-                    }
-                    if (tx >= 792 && tx <= 1222) {
-                        setLightThemeMode(false);
-                        return;
+                if (designSection_ == 0 && ty >= 162 && ty <= 442) {
+                    int col = (tx - 354) / 222;
+                    int row = (ty - 166) / 140;
+                    if (col >= 0 && col < 4 && row >= 0 && row < 2) {
+                        int idx = row * 4 + col;
+                        if (idx >= 0 && idx < NUM_THEME_PRESETS) {
+                            setThemePreset(idx);
+                            return;
+                        }
                     }
                 } else if (designSection_ == 1 && ty >= 316 && ty <= 376) {
                     for (int i = 0; i < NUM_COLOR_PRESETS; ++i) {
@@ -6014,10 +6097,10 @@ private:
         fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v3.5.0")
+        // Drawer Header ("☰ Menu   v3.6.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v3.5.0";
+        std::string ver = "v3.6.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -6438,7 +6521,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v3.5.0");
+            "HajinTV v3.6.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -6701,7 +6784,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v3.5.0");
+            "HajinTV v3.6.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -6759,7 +6842,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v3.5.0");
+                         "HajinTV v3.6.0");
             return;
         }
 
@@ -6879,7 +6962,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.5.0");
+                     "HajinTV v3.6.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -7064,7 +7147,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v3.5.0");
+                         "HajinTV v3.6.0");
             return;
         }
 
@@ -7600,7 +7683,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v3.5.0");
+                     "HajinTV v3.6.0");
     }
 
     void renderHistoryTab() {
@@ -7746,7 +7829,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.5.0");
+                     "HajinTV v3.6.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -7767,14 +7850,14 @@ private:
         const char* secTitlePt[5] = {"Tema & Fundo", "Cores do Sistema", "Cantos & Efeitos", "Idioma", "Restaurar Padrão"};
         const char* secTitleEn[5] = {"Theme & Mode", "System Colors", "Corners & Effects", "Language", "Reset Defaults"};
         const char* secSubPt[5] = {
-            config_.lightTheme ? "Branco (Letras Pretas)" : "Preto (OLED)",
+            THEME_PRESETS[g_themePreset].namePt,
             "Roda HSV + 8 cores",
             g_effectsMode == 2 ? "Arredondado • Efeitos" : (g_effectsMode == 1 ? "Efeitos suaves" : "Sem animações"),
             isEn() ? "English (US)" : "Português (BR)",
             "Branco + Arredondado"
         };
         const char* secSubEn[5] = {
-            config_.lightTheme ? "White (Black Text)" : "Black (OLED)",
+            THEME_PRESETS[g_themePreset].nameEn,
             "HSV Wheel + 8 colors",
             g_effectsMode == 2 ? "Rounded • Full FX" : (g_effectsMode == 1 ? "Subtle FX" : "No animations"),
             isEn() ? "English (US)" : "Português (BR)",
@@ -7821,7 +7904,7 @@ private:
         const char* fxNamesEn[3]     = {"Off", "Subtle", "Full"};
         text_.draw(text_.small(),
                    std::string(tr("Tema: ", "Theme: ")) +
-                       (config_.lightTheme ? tr("Branco", "White") : tr("Preto", "Black")),
+                       (isEn() ? THEME_PRESETS[g_themePreset].nameEn : THEME_PRESETS[g_themePreset].namePt),
                    sx + 26, 556, COL_TEXT_MUTED, sw - 52);
         text_.draw(text_.small(),
                    std::string(tr("Cantos: ", "Corners: ")) +
@@ -7850,59 +7933,52 @@ private:
         bool rightFocused = (focusPane_ == FocusPane::Items);
 
         if (designSection_ == 0) {
-            // SECTION 0: TEMA & FUNDO (Branco com Letras Pretas vs Preto OLED)
-            text_.draw(text_.heading(), tr("Tema & Fundo do Aplicativo", "App Theme & Appearance"),
-                       px + 28, py + 20, COL_TEXT);
+            // SECTION 0: GALERIA 4x2 DE 8 ESTILOS DE DESIGN (Switch Branco, Preto OLED + 6 Estilos Pinterest!)
+            text_.draw(text_.heading(), tr("Estilos de Design & Temas (8 Opções)", "Design Styles & Themes (8 Presets)"),
+                       px + 28, py + 16, COL_TEXT);
             text_.draw(text_.small(),
-                       tr("O app inicia no Tema Branco com letras pretas. Escolha abaixo ou aperte [Y] para alternar.",
-                          "App starts in White Theme with black text. Choose below or press [Y] to switch."),
-                       px + 28, py + 52, COL_TEXT_MUTED, pw - 56);
+                       tr("Inicia no Switch Branco (Letras Pretas). Escolha qualquer estilo abaixo com [Setas] + [A] ou toque:",
+                          "Starts in Switch White (Black Text). Pick any style below with [D-Pad] + [A] or touch:"),
+                       px + 28, py + 46, COL_TEXT_MUTED, pw - 56);
 
-            auto drawThemeCard = [&](int cx, bool isLightCard, const char* title, const char* sub, bool selected) {
-                int cy = 186 - (selected && rightFocused ? lift : 0);
-                int cw = 420, ch = 212;
-                SDL_Color cardBg = isLightCard ? SDL_Color{255, 255, 255, 255} : SDL_Color{8, 10, 14, 255};
-                SDL_Color miniBg = isLightCard ? SDL_Color{242, 244, 248, 255} : SDL_Color{18, 22, 30, 255};
-                SDL_Color txtCol = isLightCard ? SDL_Color{12, 14, 18, 255} : SDL_Color{248, 250, 252, 255};
-                SDL_Color mutCol = isLightCard ? SDL_Color{76, 84, 96, 255} : SDL_Color{156, 168, 188, 255};
+            for (int i = 0; i < NUM_THEME_PRESETS; ++i) {
+                const auto& pr = THEME_PRESETS[i];
+                int col = i % 4;
+                int row = i / 4;
+                bool active = (g_themePreset == i);
+                bool cursor = rightFocused && (designThemeCursor_ == i);
 
-                fillRoundedRect(renderer_, cx, cy, cw, ch, 20, cardBg);
-                if (selected && rightFocused) {
-                    drawFocusEffect(renderer_, cx, cy, cw, ch, 20, accent_, accentBright_, pulse);
+                int cx = 354 + col * 222;
+                int cy = 166 + row * 140 - (cursor ? lift : 0);
+                int cw = 210;
+                int ch = 128;
+
+                drawSoftCardShadow(renderer_, cx, cy, cw, ch, 18);
+                fillRoundedRect(renderer_, cx, cy, cw, ch, 18, pr.surface);
+                if (cursor) {
+                    drawFocusEffect(renderer_, cx, cy, cw, ch, 18, pr.accent, accentBright_, pulse);
                 } else {
-                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 20, selected ? accent_ : COL_BORDER);
-                    if (selected) strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, ch - 2, 19, accent_);
+                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 18, active ? pr.accent : pr.border);
+                    if (active) strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, ch - 2, 17, pr.accent);
                 }
 
-                // Mini Switch screen mockup inside card
-                fillRoundedRect(renderer_, cx + 18, cy + 18, cw - 36, 98, 14, miniBg);
-                fillCircle(renderer_, cx + 44, cy + 44, 10, accent_);
-                fillCircle(renderer_, cx + 70, cy + 44, 10, isLightCard ? SDL_Color{216, 221, 230, 255} : SDL_Color{38, 46, 62, 255});
-                fillRoundedRect(renderer_, cx + 34, cy + 68, 150, 32, 10, cardBg);
-                strokeRoundedRect(renderer_, cx + 34, cy + 68, 150, 32, 10, accent_);
-                text_.draw(text_.small(), "HAJIN TV", cx + 48, cy + 76, txtCol);
-                fillRoundedRect(renderer_, cx + 196, cy + 68, 174, 32, 16, accent_);
-                text_.draw(text_.small(), tr("Assistir", "Watch"), cx + 283, cy + 76, COL_WHITE, 0, true);
+                // Mini UI preview strip inside each theme card (shows exact bg + gradient banner + mini card!)
+                fillRoundedRect(renderer_, cx + 10, cy + 10, cw - 20, 56, 12, pr.bg);
+                fillGradientRoundedRect(renderer_, cx + 16, cy + 16, 86, 44, 10, pr.accent, pr.accent2);
+                fillRoundedRect(renderer_, cx + 108, cy + 16, 86, 20, 7, pr.card);
+                strokeRoundedRect(renderer_, cx + 108, cy + 16, 86, 20, 7, pr.border);
+                fillCircle(renderer_, cx + 120, cy + 50, 7, pr.accent);
+                fillCircle(renderer_, cx + 138, cy + 50, 7, pr.accent2);
+                fillCircle(renderer_, cx + 156, cy + 50, 7, pr.text);
 
-                // Card Title & Badge
-                text_.draw(text_.heading(), title, cx + 20, cy + 132, txtCol, cw - 120);
-                text_.draw(text_.small(), sub, cx + 20, cy + 168, mutCol, cw - 40);
-                if (selected) {
-                    int bxx = cx + cw - 102;
-                    drawBadge(renderer_, text_, tr("✓ ATIVO", "✓ ACTIVE"), bxx, cy + 136, accent_, COL_WHITE, bxx);
+                // Theme title, subtitle, and active checkmark pill
+                text_.draw(text_.body(), isEn() ? pr.nameEn : pr.namePt, cx + 12, cy + 74, pr.text, cw - 44);
+                text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 12, cy + 99, pr.muted, cw - 24);
+                if (active) {
+                    fillCircle(renderer_, cx + cw - 20, cy + 84, 11, pr.accent);
+                    text_.draw(text_.small(), "✓", cx + cw - 20, cy + 76, COL_WHITE, 0, true);
                 }
-            };
-
-            drawThemeCard(358, true,
-                          tr("Tema Branco (Padrão)", "White Theme (Default)"),
-                          tr("Fundo branco limpo com letras pretas — Layout Switch",
-                             "Clean white background with black text — Switch Layout"),
-                          config_.lightTheme);
-            drawThemeCard(796, false,
-                          tr("Versão Preto (OLED)", "Black Mode (OLED)"),
-                          tr("Preto profundo OLED com letras brancas — Modo Noturno",
-                             "Deep OLED black with white text — Night Mode"),
-                          !config_.lightTheme);
+            }
 
         } else if (designSection_ == 1) {
             // SECTION 1: CORES DO SISTEMA (Roda de Cores HSV + 8 Cores Rápidas)
@@ -8156,7 +8232,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v3.5.0");
+                     "HajinTV v3.6.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -8724,7 +8800,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.5.0");
+                     "HajinTV v3.6.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -9336,7 +9412,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v3.5.0");
+                     "HajinTV v3.6.0");
     }
 
     // =========================================================================
@@ -9434,7 +9510,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v3.5.0");
+                     "HajinTV v3.6.0");
     }
 
     void renderLoadingOverlay(Uint32 now) {
@@ -9490,7 +9566,8 @@ private:
     VisualFocus visualFocus_ = VisualFocus::ColorWheel;
     int selectedPresetIdx_ = 0;
     int designSection_ = 0;   // 0=Tema, 1=Cores, 2=Cantos&Efeitos, 3=Idioma, 4=Restaurar
-    int designEffectRow_ = 0; // 0=Cantos, 1=Efeitos, 2=Brilho de Foco
+    int designEffectRow_ = 0; // 0=Cantos, 1=Efeitos, 2=Brilho de Foco, 3=Tela Switch
+    int designThemeCursor_ = 0; // 0..7 in 4x2 Theme Gallery
 
     std::unordered_set<std::string> favorites_;
     std::vector<FavoriteItem> favoriteItems_;
