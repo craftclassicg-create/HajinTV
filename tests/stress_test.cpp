@@ -218,6 +218,36 @@ static void testCancelFlagImmediateAbort() {
     std::cout << "[PASS] testCancelFlagImmediateAbort\n";
 }
 
+static void testFeedbackPersistenceAndJson() {
+    const std::string tmpPath = "/tmp/hajintv_feedback_test.tsv";
+    std::vector<hajin::FeedbackEntry> list;
+
+    // Clamping + TSV sanitization (tabs/newlines stripped cleanly)
+    hajin::addFeedbackEntry(list, 99, "tip", "Player", "Muito bom!\tDica:\nAdicionar legendas \"SRT\"", false, tmpPath);
+    hajin::addFeedbackEntry(list, 0, "bug", "Ao Vivo", "Canal travou no canal 10", false, tmpPath);
+    hajin::addFeedbackEntry(list, 5, "good", "Geral", "Excelente app para Switch!", false, tmpPath);
+
+    assert(list.size() == 3);
+    assert(list[0].rating == 5);
+    assert(list[1].rating == 1); // clamped from 0 -> 1
+    assert(list[2].rating == 5); // clamped from 99 -> 5
+
+    // Reload from disk and verify roundtrip integrity
+    auto reloaded = hajin::loadFeedbackEntries(tmpPath);
+    assert(reloaded.size() == 3);
+    assert(reloaded[0].kind == "good" && reloaded[0].rating == 5);
+    assert(reloaded[1].kind == "bug" && reloaded[1].area == "Ao Vivo");
+    assert(reloaded[2].kind == "tip" && reloaded[2].message.find('\t') == std::string::npos);
+
+    // Verify JSON escaping for webhook payloads
+    std::string payload = hajin::formatFeedbackWebhookJson(reloaded[2]);
+    assert(payload.find("\\\"SRT\\\"") != std::string::npos);
+    assert(payload.find("\"rating\":5") != std::string::npos);
+
+    std::remove(tmpPath.c_str());
+    std::cout << "[PASS] testFeedbackPersistenceAndJson\n";
+}
+
 static void testLiveSaimoEndpointsSmoke() {
     std::string raw, err;
     if (hajin::fetchUrlToString("https://canais-saimo.pages.dev/canais.txt",
@@ -250,6 +280,7 @@ int main() {
     testEpgAndEventsStress();
     testFiftyThousandTitleSearchStress();
     testCancelFlagImmediateAbort();
+    testFeedbackPersistenceAndJson();
     testLiveSaimoEndpointsSmoke();
 
     curl_global_cleanup();

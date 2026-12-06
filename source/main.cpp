@@ -73,9 +73,10 @@ enum class AppTab {
     History = 4,
     Favorites = 5,
     Lists = 6,
-    Visual = 7
+    Visual = 7,
+    Feedback = 8
 };
-constexpr int NUM_TABS = 8;
+constexpr int NUM_TABS = 9;
 
 enum class SearchResultKind {
     Movie = 0,
@@ -675,6 +676,7 @@ public:
         config_ = hajin::loadConfig();
         favorites_ = hajin::loadFavorites();
         recentSearches_ = hajin::loadRecentSearches();
+        feedbacks_ = hajin::loadFeedbackEntries();
         history_ = hajin::loadWatchHistory();
         rebuildHistoryLookup();
         applyAccentFromConfig();
@@ -814,6 +816,7 @@ public:
             saveCurrentPlaybackProgress(false);
         }
         loader_.cancelAndJoin();
+        if (feedbackWorker_.joinable()) feedbackWorker_.join();
         player_.shutdown();
         if (colorWheelTex_) { SDL_DestroyTexture(colorWheelTex_); colorWheelTex_ = nullptr; }
         text_.shutdown();
@@ -830,9 +833,9 @@ private:
     static constexpr int WHEEL_RADIUS = 114;
     static constexpr Uint32 SPLASH_DURATION_MS = 1950;
 
-    static constexpr int TAB_W = 104;
+    static constexpr int TAB_W = 98;
     static int tabPosX(int tabIdx) {
-        return 164 + tabIdx * (TAB_W + 5);
+        return 154 + tabIdx * (TAB_W + 4);
     }
 
     bool isEn() const { return config_.language == "en"; }
@@ -850,7 +853,8 @@ private:
             case AppTab::History:   return tr("Histórico", "History");
             case AppTab::Favorites: return tr("Favoritos", "Favorites");
             case AppTab::Lists:     return tr("Config", "Config");
-            case AppTab::Visual:    return tr("Visual", "Appearance");
+            case AppTab::Visual:    return tr("Visual", "Theme");
+            case AppTab::Feedback:  return tr("Avaliar", "Feedback");
         }
         return "";
     }
@@ -1807,9 +1811,189 @@ private:
             case AppTab::Events:
             case AppTab::History:
             case AppTab::Lists:
-            case AppTab::Visual:    return false;
+            case AppTab::Visual:
+            case AppTab::Feedback:  return false;
         }
         return false;
+    }
+
+    static std::string formatShortDate(int64_t unixSec) {
+        if (unixSec <= 0) return "--/--";
+        std::time_t tt = static_cast<std::time_t>(unixSec);
+        struct std::tm lt{};
+#ifdef _WIN32
+        if (localtime_s(&lt, &tt) != 0) return "--/--";
+#else
+        if (!localtime_r(&tt, &lt)) return "--/--";
+#endif
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%02d/%02d %02d:%02d",
+                      lt.tm_mday, lt.tm_mon + 1, lt.tm_hour, lt.tm_min);
+        return buf;
+    }
+
+    const char* feedbackRatingMood(int rating) const {
+        switch (std::clamp(rating, 1, 5)) {
+            case 1: return tr("Precisa melhorar muito", "Needs major work");
+            case 2: return tr("Pode ficar melhor", "Could be better");
+            case 3: return tr("Está bom!", "It's good!");
+            case 4: return tr("Muito bom!", "Very good!");
+            default: return tr("Excelente! Adorei!", "Excellent! Loved it!");
+        }
+    }
+
+    static const char* feedbackKindKey(int idx) {
+        static const char* keys[4] = {"good", "tip", "bug", "feature"};
+        return keys[std::clamp(idx, 0, 3)];
+    }
+
+    const char* feedbackKindLabel(const std::string& key) const {
+        if (key == "good")    return tr("Está ótimo!", "It's great!");
+        if (key == "tip")     return tr("Dica de melhoria", "Improvement tip");
+        if (key == "bug")     return tr("Reportar erro", "Report bug");
+        if (key == "feature") return tr("Pedir recurso", "Feature request");
+        return tr("Opinião", "Feedback");
+    }
+
+    const char* feedbackAreaLabel(int idx) const {
+        switch (std::clamp(idx, 0, 4)) {
+            case 0: return tr("Geral", "General");
+            case 1: return "Player";
+            case 2: return tr("Catálogo", "Catalog");
+            case 3: return tr("Ao Vivo", "Live TV");
+            default: return tr("Visual", "Theme");
+        }
+    }
+
+    void clampFeedbackScroll() {
+        constexpr int maxVisible = 3;
+        int total = static_cast<int>(feedbacks_.size());
+        if (total <= 0) {
+            feedbackSelectedIdx_ = 0;
+            feedbackScroll_ = 0;
+            return;
+        }
+        feedbackSelectedIdx_ = std::clamp(feedbackSelectedIdx_, 0, total - 1);
+        if (feedbackSelectedIdx_ < feedbackScroll_) feedbackScroll_ = feedbackSelectedIdx_;
+        if (feedbackSelectedIdx_ >= feedbackScroll_ + maxVisible) {
+            feedbackScroll_ = feedbackSelectedIdx_ - maxVisible + 1;
+        }
+        if (feedbackScroll_ < 0) feedbackScroll_ = 0;
+    }
+
+    void openFeedbackCommentKeyboard() {
+        std::string result;
+        if (openSwitchKeyboard(tr("Sua dica ou comentário sobre o HajinTV", "Your tip or comment about HajinTV"),
+                               tr("Escreva elogios, ideias de melhoria ou erros encontrados...",
+                                  "Write praise, improvement ideas or bugs found..."),
+                               feedbackDraftMessage_,
+                               result,
+                               360)) {
+            feedbackDraftMessage_ = result;
+            feedbackFocusTick_ = SDL_GetTicks();
+        }
+    }
+
+    void openFeedbackWebhookKeyboard() {
+        std::string result;
+        if (openSwitchKeyboard(tr("Webhook opcional (Discord / API)", "Optional Webhook (Discord / API)"),
+                               tr("Cole o link do webhook para receber avaliações online (vazio = só local)",
+                                  "Paste webhook URL to receive reviews online (empty = local only)"),
+                               config_.feedbackWebhookUrl,
+                               result,
+                               512)) {
+            config_.feedbackWebhookUrl = result;
+            hajin::saveConfig(config_);
+            setToast(result.empty()
+                         ? tr("Webhook limpo — avaliações salvas apenas no cartão SD.",
+                              "Webhook cleared — feedback saved locally on SD card.")
+                         : tr("Webhook salvo! Próximas avaliações serão enviadas também online.",
+                              "Webhook saved! Future reviews will also be sent online."),
+                     2800);
+        }
+    }
+
+    void submitCurrentFeedback() {
+        std::string kindKey = feedbackKindKey(feedbackKindIdx_);
+        std::string areaName = feedbackAreaLabel(feedbackAreaIdx_);
+        std::string msg = hajin::trim(feedbackDraftMessage_);
+        if (msg.empty()) {
+            msg = feedbackRatingMood(feedbackRating_);
+        }
+
+        bool hasWebhook = hajin::isHttpUrl(config_.feedbackWebhookUrl);
+        hajin::addFeedbackEntry(feedbacks_, feedbackRating_, kindKey, areaName, msg, false);
+        feedbackSelectedIdx_ = 0;
+        feedbackScroll_ = 0;
+
+        if (hasWebhook && !feedbacks_.empty()) {
+            if (feedbackWorker_.joinable()) feedbackWorker_.join();
+            std::string urlCopy = config_.feedbackWebhookUrl;
+            std::string uaCopy = config_.defaultUserAgent;
+            hajin::FeedbackEntry entryCopy = feedbacks_.front();
+            feedbackWorker_ = std::thread([urlCopy, entryCopy, uaCopy]() {
+                hajin::postFeedbackWebhook(urlCopy, entryCopy, uaCopy);
+            });
+        }
+
+        int savedRating = feedbackRating_;
+        feedbackDraftMessage_.clear();
+        feedbackFocusTick_ = SDL_GetTicks();
+
+        std::string toast = std::string(tr("Obrigado! Avaliação (", "Thank you! Review (")) +
+                            std::to_string(savedRating) + "★) " +
+                            (hasWebhook ? tr("salva e enviada!", "saved and sent!")
+                                        : tr("salva no HajinTV!", "saved in HajinTV!"));
+        setToast(toast, 3000);
+    }
+
+    void drawWrappedLines(TTF_Font* font,
+                          const std::string& text,
+                          int x,
+                          int y,
+                          int maxWidth,
+                          int lineHeight,
+                          int maxLines,
+                          SDL_Color color) {
+        if (!font || text.empty() || maxLines <= 0) return;
+        std::string remaining = text;
+        int curY = y;
+        for (int line = 0; line < maxLines && !remaining.empty(); ++line) {
+            if (line == maxLines - 1) {
+                text_.draw(font, remaining, x, curY, color, maxWidth);
+                break;
+            }
+            if (text_.measureWidth(font, remaining) <= maxWidth) {
+                text_.draw(font, remaining, x, curY, color);
+                break;
+            }
+            // Find best word split fitting inside maxWidth
+            size_t bestCut = 0;
+            size_t pos = 0;
+            while (pos < remaining.size()) {
+                size_t sp = remaining.find(' ', pos);
+                size_t end = (sp == std::string::npos) ? remaining.size() : sp;
+                if (text_.measureWidth(font, remaining.substr(0, end)) <= maxWidth) {
+                    bestCut = end;
+                    if (sp == std::string::npos) break;
+                    pos = sp + 1;
+                } else {
+                    break;
+                }
+            }
+            if (bestCut == 0) {
+                // Single long word: hard cut safely on UTF-8 boundary
+                bestCut = std::min<size_t>(remaining.size(), 36);
+                while (bestCut > 1 && (static_cast<unsigned char>(remaining[bestCut]) & 0xC0) == 0x80) {
+                    --bestCut;
+                }
+            }
+            text_.draw(font, remaining.substr(0, bestCut), x, curY, color, maxWidth);
+            size_t nextStart = bestCut;
+            while (nextStart < remaining.size() && remaining[nextStart] == ' ') ++nextStart;
+            remaining = remaining.substr(nextStart);
+            curY += lineHeight;
+        }
     }
 
     void rebuildLiveView(bool resetCursor) {
@@ -1947,7 +2131,8 @@ private:
             rebuildFavoritesView();
             return;
         }
-        if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual) return;
+        if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual ||
+            currentTab_ == AppTab::Feedback) return;
 
         std::string prevGroup = (selectedGroupIdx_ >= 0 && selectedGroupIdx_ < static_cast<int>(groups_.size()))
                                     ? groups_[selectedGroupIdx_].first
@@ -2010,7 +2195,8 @@ private:
     void rebuildFilteredItems(bool resetItemCursor) {
         filteredIndices_.clear();
         filteredSeriesIndices_.clear();
-        if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual) return;
+        if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual ||
+            currentTab_ == AppTab::Feedback) return;
 
         std::string selectedGroup = (selectedGroupIdx_ > 0 && selectedGroupIdx_ < static_cast<int>(groups_.size()))
                                         ? groups_[selectedGroupIdx_].first
@@ -2441,7 +2627,8 @@ private:
             if (!hajin::trim(searchQuery_).empty()) {
                 hajin::addRecentSearch(recentSearches_, searchQuery_);
             }
-            if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual) {
+            if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual ||
+                currentTab_ == AppTab::Feedback) {
                 currentTab_ = AppTab::Search;
                 executeGlobalSearch(searchQuery_, false);
                 return;
@@ -2680,6 +2867,10 @@ private:
             selectedListAction_ = 0;
         } else if (currentTab_ == AppTab::Visual) {
             visualFocus_ = VisualFocus::ColorWheel;
+        } else if (currentTab_ == AppTab::Feedback) {
+            feedbackPane_ = 0;
+            feedbackFocusTick_ = tabAnimStartTick_;
+            clampFeedbackScroll();
         } else if (currentTab_ == AppTab::History) {
             rebuildFilteredHistory();
             focusPane_ = filteredHistoryIndices_.empty() ? FocusPane::Groups : FocusPane::Items;
@@ -2830,6 +3021,109 @@ private:
                         toggleSearchResultFavorite(searchFilteredResults_[searchSelectedIdx_]);
                     } else if (kDown & HidNpadButton_B) {
                         searchFocusZone_ = 0;
+                    }
+                }
+            }
+            return true;
+        }
+
+        // Feedback / Rating Tab ("Avaliar")
+        if (currentTab_ == AppTab::Feedback) {
+            if (kDown & HidNpadButton_Minus) {
+                openFeedbackWebhookKeyboard();
+                return true;
+            }
+            if ((kDown & HidNpadButton_ZL) || (kDown & HidNpadButton_ZR)) {
+                if (!feedbacks_.empty()) {
+                    feedbackPane_ = (feedbackPane_ == 0) ? 1 : 0;
+                    feedbackFocusTick_ = SDL_GetTicks();
+                }
+                return true;
+            }
+
+            if (feedbackPane_ == 0) {
+                // Left form: Row 0=Stars(1..5), 1=Kind(0..3), 2=Area(0..4), 3=Comment, 4=Submit/Clear
+                if (kDir & HidNpadButton_AnyUp) {
+                    feedbackRow_ = std::max(0, feedbackRow_ - 1);
+                    feedbackFocusTick_ = SDL_GetTicks();
+                } else if (kDir & HidNpadButton_AnyDown) {
+                    feedbackRow_ = std::min(4, feedbackRow_ + 1);
+                    feedbackFocusTick_ = SDL_GetTicks();
+                }
+
+                if (feedbackRow_ == 0) {
+                    if (kDir & HidNpadButton_AnyLeft) {
+                        feedbackRating_ = std::max(1, feedbackRating_ - 1);
+                    } else if (kDir & HidNpadButton_AnyRight) {
+                        feedbackRating_ = std::min(5, feedbackRating_ + 1);
+                    } else if (kDown & HidNpadButton_A) {
+                        feedbackRow_ = 1;
+                    }
+                } else if (feedbackRow_ == 1) {
+                    if (kDir & HidNpadButton_AnyLeft) {
+                        feedbackKindIdx_ = std::max(0, feedbackKindIdx_ - 1);
+                    } else if (kDir & HidNpadButton_AnyRight) {
+                        feedbackKindIdx_ = std::min(3, feedbackKindIdx_ + 1);
+                    } else if (kDown & HidNpadButton_A) {
+                        feedbackRow_ = 2;
+                    }
+                } else if (feedbackRow_ == 2) {
+                    if (kDir & HidNpadButton_AnyLeft) {
+                        feedbackAreaIdx_ = std::max(0, feedbackAreaIdx_ - 1);
+                    } else if (kDir & HidNpadButton_AnyRight) {
+                        feedbackAreaIdx_ = std::min(4, feedbackAreaIdx_ + 1);
+                    } else if (kDown & HidNpadButton_A) {
+                        feedbackRow_ = 3;
+                    }
+                } else if (feedbackRow_ == 3) {
+                    if (kDown & HidNpadButton_A) {
+                        openFeedbackCommentKeyboard();
+                    } else if (kDown & HidNpadButton_Y) {
+                        feedbackDraftMessage_.clear();
+                        setToast(tr("Comentário limpo.", "Comment cleared."));
+                    } else if ((kDir & HidNpadButton_AnyRight) && !feedbacks_.empty()) {
+                        feedbackPane_ = 1;
+                    }
+                } else if (feedbackRow_ == 4) {
+                    if (kDir & HidNpadButton_AnyLeft) {
+                        feedbackBtnIdx_ = 0;
+                    } else if (kDir & HidNpadButton_AnyRight) {
+                        if (feedbackBtnIdx_ == 0) feedbackBtnIdx_ = 1;
+                        else if (!feedbacks_.empty()) feedbackPane_ = 1;
+                    } else if (kDown & HidNpadButton_A) {
+                        if (feedbackBtnIdx_ == 0) {
+                            submitCurrentFeedback();
+                        } else {
+                            feedbackRating_ = 5;
+                            feedbackKindIdx_ = 0;
+                            feedbackAreaIdx_ = 0;
+                            feedbackDraftMessage_.clear();
+                            setToast(tr("Formulário limpo.", "Form cleared."));
+                        }
+                    }
+                }
+            } else {
+                // Right pane: Saved feedback reviews list
+                int total = static_cast<int>(feedbacks_.size());
+                if (total <= 0) {
+                    feedbackPane_ = 0;
+                } else {
+                    if (kDir & HidNpadButton_AnyUp) {
+                        feedbackSelectedIdx_ = std::max(0, feedbackSelectedIdx_ - 1);
+                        clampFeedbackScroll();
+                    } else if (kDir & HidNpadButton_AnyDown) {
+                        feedbackSelectedIdx_ = std::min(total - 1, feedbackSelectedIdx_ + 1);
+                        clampFeedbackScroll();
+                    } else if ((kDir & HidNpadButton_AnyLeft) || (kDown & HidNpadButton_B)) {
+                        feedbackPane_ = 0;
+                    } else if (kDown & HidNpadButton_Y) {
+                        if (feedbackSelectedIdx_ >= 0 && feedbackSelectedIdx_ < total) {
+                            feedbacks_.erase(feedbacks_.begin() + feedbackSelectedIdx_);
+                            hajin::saveFeedbackEntries(feedbacks_);
+                            clampFeedbackScroll();
+                            if (feedbacks_.empty()) feedbackPane_ = 0;
+                            setToast(tr("Avaliação removida.", "Review removed."));
+                        }
                     }
                 }
             }
@@ -3941,9 +4235,9 @@ private:
 
         if (isMotion) return;
 
-        // Top bar tabs & search (8 tabs!)
+        // Top bar tabs & search (9 tabs!)
         if (ty >= 12 && ty <= 64) {
-            if (tx >= 1046 && tx <= 1262) {
+            if (tx >= 1082 && tx <= 1264) {
                 if (currentTab_ != AppTab::Search) {
                     switchTab(AppTab::Search);
                 }
@@ -3957,6 +4251,95 @@ private:
                     return;
                 }
             }
+        }
+
+        if (currentTab_ == AppTab::Feedback) {
+            // Left Form Column (x: 40..720)
+            if (tx >= 40 && tx <= 720) {
+                feedbackPane_ = 0;
+                // Row 0: 5 Stars (x: 56 + i*66, y: 172..222)
+                if (ty >= 168 && ty <= 228) {
+                    int starIdx = (tx - 56) / 66;
+                    if (starIdx >= 0 && starIdx < 5) {
+                        feedbackRow_ = 0;
+                        feedbackRating_ = starIdx + 1;
+                        feedbackFocusTick_ = now;
+                    }
+                    return;
+                }
+                // Row 1: 4 Kind pills (y: 266..304)
+                if (ty >= 262 && ty <= 308) {
+                    int px = 56;
+                    for (int i = 0; i < 4; ++i) {
+                        int pw = 154;
+                        if (tx >= px && tx <= px + pw) {
+                            feedbackRow_ = 1;
+                            feedbackKindIdx_ = i;
+                            feedbackFocusTick_ = now;
+                            return;
+                        }
+                        px += pw + 10;
+                    }
+                }
+                // Row 2: 5 Area pills (y: 344..382)
+                if (ty >= 340 && ty <= 386) {
+                    int px = 56;
+                    for (int i = 0; i < 5; ++i) {
+                        int pw = 122;
+                        if (tx >= px && tx <= px + pw) {
+                            feedbackRow_ = 2;
+                            feedbackAreaIdx_ = i;
+                            feedbackFocusTick_ = now;
+                            return;
+                        }
+                        px += pw + 9;
+                    }
+                }
+                // Row 3: Comment input box (x: 56..704, y: 416..530)
+                if (ty >= 412 && ty <= 534 && tx >= 56 && tx <= 704) {
+                    feedbackRow_ = 3;
+                    openFeedbackCommentKeyboard();
+                    return;
+                }
+                // Row 4: Submit & Clear buttons (y: 550..602)
+                if (ty >= 546 && ty <= 606) {
+                    if (tx >= 56 && tx <= 356) {
+                        feedbackRow_ = 4;
+                        feedbackBtnIdx_ = 0;
+                        submitCurrentFeedback();
+                    } else if (tx >= 372 && tx <= 516) {
+                        feedbackRow_ = 4;
+                        feedbackBtnIdx_ = 1;
+                        feedbackRating_ = 5;
+                        feedbackKindIdx_ = 0;
+                        feedbackAreaIdx_ = 0;
+                        feedbackDraftMessage_.clear();
+                        setToast(tr("Formulário limpo.", "Form cleared."));
+                    }
+                    return;
+                }
+                return;
+            }
+
+            // Right Summary & Saved Reviews Column (x: 744..1240)
+            if (tx >= 744 && tx <= 1240) {
+                // Optional Webhook button (x: 1054..1224, y: 158..190)
+                if (tx >= 1048 && tx <= 1228 && ty >= 154 && ty <= 194) {
+                    openFeedbackWebhookKeyboard();
+                    return;
+                }
+                // Saved reviews list (3 cards: y = 302 + i * 116, h = 104)
+                if (ty >= 302 && ty <= 650 && !feedbacks_.empty()) {
+                    int rel = (ty - 302) / 116;
+                    int idx = feedbackScroll_ + rel;
+                    if (rel >= 0 && rel < 3 && idx >= 0 && idx < static_cast<int>(feedbacks_.size())) {
+                        feedbackPane_ = 1;
+                        feedbackSelectedIdx_ = idx;
+                        feedbackFocusTick_ = now;
+                    }
+                }
+            }
+            return;
         }
 
         if (currentTab_ == AppTab::Search) {
@@ -4357,7 +4740,7 @@ private:
             return;
         }
 
-        if (currentTab_ == AppTab::Visual) return;
+        if (currentTab_ == AppTab::Visual || currentTab_ == AppTab::Feedback) return;
 
         // Media tabs touch
         if (tx >= 24 && tx <= 316 && ty >= 112 && ty <= 660) {
@@ -4505,7 +4888,7 @@ private:
         fillRect(renderer_, indX + 16, 54, TAB_W - 32, 2, accentBright_);
 
         // Quick-search pill on top right (opens Search tab + Switch keyboard!)
-        int sx = 1046, sy = 16, sw = 216, sh = 42;
+        int sx = 1082, sy = 16, sw = 182, sh = 42;
         const std::string& activeQ = (currentTab_ == AppTab::Search) ? globalSearchQuery_ : searchQuery_;
         bool hasQuery = !activeQ.empty();
         fillRect(renderer_, sx, sy, sw, sh, hasQuery ? accentSoft_ : COL_PANEL);
@@ -4546,7 +4929,268 @@ private:
             renderListsTab();
         } else if (currentTab_ == AppTab::Visual) {
             renderVisualTab();
+        } else if (currentTab_ == AppTab::Feedback) {
+            renderFeedbackTab(now);
         }
+    }
+
+    // Interactive Rating, Suggestions & Feedback Tab ("Avaliar")
+    void renderFeedbackTab(Uint32 now) {
+        double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
+
+        fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 116, COL_BG);
+        fillRect(renderer_, 0, 74, SCREEN_W, 110, {accent_.r, accent_.g, accent_.b, 14});
+
+        // Header
+        text_.draw(text_.title(), tr("Avalie o HajinTV e dê dicas de melhoria", "Rate HajinTV & Share Improvement Tips"),
+                   40, 92, COL_TEXT);
+        text_.draw(text_.small(),
+                   tr("Conte se está gostando, reporte problemas ou sugira novidades para as próximas versões.",
+                      "Tell us if you're enjoying it, report bugs, or suggest ideas for upcoming updates."),
+                   40, 124, COL_TEXT_MUTED);
+
+        // =========================================================================
+        // LEFT COLUMN: Interactive Rating & Suggestions Form (x: 40..720, y: 152..622)
+        // =========================================================================
+        const int lx = 40, ly = 150, lw = 680, lh = 474;
+        fillRect(renderer_, lx, ly, lw, lh, COL_SURFACE);
+        strokeRect(renderer_, lx, ly, lw, lh, (feedbackPane_ == 0) ? accent_ : COL_BORDER);
+
+        // Row 0: 1..5 Star Rating
+        bool r0Focus = (feedbackPane_ == 0 && feedbackRow_ == 0);
+        text_.draw(text_.small(),
+                   tr("1. Como você avalia o aplicativo?", "1. How do you rate the app?"),
+                   lx + 18, ly + 12, r0Focus ? accentBright_ : COL_TEXT_MUTED);
+
+        for (int i = 0; i < 5; ++i) {
+            int sx = lx + 16 + i * 66;
+            int sy = ly + 34;
+            bool filled = (i < feedbackRating_);
+            bool isSelectedStar = (r0Focus && i == feedbackRating_ - 1);
+            fillRect(renderer_, sx, sy, 58, 46,
+                     filled ? SDL_Color{56, 44, 16, 255} : COL_PANEL);
+            if (isSelectedStar) {
+                Uint8 ga = static_cast<Uint8>(30 + pulse * 30);
+                fillRect(renderer_, sx + 1, sy + 1, 56, 44, SDL_Color{COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, ga});
+                strokeRect(renderer_, sx, sy, 58, 46, COL_GOLD);
+                strokeRect(renderer_, sx + 1, sy + 1, 56, 44, COL_GOLD);
+            } else {
+                strokeRect(renderer_, sx, sy, 58, 46, filled ? SDL_Color{180, 140, 24, 255} : COL_BORDER);
+            }
+            text_.draw(text_.heading(), filled ? "★" : "☆", sx + 29, sy + 5,
+                       filled ? COL_GOLD : COL_TEXT_DIM, 0, true);
+            text_.draw(text_.small(), std::to_string(i + 1), sx + 29, sy + 28,
+                       filled ? COL_TEXT : COL_TEXT_DIM, 0, true);
+        }
+
+        // Dynamic mood badge next to the 5 stars
+        int moodX = lx + 356;
+        fillRect(renderer_, moodX, ly + 34, 306, 46, COL_PANEL);
+        strokeRect(renderer_, moodX, ly + 34, 306, 46, r0Focus ? accentBright_ : COL_BORDER);
+        std::string scoreTxt = std::to_string(feedbackRating_) + "/5  •  " + feedbackRatingMood(feedbackRating_);
+        text_.draw(text_.body(), scoreTxt, moodX + 14, ly + 46,
+                   feedbackRating_ >= 4 ? COL_GOLD : COL_TEXT, 282);
+
+        // Row 1: Feedback Type pills
+        bool r1Focus = (feedbackPane_ == 0 && feedbackRow_ == 1);
+        text_.draw(text_.small(),
+                   tr("2. Qual o motivo do seu retorno?", "2. What kind of feedback is this?"),
+                   lx + 18, ly + 94, r1Focus ? accentBright_ : COL_TEXT_MUTED);
+
+        int kx = lx + 16;
+        for (int i = 0; i < 4; ++i) {
+            bool active = (feedbackKindIdx_ == i);
+            int kw = 154;
+            int ky = ly + 116;
+            SDL_Color bg = active ? accentSoft_ : COL_PANEL;
+            SDL_Color bd = active ? (r1Focus ? accentBright_ : accent_) : COL_BORDER;
+            fillRect(renderer_, kx, ky, kw, 38, bg);
+            strokeRect(renderer_, kx, ky, kw, 38, bd);
+            if (active && r1Focus) strokeRect(renderer_, kx + 1, ky + 1, kw - 2, 36, accentBright_);
+            text_.draw(text_.small(), feedbackKindLabel(feedbackKindKey(i)),
+                       kx + kw / 2, ky + 10, active ? COL_TEXT : COL_TEXT_MUTED, kw - 10, true);
+            kx += kw + 10;
+        }
+
+        // Row 2: Area of the App pills
+        bool r2Focus = (feedbackPane_ == 0 && feedbackRow_ == 2);
+        text_.draw(text_.small(),
+                   tr("3. Sobre qual parte do app?", "3. Which part of the app?"),
+                   lx + 18, ly + 170, r2Focus ? accentBright_ : COL_TEXT_MUTED);
+
+        int ax = lx + 16;
+        for (int i = 0; i < 5; ++i) {
+            bool active = (feedbackAreaIdx_ == i);
+            int aw = 122;
+            int ay = ly + 194;
+            fillRect(renderer_, ax, ay, aw, 36, active ? accentSoft_ : COL_PANEL);
+            strokeRect(renderer_, ax, ay, aw, 36,
+                       active ? (r2Focus ? accentBright_ : accent_) : COL_BORDER);
+            if (active && r2Focus) strokeRect(renderer_, ax + 1, ay + 1, aw - 2, 34, accentBright_);
+            text_.draw(text_.small(), feedbackAreaLabel(i),
+                       ax + aw / 2, ay + 9, active ? COL_TEXT : COL_TEXT_MUTED, aw - 10, true);
+            ax += aw + 9;
+        }
+
+        // Row 3: Comment / Improvement tip input box
+        bool r3Focus = (feedbackPane_ == 0 && feedbackRow_ == 3);
+        text_.draw(text_.small(),
+                   tr("4. Escreva sua dica de melhoria ou comentário ([A] abrir teclado):",
+                      "4. Write your improvement tip or comment ([A] open keyboard):"),
+                   lx + 18, ly + 244, r3Focus ? accentBright_ : COL_TEXT_MUTED);
+
+        int mx = lx + 16, my = ly + 266, mw = lw - 32, mh = 114;
+        fillRect(renderer_, mx, my, mw, mh, {14, 19, 30, 255});
+        strokeRect(renderer_, mx, my, mw, mh, r3Focus ? accentBright_ : COL_BORDER);
+        if (r3Focus) strokeRect(renderer_, mx + 1, my + 1, mw - 2, mh - 2, accent_);
+
+        if (feedbackDraftMessage_.empty()) {
+            drawWrappedLines(text_.body(),
+                             tr("Toque aqui ou pressione [A] para escrever sua opinião, ideia de novo recurso ou melhoria para o HajinTV...",
+                                "Tap here or press [A] to write your opinion, feature idea, or improvement tip for HajinTV..."),
+                             mx + 16, my + 18, mw - 32, 24, 3, COL_TEXT_DIM);
+        } else {
+            drawWrappedLines(text_.body(), feedbackDraftMessage_,
+                             mx + 16, my + 14, mw - 32, 24, 4, COL_TEXT);
+        }
+        std::string charCnt = std::to_string(feedbackDraftMessage_.size()) + "/360";
+        int ccw = text_.measureWidth(text_.small(), charCnt);
+        text_.draw(text_.small(), charCnt, mx + mw - ccw - 12, my + mh - 22, COL_TEXT_DIM);
+
+        // Row 4: Primary Submit button + Clear button
+        bool r4Focus = (feedbackPane_ == 0 && feedbackRow_ == 4);
+        int by = ly + 400;
+        bool subSel = (r4Focus && feedbackBtnIdx_ == 0);
+        fillRect(renderer_, lx + 16, by, 300, 52, subSel ? accent_ : accentSoft_);
+        if (subSel) {
+            Uint8 ga = static_cast<Uint8>(26 + pulse * 30);
+            fillRect(renderer_, lx + 17, by + 1, 298, 50, SDL_Color{255, 255, 255, ga});
+            strokeRect(renderer_, lx + 16, by, 300, 52, COL_TEXT);
+        } else {
+            strokeRect(renderer_, lx + 16, by, 300, 52, accentBright_);
+        }
+        text_.draw(text_.heading(), tr("✓ Enviar Avaliação", "✓ Submit Feedback"),
+                   lx + 166, by + 13, COL_TEXT, 0, true);
+
+        bool clrSel = (r4Focus && feedbackBtnIdx_ == 1);
+        fillRect(renderer_, lx + 332, by, 144, 52, clrSel ? SDL_Color{76, 30, 42, 255} : COL_PANEL);
+        strokeRect(renderer_, lx + 332, by, 144, 52, clrSel ? COL_LIVE_RED : COL_BORDER);
+        text_.draw(text_.body(), tr("Limpar", "Clear"), lx + 404, by + 15,
+                   clrSel ? COL_TEXT : COL_TEXT_MUTED, 0, true);
+
+        // Storage hint right of buttons
+        text_.draw(text_.small(),
+                   hajin::isHttpUrl(config_.feedbackWebhookUrl)
+                       ? tr("SD + Webhook ativo", "SD + Webhook active")
+                       : tr("Salvo em feedback.tsv", "Saved to feedback.tsv"),
+                   lx + 492, by + 17,
+                   hajin::isHttpUrl(config_.feedbackWebhookUrl) ? COL_GREEN : COL_TEXT_DIM, 174);
+
+        // =========================================================================
+        // RIGHT COLUMN: Satisfaction Summary & Saved Reviews (x: 744..1240)
+        // =========================================================================
+        const int rx = 744, rw = 496;
+
+        // Summary card (y: 150..254)
+        fillRect(renderer_, rx, 150, rw, 104, COL_SURFACE);
+        strokeRect(renderer_, rx, 150, rw, 104, COL_BORDER);
+
+        double avgRating = 0.0;
+        if (!feedbacks_.empty()) {
+            int sum = 0;
+            for (const auto& fb : feedbacks_) sum += std::clamp(fb.rating, 1, 5);
+            avgRating = static_cast<double>(sum) / static_cast<double>(feedbacks_.size());
+        }
+        char avgBuf[16];
+        std::snprintf(avgBuf, sizeof(avgBuf), feedbacks_.empty() ? "--" : "%.1f", avgRating);
+        text_.draw(text_.hero(), avgBuf, rx + 20, 166, COL_GOLD);
+        text_.draw(text_.heading(), "★", rx + 24 + text_.measureWidth(text_.hero(), avgBuf), 174, COL_GOLD);
+
+        std::string revCnt = std::to_string(feedbacks_.size()) +
+                             (feedbacks_.size() == 1 ? tr(" avaliação enviada", " review submitted")
+                                                     : tr(" avaliações enviadas", " reviews submitted"));
+        text_.draw(text_.body(), revCnt, rx + 126, 168, COL_TEXT);
+        text_.draw(text_.small(),
+                   tr("Suas respostas e dicas ficam registradas aqui.",
+                      "Your answers and improvement tips are saved here."),
+                   rx + 126, 194, COL_TEXT_MUTED, 340);
+
+        // Optional Webhook pill button (top right of summary card)
+        bool whActive = hajin::isHttpUrl(config_.feedbackWebhookUrl);
+        fillRect(renderer_, rx + rw - 180, 158, 164, 30, whActive ? SDL_Color{18, 56, 38, 255} : COL_PANEL);
+        strokeRect(renderer_, rx + rw - 180, 158, 164, 30, whActive ? COL_GREEN : COL_BORDER);
+        text_.draw(text_.small(),
+                   whActive ? tr("● Webhook OK [-]", "● Webhook ON [-]")
+                            : tr("Webhook [-] (opc.)", "Webhook [-] (opt.)"),
+                   rx + rw - 98, 164, whActive ? COL_GREEN : COL_TEXT_MUTED, 154, true);
+
+        // Satisfaction bar at bottom of summary card
+        fillRect(renderer_, rx + 20, 232, rw - 40, 6, COL_PANEL);
+        if (!feedbacks_.empty()) {
+            int barW = static_cast<int>((rw - 40) * std::clamp(avgRating / 5.0, 0.0, 1.0));
+            fillRect(renderer_, rx + 20, 232, barW, 6, COL_GOLD);
+        }
+
+        // Saved Reviews list header
+        text_.draw(text_.heading(),
+                   tr("Avaliações e Dicas Enviadas", "Submitted Reviews & Tips"),
+                   rx, 268, (feedbackPane_ == 1) ? accentBright_ : COL_TEXT);
+
+        if (feedbacks_.empty()) {
+            fillRect(renderer_, rx, 302, rw, 150, COL_SURFACE);
+            strokeRect(renderer_, rx, 302, rw, 150, COL_BORDER);
+            text_.draw(text_.body(),
+                       tr("Nenhuma avaliação enviada ainda!", "No feedback submitted yet!"),
+                       rx + rw / 2, 348, COL_TEXT, 0, true);
+            text_.draw(text_.small(),
+                       tr("Escolha de 1 a 5 estrelas ao lado, escreva sua dica e clique em Enviar.",
+                          "Pick 1 to 5 stars on the left, write your tip, and press Submit."),
+                       rx + rw / 2, 384, COL_TEXT_MUTED, rw - 36, true);
+        } else {
+            constexpr int maxVisible = 3;
+            for (int i = 0; i < maxVisible; ++i) {
+                int idx = feedbackScroll_ + i;
+                if (idx >= static_cast<int>(feedbacks_.size())) break;
+                const auto& fb = feedbacks_[idx];
+                bool sel = (feedbackPane_ == 1 && idx == feedbackSelectedIdx_);
+                int cy = 302 + i * 116;
+
+                fillRect(renderer_, rx, cy, rw, 104, sel ? COL_CARD_FOCUS : COL_CARD);
+                strokeRect(renderer_, rx, cy, rw, 104, sel ? accentBright_ : COL_BORDER);
+                if (sel) fillRect(renderer_, rx, cy, 4, 104, accentBright_);
+
+                // Stars + kind badge + area badge + date
+                std::string stars;
+                for (int s = 0; s < 5; ++s) stars += (s < fb.rating) ? "★" : "☆";
+                text_.draw(text_.body(), stars, rx + 14, cy + 10, COL_GOLD);
+
+                int bx = rx + 122;
+                SDL_Color kindBg = (fb.kind == "bug") ? SDL_Color{120, 32, 40, 255}
+                                   : (fb.kind == "good") ? SDL_Color{20, 92, 54, 255}
+                                                         : accentSoft_;
+                drawBadge(renderer_, text_, feedbackKindLabel(fb.kind), bx, cy + 10, kindBg, COL_TEXT, bx);
+                drawBadge(renderer_, text_, fb.area, bx, cy + 10, COL_PANEL, COL_TEXT_MUTED, bx);
+
+                std::string dt = formatShortDate(fb.createdAt);
+                int dw = text_.measureWidth(text_.small(), dt);
+                text_.draw(text_.small(), dt, rx + rw - 14 - dw, cy + 13, COL_TEXT_DIM);
+
+                // Comment text (2 wrapped lines)
+                drawWrappedLines(text_.small(), fb.message, rx + 14, cy + 44, rw - 28, 22, 2,
+                                 sel ? COL_TEXT : COL_TEXT_MUTED);
+            }
+
+            if (feedbacks_.size() > 3) {
+                std::string pg = std::to_string(feedbackSelectedIdx_ + 1) + " / " + std::to_string(feedbacks_.size());
+                int pw = text_.measureWidth(text_.small(), pg);
+                text_.draw(text_.small(), pg, rx + rw - pw, 650, COL_TEXT_DIM);
+            }
+        }
+
+        renderFooter(
+            tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
+               "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
+            "HajinTV v2.1.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -4809,7 +5453,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v2.0.0");
+            "HajinTV v2.1.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -4867,7 +5511,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v2.0.0");
+                         "HajinTV v2.1.0");
             return;
         }
 
@@ -4987,7 +5631,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.0.0");
+                     "HajinTV v2.1.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -5173,7 +5817,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v2.0.0");
+                         "HajinTV v2.1.0");
             return;
         }
 
@@ -5705,7 +6349,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v2.0.0");
+                     "HajinTV v2.1.0");
     }
 
     void renderHistoryTab() {
@@ -5851,7 +6495,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.0.0");
+                     "HajinTV v2.1.0");
     }
 
     void renderVisualTab() {
@@ -6020,7 +6664,7 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.0.0");
+                     "HajinTV v2.1.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -6592,7 +7236,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.0.0");
+                     "HajinTV v2.1.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -7025,6 +7669,20 @@ private:
     bool liveSidebarOpen_ = true;
     bool liveFullscreen_ = false;
     Uint32 liveHudUntil_ = 0;
+
+    // Interactive Feedback / Rating ("Avaliar") tab state
+    std::vector<hajin::FeedbackEntry> feedbacks_;
+    int feedbackPane_ = 0;        // 0 = Left form, 1 = Right saved reviews list
+    int feedbackRow_ = 0;         // 0 = Stars, 1 = Kind, 2 = Area, 3 = Comment, 4 = Buttons
+    int feedbackRating_ = 5;      // 1..5 stars
+    int feedbackKindIdx_ = 0;     // 0=good, 1=tip, 2=bug, 3=feature
+    int feedbackAreaIdx_ = 0;     // 0=Geral, 1=Player, 2=Catalogo, 3=Ao Vivo, 4=Visual
+    int feedbackBtnIdx_ = 0;      // 0=Submit, 1=Clear
+    std::string feedbackDraftMessage_;
+    int feedbackSelectedIdx_ = 0;
+    int feedbackScroll_ = 0;
+    Uint32 feedbackFocusTick_ = 0;
+    std::thread feedbackWorker_;
 
     // SaimoTV-style Global Search ("Buscar") state
     std::string globalSearchQuery_;

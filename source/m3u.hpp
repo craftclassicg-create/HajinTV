@@ -30,6 +30,7 @@ inline constexpr const char* FAVORITES_FILE = "sdmc:/switch/HajinTV/favorites.tx
 inline constexpr const char* HISTORY_FILE = "sdmc:/switch/HajinTV/history.tsv";
 inline constexpr const char* CONFIG_FILE = "sdmc:/switch/HajinTV/config.ini";
 inline constexpr const char* RECENT_SEARCHES_FILE = "sdmc:/switch/HajinTV/recent_searches.txt";
+inline constexpr const char* FEEDBACK_FILE = "sdmc:/switch/HajinTV/feedback.tsv";
 inline constexpr const char* DEFAULT_USER_AGENT = "HajinTV/1.4 (Nintendo Switch; IPTV)";
 inline constexpr const char* DEFAULT_CHANNELS_SOURCE = "https://canais-saimo.pages.dev/";
 inline constexpr const char* DEFAULT_VOD_SOURCE = "https://filmes-saimo.pages.dev/";
@@ -117,10 +118,20 @@ struct AppConfig {
     std::string lastPlaylist;
     std::string channelsSourceUrl = DEFAULT_CHANNELS_SOURCE;
     std::string vodSourceUrl = DEFAULT_VOD_SOURCE;
+    std::string feedbackWebhookUrl;
     std::string language = "pt-BR"; // "pt-BR" or "en"
     uint8_t accentR = 124;
     uint8_t accentG = 92;
     uint8_t accentB = 255;
+};
+
+struct FeedbackEntry {
+    int rating = 5;            // 1..5 stars
+    std::string kind;          // "good" | "tip" | "bug" | "feature"
+    std::string area;          // "Geral" | "Player" | "Catálogo" | "Ao Vivo" | "Visual"
+    std::string message;       // User comment / improvement tip
+    int64_t createdAt = 0;     // Unix timestamp
+    bool sentOnline = false;   // True if successfully posted to optional webhook
 };
 
 struct WatchHistoryEntry {
@@ -1294,6 +1305,8 @@ inline AppConfig loadConfig() {
         } else if (k == "vod_source_url") {
             cfg.vodSourceUrl = v;
             hasVodKey = true;
+        } else if (k == "feedback_webhook_url") {
+            cfg.feedbackWebhookUrl = v;
         } else if (k == "language") {
             if (v == "en" || v == "pt-BR") cfg.language = v;
         } else if (k == "accent_r") {
@@ -1318,11 +1331,166 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "last_playlist=" << sanitizeTsvField(cfg.lastPlaylist) << '\n';
     f << "channels_source_url=" << sanitizeTsvField(cfg.channelsSourceUrl) << '\n';
     f << "vod_source_url=" << sanitizeTsvField(cfg.vodSourceUrl) << '\n';
+    f << "feedback_webhook_url=" << sanitizeTsvField(cfg.feedbackWebhookUrl) << '\n';
     f << "language=" << sanitizeTsvField(cfg.language) << '\n';
     f << "accent_r=" << static_cast<int>(cfg.accentR) << '\n';
     f << "accent_g=" << static_cast<int>(cfg.accentG) << '\n';
     f << "accent_b=" << static_cast<int>(cfg.accentB) << '\n';
     return true;
+}
+
+inline std::string escapeJsonString(const std::string& input) {
+    std::string out;
+    out.reserve(input.size() + 16);
+    for (unsigned char c : input) {
+        switch (c) {
+            case '"':  out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned int>(c));
+                    out += buf;
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+                break;
+        }
+    }
+    return out;
+}
+
+inline std::vector<FeedbackEntry> loadFeedbackEntries(const std::string& path = FEEDBACK_FILE) {
+    if (path == FEEDBACK_FILE) ensureDirectories();
+    std::vector<FeedbackEntry> out;
+    std::ifstream f(path);
+    std::string line;
+    while (std::getline(f, line)) {
+        line = trim(line);
+        if (line.empty()) continue;
+        std::vector<std::string> cols;
+        size_t pos = 0;
+        while (true) {
+            size_t tb = line.find('\t', pos);
+            if (tb == std::string::npos) {
+                cols.push_back(line.substr(pos));
+                break;
+            }
+            cols.push_back(line.substr(pos, tb - pos));
+            pos = tb + 1;
+        }
+        if (cols.size() < 5) continue;
+        FeedbackEntry e;
+        e.rating = parseIntClamped(cols[0], 5, 1, 5);
+        e.kind = trim(cols[1]);
+        e.area = trim(cols[2]);
+        e.message = trim(cols[3]);
+        e.createdAt = static_cast<int64_t>(parseDoubleSafe(cols[4], 0.0));
+        if (cols.size() >= 6) e.sentOnline = (parseIntClamped(cols[5], 0, 0, 1) != 0);
+        out.push_back(std::move(e));
+        if (out.size() >= 200) break;
+    }
+    return out;
+}
+
+inline bool saveFeedbackEntries(const std::vector<FeedbackEntry>& list,
+                                const std::string& path = FEEDBACK_FILE) {
+    if (path == FEEDBACK_FILE) ensureDirectories();
+    std::ofstream f(path, std::ios::out | std::ios::trunc);
+    if (!f.is_open()) return false;
+    size_t maxCount = std::min<size_t>(list.size(), 200);
+    for (size_t i = 0; i < maxCount; ++i) {
+        const auto& e = list[i];
+        int r = std::clamp(e.rating, 1, 5);
+        f << r << '\t'
+          << sanitizeTsvField(e.kind) << '\t'
+          << sanitizeTsvField(e.area) << '\t'
+          << sanitizeTsvField(e.message) << '\t'
+          << e.createdAt << '\t'
+          << (e.sentOnline ? 1 : 0) << '\n';
+    }
+    return true;
+}
+
+inline void addFeedbackEntry(std::vector<FeedbackEntry>& list,
+                             int rating,
+                             const std::string& kind,
+                             const std::string& area,
+                             const std::string& message,
+                             bool sentOnline = false,
+                             const std::string& path = FEEDBACK_FILE) {
+    FeedbackEntry e;
+    e.rating = std::clamp(rating, 1, 5);
+    e.kind = sanitizeTsvField(kind.empty() ? "tip" : kind);
+    e.area = sanitizeTsvField(area.empty() ? "Geral" : area);
+    e.message = sanitizeTsvField(message);
+    e.createdAt = static_cast<int64_t>(std::time(nullptr));
+    e.sentOnline = sentOnline;
+    list.insert(list.begin(), std::move(e));
+    if (list.size() > 200) list.resize(200);
+    saveFeedbackEntries(list, path);
+}
+
+inline std::string formatFeedbackWebhookJson(const FeedbackEntry& e) {
+    std::string stars;
+    int r = std::clamp(e.rating, 1, 5);
+    for (int i = 0; i < r; ++i) stars += "★";
+    for (int i = r; i < 5; ++i) stars += "☆";
+
+    std::string content = "**HajinTV Feedback** (" + stars + " " + std::to_string(r) + "/5)\n" +
+                          "**Tipo:** " + e.kind + " | **Área:** " + e.area + "\n" +
+                          "**Mensagem:** " + (e.message.empty() ? "(sem comentário)" : e.message);
+
+    // Compatible with Discord Webhooks ("content") and generic JSON endpoints!
+    return std::string("{\"content\":\"") + escapeJsonString(content) +
+           "\",\"rating\":" + std::to_string(r) +
+           ",\"kind\":\"" + escapeJsonString(e.kind) +
+           "\",\"area\":\"" + escapeJsonString(e.area) +
+           "\",\"message\":\"" + escapeJsonString(e.message) + "\"}";
+}
+
+inline bool postFeedbackWebhook(const std::string& webhookUrl,
+                                const FeedbackEntry& entry,
+                                const std::string& userAgent) {
+    if (!isHttpUrl(webhookUrl)) return false;
+    CURL* curl = curl_easy_init();
+    if (!curl) return false;
+
+    std::string payload = formatFeedbackWebhookJson(entry);
+    std::string resp;
+    CurlWriteCtx ctx;
+    ctx.buffer = &resp;
+
+    struct curl_slist* headers = nullptr;
+    headers = curl_slist_append(headers, "Content-Type: application/json");
+
+    std::string effectiveUa = userAgent.empty() ? DEFAULT_USER_AGENT : userAgent;
+    curl_easy_setopt(curl, CURLOPT_URL, webhookUrl.c_str());
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(curl, CURLOPT_POST, 1L);
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, payload.c_str());
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(payload.size()));
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteCallback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 6L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, effectiveUa.c_str());
+
+    CURLcode res = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(curl);
+
+    return (res == CURLE_OK && httpCode >= 200 && httpCode < 300);
 }
 
 inline std::string ensureTrailingSlash(std::string url) {
