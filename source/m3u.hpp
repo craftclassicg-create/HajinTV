@@ -28,6 +28,7 @@ inline constexpr const char* LINKS_TXT_FILE = "sdmc:/switch/HajinTV/lists.txt";
 inline constexpr const char* FAVORITES_FILE = "sdmc:/switch/HajinTV/favorites.txt";
 inline constexpr const char* HISTORY_FILE = "sdmc:/switch/HajinTV/history.tsv";
 inline constexpr const char* CONFIG_FILE = "sdmc:/switch/HajinTV/config.ini";
+inline constexpr const char* RECENT_SEARCHES_FILE = "sdmc:/switch/HajinTV/recent_searches.txt";
 inline constexpr const char* DEFAULT_USER_AGENT = "HajinTV/1.4 (Nintendo Switch; IPTV)";
 inline constexpr const char* DEFAULT_CHANNELS_SOURCE = "https://canais-saimo.pages.dev/";
 inline constexpr const char* DEFAULT_VOD_SOURCE = "https://filmes-saimo.pages.dev/";
@@ -970,6 +971,56 @@ inline bool saveFavorites(const std::unordered_set<std::string>& favs) {
         if (!url.empty()) f << url << '\n';
     }
     return true;
+}
+
+inline std::vector<std::string> loadRecentSearches() {
+    ensureDirectories();
+    std::vector<std::string> items;
+    std::ifstream f(RECENT_SEARCHES_FILE);
+    std::string line;
+    while (std::getline(f, line)) {
+        line = trim(line);
+        if (line.empty()) continue;
+        bool dup = false;
+        std::string n = normalizeSearch(line);
+        for (const auto& existing : items) {
+            if (normalizeSearch(existing) == n) {
+                dup = true;
+                break;
+            }
+        }
+        if (!dup) items.push_back(line);
+        if (items.size() >= 10) break;
+    }
+    return items;
+}
+
+inline bool saveRecentSearches(const std::vector<std::string>& items) {
+    ensureDirectories();
+    std::ofstream f(RECENT_SEARCHES_FILE, std::ios::out | std::ios::trunc);
+    if (!f.is_open()) return false;
+    size_t count = 0;
+    for (const auto& q : items) {
+        std::string t = trim(q);
+        if (t.empty()) continue;
+        f << t << '\n';
+        if (++count >= 10) break;
+    }
+    return true;
+}
+
+inline void addRecentSearch(std::vector<std::string>& items, const std::string& rawQuery) {
+    std::string q = trim(rawQuery);
+    if (q.empty()) return;
+    std::string n = normalizeSearch(q);
+    items.erase(std::remove_if(items.begin(), items.end(),
+                               [&](const std::string& existing) {
+                                   return normalizeSearch(existing) == n;
+                               }),
+                items.end());
+    items.insert(items.begin(), q);
+    if (items.size() > 10) items.resize(10);
+    saveRecentSearches(items);
 }
 
 inline int parseIntClamped(const std::string& s, int fallback, int minVal, int maxVal) {

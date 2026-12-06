@@ -65,15 +65,29 @@ constexpr ColorPreset COLOR_PRESETS[] = {
 constexpr int NUM_COLOR_PRESETS = static_cast<int>(sizeof(COLOR_PRESETS) / sizeof(COLOR_PRESETS[0]));
 
 enum class AppTab {
-    Catalog = 0,
-    Live = 1,
-    Events = 2,
-    History = 3,
-    Favorites = 4,
-    Lists = 5,
-    Visual = 6
+    Search = 0,
+    Catalog = 1,
+    Live = 2,
+    Events = 3,
+    History = 4,
+    Favorites = 5,
+    Lists = 6,
+    Visual = 7
 };
-constexpr int NUM_TABS = 7;
+constexpr int NUM_TABS = 8;
+
+enum class SearchResultKind {
+    Movie = 0,
+    Series = 1,
+    Channel = 2,
+    Event = 3
+};
+
+struct SearchResultItem {
+    SearchResultKind kind = SearchResultKind::Movie;
+    size_t index = 0;
+    int score = 0;
+};
 
 enum class CatalogSubView {
     Hub = 0,
@@ -404,6 +418,18 @@ void drawLockIcon(SDL_Renderer* r, int cx, int cy, bool locked, SDL_Color c) {
     fillRect(r, cx - 8, cy - 2, 16, 12, c);
 }
 
+void drawSearchIcon(SDL_Renderer* r, int cx, int cy, int radius, SDL_Color c) {
+    strokeCircle(r, cx, cy, radius, 2, c);
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    int x0 = cx + static_cast<int>(radius * 0.68);
+    int y0 = cy + static_cast<int>(radius * 0.68);
+    int x1 = cx + radius + 5;
+    int y1 = cy + radius + 5;
+    SDL_RenderDrawLine(r, x0, y0, x1, y1);
+    SDL_RenderDrawLine(r, x0 + 1, y0, x1 + 1, y1);
+    SDL_RenderDrawLine(r, x0, y0 + 1, x1, y1 + 1);
+}
+
 void drawBadge(SDL_Renderer* r,
                TextRenderer& tr,
                const std::string& label,
@@ -561,6 +587,7 @@ public:
         hajin::ensureDirectories();
         config_ = hajin::loadConfig();
         favorites_ = hajin::loadFavorites();
+        recentSearches_ = hajin::loadRecentSearches();
         history_ = hajin::loadWatchHistory();
         rebuildHistoryLookup();
         applyAccentFromConfig();
@@ -715,8 +742,9 @@ private:
     static constexpr int WHEEL_RADIUS = 114;
     static constexpr Uint32 SPLASH_DURATION_MS = 1950;
 
+    static constexpr int TAB_W = 104;
     static int tabPosX(int tabIdx) {
-        return 172 + tabIdx * (108 + 5);
+        return 164 + tabIdx * (TAB_W + 5);
     }
 
     bool isEn() const { return config_.language == "en"; }
@@ -727,6 +755,7 @@ private:
 
     const char* tabLabel(AppTab tab) const {
         switch (tab) {
+            case AppTab::Search:    return tr("Buscar", "Search");
             case AppTab::Catalog:   return tr("Catálogo", "Catalog");
             case AppTab::Live:      return tr("Ao Vivo", "Live TV");
             case AppTab::Events:    return tr("Eventos", "Events");
@@ -1017,6 +1046,7 @@ private:
             rebuildFavoritesView();
             rebuildLiveView(true);
             rebuildEventsView();
+            rebuildGlobalSearch(false);
 
             if (currentTab_ == AppTab::Catalog) {
             rebuildCatalogStatsAndTrending();
@@ -1446,10 +1476,231 @@ private:
         }
     }
 
+    static int computeSearchScore(const std::string& normText, const std::string& normQuery) {
+        if (normText.empty() || normQuery.empty()) return 0;
+        if (normText == normQuery) return 100;
+        size_t pos = normText.find(normQuery);
+        if (pos == std::string::npos) return 0;
+        if (pos == 0) return 60;
+        if (normText[pos - 1] == ' ' || normText[pos - 1] == '-' || normText[pos - 1] == ':') return 38;
+        return 20;
+    }
+
+    void rebuildGlobalSearch(bool resetCursor) {
+        searchAllResults_.clear();
+        searchFilteredResults_.clear();
+        for (int i = 0; i < 5; ++i) searchCounts_[i] = 0;
+
+        std::string trimmed = hajin::trim(globalSearchQuery_);
+        if (trimmed.empty()) {
+            searchSelectedIdx_ = 0;
+            searchScrollRow_ = 0;
+            return;
+        }
+
+        std::string nq = hajin::normalizeSearch(trimmed);
+        if (nq.empty()) return;
+
+        // 1. Movies
+        for (size_t i = 0; i < channels_.size(); ++i) {
+            const auto& ch = channels_[i];
+            if (ch.category != hajin::MediaCategory::Movies) continue;
+            int sc = computeSearchScore(hajin::normalizeSearch(ch.title), nq);
+            if (sc == 0) {
+                int gs = computeSearchScore(hajin::normalizeSearch(ch.group), nq);
+                if (gs > 0) sc = 10;
+            }
+            if (sc > 0) {
+                searchAllResults_.push_back({SearchResultKind::Movie, i, sc});
+            }
+        }
+
+        // 2. Series (includes Animes, Doramas, Novelas, Kids)
+        for (size_t i = 0; i < allSeries_.size(); ++i) {
+            const auto& sg = allSeries_[i];
+            int sc = computeSearchScore(hajin::normalizeSearch(sg.name), nq);
+            if (sc == 0) {
+                int gs = computeSearchScore(hajin::normalizeSearch(sg.group), nq);
+                if (gs > 0) sc = 10;
+            }
+            if (sc > 0) {
+                searchAllResults_.push_back({SearchResultKind::Series, i, sc + 2});
+            }
+        }
+
+        // 3. Live TV channels (also matches currently airing EPG title!)
+        int64_t nowUnix = static_cast<int64_t>(std::time(nullptr));
+        for (size_t i = 0; i < channels_.size(); ++i) {
+            const auto& ch = channels_[i];
+            if (ch.category != hajin::MediaCategory::Live) continue;
+            int sc = computeSearchScore(hajin::normalizeSearch(ch.title), nq);
+            if (sc == 0) {
+                int gs = computeSearchScore(hajin::normalizeSearch(ch.group), nq);
+                if (gs > 0) sc = 10;
+            }
+            if (sc == 0) {
+                const auto* curProg = getCurrentEpgProgram(ch.title, nowUnix);
+                if (curProg && computeSearchScore(hajin::normalizeSearch(curProg->title), nq) > 0) {
+                    sc = 18;
+                }
+            }
+            if (sc > 0) {
+                searchAllResults_.push_back({SearchResultKind::Channel, i, sc + 4});
+            }
+        }
+
+        // 4. Live / upcoming sports events
+        for (size_t i = 0; i < allEvents_.size(); ++i) {
+            const auto& ev = allEvents_[i];
+            int sc = std::max({
+                computeSearchScore(hajin::normalizeSearch(ev.title), nq),
+                computeSearchScore(hajin::normalizeSearch(ev.teamA), nq),
+                computeSearchScore(hajin::normalizeSearch(ev.teamB), nq),
+                computeSearchScore(hajin::normalizeSearch(ev.league), nq) / 2,
+                computeSearchScore(hajin::normalizeSearch(ev.channelName), nq) / 2
+            });
+            if (sc > 0) {
+                if (nowUnix >= ev.startUnix && nowUnix < ev.endUnix) sc += 15;
+                searchAllResults_.push_back({SearchResultKind::Event, i, sc});
+            }
+        }
+
+        std::stable_sort(searchAllResults_.begin(), searchAllResults_.end(),
+                         [](const SearchResultItem& a, const SearchResultItem& b) {
+                             return a.score > b.score;
+                         });
+
+        if (searchAllResults_.size() > 500) {
+            searchAllResults_.resize(500);
+        }
+
+        for (const auto& item : searchAllResults_) {
+            searchCounts_[0]++;
+            if (item.kind == SearchResultKind::Movie) searchCounts_[1]++;
+            else if (item.kind == SearchResultKind::Series) searchCounts_[2]++;
+            else if (item.kind == SearchResultKind::Channel) searchCounts_[3]++;
+            else if (item.kind == SearchResultKind::Event) searchCounts_[4]++;
+        }
+
+        applySearchFilter(resetCursor);
+    }
+
+    void applySearchFilter(bool resetCursor) {
+        searchFilteredResults_.clear();
+        for (const auto& item : searchAllResults_) {
+            if (searchFilter_ == 0 ||
+                (searchFilter_ == 1 && item.kind == SearchResultKind::Movie) ||
+                (searchFilter_ == 2 && item.kind == SearchResultKind::Series) ||
+                (searchFilter_ == 3 && item.kind == SearchResultKind::Channel) ||
+                (searchFilter_ == 4 && item.kind == SearchResultKind::Event)) {
+                searchFilteredResults_.push_back(item);
+            }
+        }
+        if (resetCursor) {
+            searchSelectedIdx_ = 0;
+            searchScrollRow_ = 0;
+        } else if (searchSelectedIdx_ >= static_cast<int>(searchFilteredResults_.size())) {
+            searchSelectedIdx_ = std::max(0, static_cast<int>(searchFilteredResults_.size()) - 1);
+        }
+        clampSearchScroll();
+    }
+
+    void clampSearchScroll() {
+        constexpr int cols = 5;
+        constexpr int visRows = 2;
+        if (searchFilteredResults_.empty()) {
+            searchSelectedIdx_ = 0;
+            searchScrollRow_ = 0;
+            return;
+        }
+        if (searchSelectedIdx_ < 0) searchSelectedIdx_ = 0;
+        if (searchSelectedIdx_ >= static_cast<int>(searchFilteredResults_.size())) {
+            searchSelectedIdx_ = static_cast<int>(searchFilteredResults_.size()) - 1;
+        }
+        int curRow = searchSelectedIdx_ / cols;
+        if (curRow < searchScrollRow_) searchScrollRow_ = curRow;
+        if (curRow >= searchScrollRow_ + visRows) searchScrollRow_ = curRow - visRows + 1;
+        if (searchScrollRow_ < 0) searchScrollRow_ = 0;
+    }
+
+    int visibleRecentChipsCount() {
+        int cx = 240;
+        int shown = 0;
+        int maxChips = std::min(static_cast<int>(recentSearches_.size()), 6);
+        for (int i = 0; i < maxChips; ++i) {
+            if (cx > 950) break;
+            int cw = std::clamp(text_.measureWidth(text_.small(), recentSearches_[i]) + 28, 64, 170);
+            cx += cw + 10;
+            ++shown;
+        }
+        return shown;
+    }
+
+    void executeGlobalSearch(const std::string& rawQuery, bool saveToRecent) {
+        globalSearchQuery_ = hajin::trim(rawQuery);
+        if (!globalSearchQuery_.empty() && saveToRecent) {
+            hajin::addRecentSearch(recentSearches_, globalSearchQuery_);
+        }
+        searchFilter_ = 0;
+        rebuildGlobalSearch(true);
+        searchFocusZone_ = searchFilteredResults_.empty() ? 0 : 2;
+        searchFocusTick_ = SDL_GetTicks();
+    }
+
+    void openGlobalSearchKeyboard() {
+        std::string result;
+        if (openSwitchKeyboard(tr("Buscar no HajinTV", "Search HajinTV"),
+                               tr("Filmes, séries, animes, doramas e canais",
+                                  "Movies, series, anime, dramas and channels"),
+                               globalSearchQuery_,
+                               result,
+                               128)) {
+            executeGlobalSearch(result, true);
+            if (globalSearchQuery_.empty()) {
+                setToast(tr("Busca limpa.", "Search cleared."));
+            } else {
+                setToast(std::string(tr("Busca: \"", "Search: \"")) + globalSearchQuery_ + "\" (" +
+                         std::to_string(searchAllResults_.size()) + ")");
+            }
+        }
+    }
+
+    void openSearchResult(const SearchResultItem& item) {
+        if (item.kind == SearchResultKind::Movie) {
+            if (item.index < channels_.size()) {
+                std::vector<size_t> q = {item.index};
+                startPlayback(item.index, q, 0, -1, AppMode::Browser);
+            }
+        } else if (item.kind == SearchResultKind::Series) {
+            if (item.index < allSeries_.size()) {
+                openSeriesDetail(item.index);
+            }
+        } else if (item.kind == SearchResultKind::Channel) {
+            if (item.index < channels_.size()) {
+                openLiveChannelFromEvent(item.index);
+            }
+        } else if (item.kind == SearchResultKind::Event) {
+            if (item.index < allEvents_.size()) {
+                openLiveChannelFromEvent(allEvents_[item.index].channelIndex);
+            }
+        }
+    }
+
+    void toggleSearchResultFavorite(const SearchResultItem& item) {
+        if (item.kind == SearchResultKind::Movie || item.kind == SearchResultKind::Channel) {
+            if (item.index < channels_.size()) toggleFavoriteAt(item.index);
+        } else if (item.kind == SearchResultKind::Series) {
+            if (item.index < allSeries_.size()) toggleSeriesFavorite(allSeries_[item.index]);
+        } else if (item.kind == SearchResultKind::Event) {
+            if (item.index < allEvents_.size()) toggleFavoriteAt(allEvents_[item.index].channelIndex);
+        }
+    }
+
     bool channelMatchesTab(const hajin::Channel& ch, AppTab tab) const {
         switch (tab) {
             case AppTab::Live:      return ch.category == hajin::MediaCategory::Live;
             case AppTab::Favorites: return ch.isFavorite;
+            case AppTab::Search:
             case AppTab::Catalog:
             case AppTab::Events:
             case AppTab::History:
@@ -1570,6 +1821,10 @@ private:
     }
 
     void rebuildView(bool resetSelection) {
+        if (currentTab_ == AppTab::Search) {
+            rebuildGlobalSearch(resetSelection);
+            return;
+        }
         if (currentTab_ == AppTab::Catalog) {
             rebuildCatalogSubList(resetSelection);
             return;
@@ -1702,6 +1957,9 @@ private:
     }
 
     int activeBrowserItemCount() const {
+        if (currentTab_ == AppTab::Search) {
+            return static_cast<int>(searchFilteredResults_.size());
+        }
         if (currentTab_ == AppTab::Catalog) {
             return static_cast<int>(catalogSubItems_.size());
         }
@@ -2066,6 +2324,10 @@ private:
     }
 
     void triggerSearchKeyboard() {
+        if (currentTab_ == AppTab::Search) {
+            openGlobalSearchKeyboard();
+            return;
+        }
         std::string result;
         if (openSwitchKeyboard(tr("Pesquisar no HajinTV", "Search HajinTV"),
                                tr("Digite o nome do filme, série, canal ou grupo (vazio para limpar)",
@@ -2074,8 +2336,13 @@ private:
                                result,
                                128)) {
             searchQuery_ = result;
+            if (!hajin::trim(searchQuery_).empty()) {
+                hajin::addRecentSearch(recentSearches_, searchQuery_);
+            }
             if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual) {
-                currentTab_ = AppTab::Catalog;
+                currentTab_ = AppTab::Search;
+                executeGlobalSearch(searchQuery_, false);
+                return;
             }
             if (currentTab_ == AppTab::Catalog && !searchQuery_.empty() &&
                 catalogSubView_ == CatalogSubView::Hub) {
@@ -2298,7 +2565,11 @@ private:
         currentTab_ = newTab;
         tabAnimStartTick_ = SDL_GetTicks();
         seriesFocusTick_ = tabAnimStartTick_;
-        if (currentTab_ == AppTab::Catalog) {
+        if (currentTab_ == AppTab::Search) {
+            rebuildGlobalSearch(false);
+            searchFocusTick_ = tabAnimStartTick_;
+            if (globalSearchQuery_.empty()) searchFocusZone_ = 0;
+        } else if (currentTab_ == AppTab::Catalog) {
             rebuildCatalogStatsAndTrending();
             catalogFocusTick_ = tabAnimStartTick_;
         } else if (currentTab_ == AppTab::Lists) {
@@ -2346,6 +2617,119 @@ private:
 
         if (kDown & HidNpadButton_X) {
             triggerSearchKeyboard();
+            return true;
+        }
+
+        // SaimoTV-style Global Search Tab ("Buscar")
+        if (currentTab_ == AppTab::Search) {
+            if ((kDown & HidNpadButton_Minus) && !globalSearchQuery_.empty()) {
+                executeGlobalSearch("", false);
+                searchFocusZone_ = 0;
+                setToast(tr("Busca limpa.", "Search cleared."));
+                return true;
+            }
+            if (!globalSearchQuery_.empty()) {
+                if (kDown & HidNpadButton_ZL) {
+                    searchFilter_ = (searchFilter_ + 4) % 5;
+                    applySearchFilter(true);
+                    searchFocusTick_ = SDL_GetTicks();
+                    return true;
+                }
+                if (kDown & HidNpadButton_ZR) {
+                    searchFilter_ = (searchFilter_ + 1) % 5;
+                    applySearchFilter(true);
+                    searchFocusTick_ = SDL_GetTicks();
+                    return true;
+                }
+            }
+
+            bool hasRecent = !recentSearches_.empty();
+            bool hasResults = !searchFilteredResults_.empty();
+
+            if (searchFocusZone_ == 0) {
+                // Zone 0: Search bar
+                if (kDown & HidNpadButton_A) {
+                    openGlobalSearchKeyboard();
+                } else if ((kDown & HidNpadButton_Y) && !globalSearchQuery_.empty()) {
+                    executeGlobalSearch("", false);
+                    setToast(tr("Busca limpa.", "Search cleared."));
+                } else if (kDir & HidNpadButton_AnyDown) {
+                    if (hasRecent) {
+                        searchFocusZone_ = 1;
+                        searchRecentIdx_ = std::clamp(searchRecentIdx_, 0, visibleRecentChipsCount());
+                    } else if (hasResults) {
+                        searchFocusZone_ = 2;
+                    }
+                    searchFocusTick_ = SDL_GetTicks();
+                }
+            } else if (searchFocusZone_ == 1) {
+                // Zone 1: Buscas recentes chips + "Limpar" button at index visibleRecentChipsCount()
+                int maxIdx = visibleRecentChipsCount();
+                if (!hasRecent || maxIdx <= 0) {
+                    searchFocusZone_ = 0;
+                } else {
+                    if (searchRecentIdx_ > maxIdx) searchRecentIdx_ = maxIdx;
+                    if (kDir & HidNpadButton_AnyLeft) {
+                        searchRecentIdx_ = std::max(0, searchRecentIdx_ - 1);
+                    } else if (kDir & HidNpadButton_AnyRight) {
+                        searchRecentIdx_ = std::min(maxIdx, searchRecentIdx_ + 1);
+                    } else if (kDir & HidNpadButton_AnyUp) {
+                        searchFocusZone_ = 0;
+                    } else if (kDir & HidNpadButton_AnyDown) {
+                        if (hasResults) searchFocusZone_ = 2;
+                    } else if (kDown & HidNpadButton_A) {
+                        if (searchRecentIdx_ >= maxIdx) {
+                            recentSearches_.clear();
+                            hajin::saveRecentSearches(recentSearches_);
+                            searchRecentIdx_ = 0;
+                            searchFocusZone_ = 0;
+                            setToast(tr("Buscas recentes limpas.", "Recent searches cleared."));
+                        } else {
+                            std::string picked = recentSearches_[searchRecentIdx_];
+                            executeGlobalSearch(picked, true);
+                        }
+                    } else if (kDown & HidNpadButton_B) {
+                        searchFocusZone_ = 0;
+                    }
+                }
+            } else {
+                // Zone 2: 5-column results grid
+                constexpr int cols = 5;
+                int total = static_cast<int>(searchFilteredResults_.size());
+                if (total <= 0) {
+                    searchFocusZone_ = hasRecent ? 1 : 0;
+                } else {
+                    int prev = searchSelectedIdx_;
+                    if (kDir & HidNpadButton_AnyLeft) {
+                        if (searchSelectedIdx_ > 0) --searchSelectedIdx_;
+                    } else if (kDir & HidNpadButton_AnyRight) {
+                        if (searchSelectedIdx_ + 1 < total) ++searchSelectedIdx_;
+                    } else if (kDir & HidNpadButton_AnyUp) {
+                        if (searchSelectedIdx_ >= cols) {
+                            searchSelectedIdx_ -= cols;
+                        } else {
+                            searchFocusZone_ = hasRecent ? 1 : 0;
+                        }
+                    } else if (kDir & HidNpadButton_AnyDown) {
+                        if (searchSelectedIdx_ + cols < total) {
+                            searchSelectedIdx_ += cols;
+                        } else if (searchSelectedIdx_ / cols < (total - 1) / cols) {
+                            searchSelectedIdx_ = total - 1;
+                        }
+                    }
+                    if (searchSelectedIdx_ != prev) {
+                        searchFocusTick_ = SDL_GetTicks();
+                        clampSearchScroll();
+                    }
+                    if (kDown & HidNpadButton_A) {
+                        openSearchResult(searchFilteredResults_[searchSelectedIdx_]);
+                    } else if (kDown & HidNpadButton_Y) {
+                        toggleSearchResultFavorite(searchFilteredResults_[searchSelectedIdx_]);
+                    } else if (kDown & HidNpadButton_B) {
+                        searchFocusZone_ = 0;
+                    }
+                }
+            }
             return true;
         }
 
@@ -3452,20 +3836,100 @@ private:
 
         if (isMotion) return;
 
-        // Top bar tabs & search (7 tabs!)
+        // Top bar tabs & search (8 tabs!)
         if (ty >= 12 && ty <= 64) {
-            if (tx >= 970 && tx <= 1258) {
-                triggerSearchKeyboard();
+            if (tx >= 1046 && tx <= 1262) {
+                if (currentTab_ != AppTab::Search) {
+                    switchTab(AppTab::Search);
+                }
+                openGlobalSearchKeyboard();
                 return;
             }
             for (int i = 0; i < NUM_TABS; ++i) {
                 int tabX = tabPosX(i);
-                int tabW = 108;
-                if (tx >= tabX && tx <= tabX + tabW) {
+                if (tx >= tabX && tx <= tabX + TAB_W) {
                     switchTab(static_cast<AppTab>(i));
                     return;
                 }
             }
+        }
+
+        if (currentTab_ == AppTab::Search) {
+            // 1. Search bar (x: 240..1040, y: 136..184)
+            if (ty >= 132 && ty <= 188 && tx >= 240 && tx <= 1040) {
+                searchFocusZone_ = 0;
+                if (!globalSearchQuery_.empty() && tx >= 948) {
+                    executeGlobalSearch("", false);
+                    setToast(tr("Busca limpa.", "Search cleared."));
+                } else {
+                    openGlobalSearchKeyboard();
+                }
+                return;
+            }
+            // 2. Buscas recentes chips (y: 220..258)
+            if (!recentSearches_.empty() && ty >= 220 && ty <= 258 && tx >= 240) {
+                int cx = 240;
+                int shown = visibleRecentChipsCount();
+                for (int i = 0; i < shown; ++i) {
+                    int cw = std::clamp(text_.measureWidth(text_.small(), recentSearches_[i]) + 28, 64, 170);
+                    if (tx >= cx && tx <= cx + cw) {
+                        searchFocusZone_ = 1;
+                        searchRecentIdx_ = i;
+                        std::string picked = recentSearches_[i];
+                        executeGlobalSearch(picked, true);
+                        return;
+                    }
+                    cx += cw + 10;
+                }
+                // "Limpar" chip
+                std::string clrLabel = tr("Limpar", "Clear");
+                int clrw = text_.measureWidth(text_.small(), clrLabel) + 28;
+                if (tx >= cx && tx <= cx + clrw) {
+                    recentSearches_.clear();
+                    hajin::saveRecentSearches(recentSearches_);
+                    searchRecentIdx_ = 0;
+                    searchFocusZone_ = 0;
+                    setToast(tr("Buscas recentes limpas.", "Recent searches cleared."));
+                    return;
+                }
+            }
+            // 3. Result Filter Pills (y: 270..308, when query is non-empty)
+            if (!globalSearchQuery_.empty() && ty >= 270 && ty <= 308 && tx >= 40) {
+                const char* filterNames[5] = {
+                    tr("Tudo", "All"),
+                    tr("Filmes", "Movies"),
+                    tr("Séries", "Series"),
+                    tr("Canais", "Channels"),
+                    tr("Eventos", "Events")
+                };
+                int fx = 40;
+                for (int i = 0; i < 5; ++i) {
+                    std::string lbl = std::string(filterNames[i]) + " (" + std::to_string(searchCounts_[i]) + ")";
+                    int fw = text_.measureWidth(text_.small(), lbl) + 28;
+                    if (tx >= fx && tx <= fx + fw) {
+                        searchFilter_ = i;
+                        applySearchFilter(true);
+                        searchFocusZone_ = searchFilteredResults_.empty() ? 0 : 2;
+                        searchFocusTick_ = now;
+                        return;
+                    }
+                    fx += fw + 10;
+                }
+            }
+            // 4. Result Cards Grid (5 cols x 2 rows, y: 318..670)
+            if (!searchFilteredResults_.empty() && ty >= 318 && ty <= 670 && tx >= 40) {
+                int col = (tx - 40) / 243;
+                int row = (ty - 318) / 176;
+                if (col >= 0 && col < 5 && row >= 0 && row < 2) {
+                    int idx = (searchScrollRow_ + row) * 5 + col;
+                    if (idx >= 0 && idx < static_cast<int>(searchFilteredResults_.size())) {
+                        searchFocusZone_ = 2;
+                        searchSelectedIdx_ = idx;
+                        openSearchResult(searchFilteredResults_[idx]);
+                    }
+                }
+            }
+            return;
         }
 
         if (currentTab_ == AppTab::Events) {
@@ -3903,7 +4367,7 @@ private:
         int tvX = 32 + text_.measureWidth(text_.title(), "HAJIN") + 2;
         text_.draw(text_.title(), "TV", tvX, 21, accent_);
 
-        // 7 Tabs with smooth sliding indicator + highlight sweep!
+        // 8 Tabs with smooth sliding indicator + highlight sweep!
         double tabPulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
         Uint32 tabElapsed = now - tabAnimStartTick_;
         double tabSweep = (tabElapsed < 360) ? (static_cast<double>(tabElapsed) / 360.0) : -1.0;
@@ -3912,40 +4376,41 @@ private:
             AppTab t = static_cast<AppTab>(i);
             bool active = (currentTab_ == t);
             int tabX = tabPosX(i);
-            int tabW = 108;
 
-            fillRect(renderer_, tabX, 16, tabW, 42, active ? accentSoft_ : COL_PANEL);
+            fillRect(renderer_, tabX, 16, TAB_W, 42, active ? accentSoft_ : COL_PANEL);
             if (active) {
                 Uint8 glowA = static_cast<Uint8>(26 + tabPulse * 28);
-                fillRect(renderer_, tabX + 1, 17, tabW - 2, 40,
+                fillRect(renderer_, tabX + 1, 17, TAB_W - 2, 40,
                          SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
                 if (tabSweep >= 0.0) {
-                    int swX = tabX + static_cast<int>(tabSweep * (tabW - 18));
+                    int swX = tabX + static_cast<int>(tabSweep * (TAB_W - 18));
                     Uint8 swA = static_cast<Uint8>((1.0 - tabSweep) * 140.0);
                     fillRect(renderer_, swX, 16, 18, 42, SDL_Color{255, 255, 255, swA});
                 }
-                strokeRect(renderer_, tabX, 16, tabW, 42, accentBright_);
+                strokeRect(renderer_, tabX, 16, TAB_W, 42, accentBright_);
             } else {
-                strokeRect(renderer_, tabX, 16, tabW, 42, COL_BORDER);
+                strokeRect(renderer_, tabX, 16, TAB_W, 42, COL_BORDER);
             }
-            text_.draw(text_.small(), tabLabel(t), tabX + tabW / 2, 28,
+            text_.draw(text_.small(), tabLabel(t), tabX + TAB_W / 2, 28,
                        active ? COL_TEXT : COL_TEXT_MUTED, 0, true);
         }
 
         int indX = static_cast<int>(std::round(tabIndicatorX_));
-        fillRect(renderer_, indX, 55, 108, 4, accent_);
-        fillRect(renderer_, indX + 16, 54, 76, 2, accentBright_);
+        fillRect(renderer_, indX, 55, TAB_W, 4, accent_);
+        fillRect(renderer_, indX + 16, 54, TAB_W - 32, 2, accentBright_);
 
-        // Search box
-        int sx = 970, sy = 16, sw = 288, sh = 42;
-        bool hasQuery = !searchQuery_.empty();
+        // Quick-search pill on top right (opens Search tab + Switch keyboard!)
+        int sx = 1046, sy = 16, sw = 216, sh = 42;
+        const std::string& activeQ = (currentTab_ == AppTab::Search) ? globalSearchQuery_ : searchQuery_;
+        bool hasQuery = !activeQ.empty();
         fillRect(renderer_, sx, sy, sw, sh, hasQuery ? accentSoft_ : COL_PANEL);
         strokeRect(renderer_, sx, sy, sw, sh, hasQuery ? accentBright_ : COL_BORDER);
+        drawSearchIcon(renderer_, sx + 18, sy + 19, 6, hasQuery ? COL_TEXT : COL_TEXT_MUTED);
         std::string searchLabel = hasQuery
-                                      ? (std::string(tr("Busca: ", "Search: ")) + searchQuery_)
-                                      : tr("[X] Pesquisar...", "[X] Search...");
-        text_.draw(text_.small(), searchLabel, sx + 14, sy + 12,
-                   hasQuery ? COL_TEXT : COL_TEXT_MUTED, sw - 28);
+                                      ? activeQ
+                                      : tr("[X] Buscar...", "[X] Search...");
+        text_.draw(text_.small(), searchLabel, sx + 34, sy + 12,
+                   hasQuery ? COL_TEXT : COL_TEXT_MUTED, sw - 46);
     }
 
     void renderFooter(const std::string& leftHint, const std::string& rightHint) {
@@ -3962,7 +4427,9 @@ private:
             return;
         }
         renderTopBar(now);
-        if (currentTab_ == AppTab::Catalog) {
+        if (currentTab_ == AppTab::Search) {
+            renderSearchTab(now);
+        } else if (currentTab_ == AppTab::Catalog) {
             renderCatalogTab(now);
         } else if (currentTab_ == AppTab::Events) {
             renderEventsTab(now);
@@ -3975,6 +4442,269 @@ private:
         } else if (currentTab_ == AppTab::Visual) {
             renderVisualTab();
         }
+    }
+
+    // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
+    void renderSearchTab(Uint32 now) {
+        double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
+
+        // Subtle ambient cinema backdrop glow matching SaimoTV Buscar screenshot
+        fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 116, COL_BG);
+        fillRect(renderer_, 0, 74, SCREEN_W, 140, {accent_.r, accent_.g, accent_.b, 14});
+
+        // 1. Centered "Buscar" title + large glowing pill search bar (x: 240..1040)
+        text_.draw(text_.title(), tr("Buscar", "Search"), 240, 96, COL_TEXT);
+
+        int bx = 240, by = 136, bw = 800, bh = 48;
+        bool barFocused = (searchFocusZone_ == 0);
+        fillRect(renderer_, bx, by, bw, bh, {18, 24, 38, 255});
+        if (barFocused) {
+            Uint8 glowA = static_cast<Uint8>(20 + pulse * 24);
+            fillRect(renderer_, bx + 1, by + 1, bw - 2, bh - 2,
+                     SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
+            strokeRect(renderer_, bx, by, bw, bh, accentBright_);
+            strokeRect(renderer_, bx + 1, by + 1, bw - 2, bh - 2, accent_);
+        } else {
+            strokeRect(renderer_, bx, by, bw, bh, COL_BORDER);
+        }
+
+        // Magnifying glass icon inside left of bar
+        drawSearchIcon(renderer_, bx + 26, by + 22, 7, barFocused ? accentBright_ : COL_TEXT_MUTED);
+
+        if (globalSearchQuery_.empty()) {
+            text_.draw(text_.body(),
+                       tr("Filmes, séries, animes, doramas e canais",
+                          "Movies, series, anime, dramas and channels"),
+                       bx + 50, by + 13, COL_TEXT_DIM, bw - 190);
+            std::string typeHint = tr("[A] Digitar", "[A] Type");
+            int tw = text_.measureWidth(text_.small(), typeHint);
+            fillRect(renderer_, bx + bw - tw - 26, by + 11, tw + 16, 26,
+                     barFocused ? accentSoft_ : COL_SURFACE);
+            strokeRect(renderer_, bx + bw - tw - 26, by + 11, tw + 16, 26,
+                       barFocused ? accentBright_ : COL_BORDER);
+            text_.draw(text_.small(), typeHint, bx + bw - tw - 18, by + 15,
+                       barFocused ? COL_TEXT : COL_TEXT_MUTED);
+        } else {
+            text_.draw(text_.body(), globalSearchQuery_, bx + 50, by + 13, COL_TEXT, bw - 165);
+            // Clear pill inside right side of bar
+            std::string clrTxt = tr("× Limpar [Y]", "× Clear [Y]");
+            int cw = text_.measureWidth(text_.small(), clrTxt);
+            fillRect(renderer_, bx + bw - cw - 24, by + 11, cw + 14, 26, {48, 26, 36, 255});
+            strokeRect(renderer_, bx + bw - cw - 24, by + 11, cw + 14, 26, {239, 68, 68, 190});
+            text_.draw(text_.small(), clrTxt, bx + bw - cw - 17, by + 15, {252, 165, 165, 255});
+        }
+
+        // 2. "Buscas recentes" section right below the search bar (identical to screenshot!)
+        text_.draw(text_.small(), tr("Buscas recentes", "Recent searches"), 240, 198, COL_TEXT_MUTED);
+
+        if (recentSearches_.empty()) {
+            text_.draw(text_.small(),
+                       tr("Nenhuma busca recente — pressione [A] ou [X] para pesquisar em todo o app.",
+                          "No recent searches yet — press [A] or [X] to search across the entire app."),
+                       240, 226, COL_TEXT_DIM, 800);
+        } else {
+            int cx = 240;
+            int cy = 222;
+            int shown = visibleRecentChipsCount();
+            for (int i = 0; i < shown; ++i) {
+                bool sel = (searchFocusZone_ == 1 && searchRecentIdx_ == i);
+                int cw = std::clamp(text_.measureWidth(text_.small(), recentSearches_[i]) + 28, 64, 170);
+                fillRect(renderer_, cx, cy, cw, 32, sel ? accentSoft_ : {24, 30, 44, 255});
+                strokeRect(renderer_, cx, cy, cw, 32, sel ? accentBright_ : COL_BORDER);
+                text_.draw(text_.small(), recentSearches_[i], cx + 14, cy + 7,
+                           sel ? COL_TEXT : COL_TEXT_MUTED, cw - 24);
+                cx += cw + 10;
+            }
+            // "Limpar" chip at the end (just like screenshot!)
+            bool clrSel = (searchFocusZone_ == 1 && searchRecentIdx_ >= shown);
+            std::string clrLabel = tr("Limpar", "Clear");
+            int clrw = text_.measureWidth(text_.small(), clrLabel) + 28;
+            fillRect(renderer_, cx, cy, clrw, 32, clrSel ? SDL_Color{110, 32, 46, 255} : SDL_Color{32, 36, 50, 255});
+            strokeRect(renderer_, cx, cy, clrw, 32, clrSel ? COL_LIVE_RED : COL_BORDER);
+            text_.draw(text_.small(), clrLabel, cx + 14, cy + 7,
+                       clrSel ? COL_TEXT : COL_TEXT_MUTED);
+        }
+
+        // 3. Unified Search Results (shown when user has searched for something!)
+        if (!globalSearchQuery_.empty()) {
+            fillRect(renderer_, 40, 264, SCREEN_W - 80, 1, COL_BORDER);
+
+            // Filter pills: Tudo | Filmes | Séries | Canais | Eventos
+            const char* filterNames[5] = {
+                tr("Tudo", "All"),
+                tr("Filmes", "Movies"),
+                tr("Séries", "Series"),
+                tr("Canais", "Channels"),
+                tr("Eventos", "Events")
+            };
+            int fx = 40, fy = 274;
+            for (int i = 0; i < 5; ++i) {
+                bool active = (searchFilter_ == i);
+                std::string lbl = std::string(filterNames[i]) + " (" + std::to_string(searchCounts_[i]) + ")";
+                int fw = text_.measureWidth(text_.small(), lbl) + 28;
+                fillRect(renderer_, fx, fy, fw, 32, active ? accent_ : COL_PANEL);
+                strokeRect(renderer_, fx, fy, fw, 32, active ? accentBright_ : COL_BORDER);
+                text_.draw(text_.small(), lbl, fx + 14, fy + 7,
+                           active ? COL_TEXT : COL_TEXT_MUTED);
+                fx += fw + 10;
+            }
+
+            std::string filterHint = tr("[ZL/ZR] Filtrar categoria", "[ZL/ZR] Filter category");
+            int fhw = text_.measureWidth(text_.small(), filterHint);
+            text_.draw(text_.small(), filterHint, SCREEN_W - 40 - fhw, fy + 7, COL_TEXT_DIM);
+
+            if (searchFilteredResults_.empty()) {
+                fillRect(renderer_, 240, 360, 800, 140, COL_SURFACE);
+                strokeRect(renderer_, 240, 360, 800, 140, COL_BORDER);
+                text_.draw(text_.heading(),
+                           tr("Nenhum resultado encontrado", "No results found"),
+                           640, 396, COL_TEXT, 0, true);
+                text_.draw(text_.small(),
+                           tr("Tente outro termo ou mude o filtro com [ZL/ZR].",
+                              "Try another keyword or switch filters with [ZL/ZR]."),
+                           640, 438, COL_TEXT_MUTED, 0, true);
+            } else {
+                constexpr int cols = 5;
+                constexpr int visRows = 2;
+                constexpr int cardW = 228;
+                constexpr int cardH = 162;
+                constexpr int gapX = 15;
+                constexpr int gapY = 14;
+                int total = static_cast<int>(searchFilteredResults_.size());
+                int64_t nowUnix = static_cast<int64_t>(std::time(nullptr));
+                Uint32 focusElapsed = now - searchFocusTick_;
+
+                for (int r = 0; r < visRows; ++r) {
+                    for (int c = 0; c < cols; ++c) {
+                        int idx = (searchScrollRow_ + r) * cols + c;
+                        if (idx >= total) break;
+
+                        const auto& item = searchFilteredResults_[idx];
+                        bool sel = (searchFocusZone_ == 2 && idx == searchSelectedIdx_);
+                        int lift = sel ? static_cast<int>(std::round(easeOutCubic(std::min(1.0, focusElapsed / 140.0)) * 5.0)) : 0;
+                        int x = 40 + c * (cardW + gapX);
+                        int y = 318 + r * (cardH + gapY) - lift;
+
+                        SDL_Color kindCol = accent_;
+                        std::string badgeTxt;
+                        std::string titleTxt;
+                        std::string sub1Txt;
+                        std::string sub2Txt;
+                        bool isFav = false;
+                        double progRatio = 0.0;
+                        bool isWatched = false;
+
+                        if (item.kind == SearchResultKind::Movie && item.index < channels_.size()) {
+                            const auto& ch = channels_[item.index];
+                            kindCol = {20, 184, 166, 255}; // Teal
+                            badgeTxt = tr("FILME", "MOVIE");
+                            titleTxt = ch.title;
+                            sub1Txt = ch.group;
+                            isFav = ch.isFavorite;
+                            if (const auto* h = findHistoryByUrl(ch.url)) {
+                                if (h->completed) isWatched = true;
+                                else if (h->durationSec > 10.0) progRatio = std::clamp(h->positionSec / h->durationSec, 0.0, 1.0);
+                            }
+                            sub2Txt = isWatched ? tr("✓ Assistido", "✓ Watched")
+                                                : (progRatio > 0.02 ? tr("▶ Continuar assistindo", "▶ Continue watching")
+                                                                    : tr("▶ Assistir agora", "▶ Watch now"));
+                        } else if (item.kind == SearchResultKind::Series && item.index < allSeries_.size()) {
+                            const auto& sg = allSeries_[item.index];
+                            kindCol = {99, 102, 241, 255}; // Indigo
+                            std::string ng = hajin::normalizeSearch(sg.group);
+                            if (ng.find("anime") != std::string::npos) badgeTxt = "ANIME";
+                            else if (ng.find("dorama") != std::string::npos) badgeTxt = "DORAMA";
+                            else if (ng.find("novela") != std::string::npos) badgeTxt = "NOVELA";
+                            else badgeTxt = tr("SÉRIE", "SERIES");
+                            titleTxt = sg.name;
+                            sub1Txt = sg.group;
+                            isFav = isSeriesFavorite(sg);
+                            int epCnt = sg.episodesLoaded ? static_cast<int>(sg.episodeIndices.size()) : sg.remoteEpisodeCount;
+                            sub2Txt = (epCnt > 0)
+                                          ? (std::to_string(epCnt) + tr(" episódios", " episodes"))
+                                          : tr("Ver episódios", "View episodes");
+                        } else if (item.kind == SearchResultKind::Channel && item.index < channels_.size()) {
+                            const auto& ch = channels_[item.index];
+                            kindCol = {239, 68, 68, 255}; // Live Red
+                            badgeTxt = tr("● AO VIVO", "● LIVE");
+                            titleTxt = ch.title;
+                            isFav = ch.isFavorite;
+                            const auto* prog = getCurrentEpgProgram(ch.title, nowUnix);
+                            if (prog) {
+                                sub1Txt = prog->title;
+                                if (prog->endUnix > prog->startUnix) {
+                                    progRatio = std::clamp(
+                                        static_cast<double>(nowUnix - prog->startUnix) /
+                                            static_cast<double>(prog->endUnix - prog->startUnix),
+                                        0.0, 1.0);
+                                }
+                            } else {
+                                sub1Txt = ch.group;
+                            }
+                            sub2Txt = tr("Ir para Ao Vivo", "Open Live TV");
+                        } else if (item.kind == SearchResultKind::Event && item.index < allEvents_.size()) {
+                            const auto& ev = allEvents_[item.index];
+                            bool evLive = (nowUnix >= ev.startUnix && nowUnix < ev.endUnix);
+                            kindCol = evLive ? SDL_Color{239, 68, 68, 255} : SDL_Color{245, 158, 11, 255};
+                            badgeTxt = evLive ? tr("● AO VIVO", "● LIVE") : formatClockHHMM(ev.startUnix);
+                            titleTxt = ev.title;
+                            sub1Txt = ev.league.empty() ? tr("Evento esportivo", "Sports event") : ev.league;
+                            sub2Txt = std::string("TV: ") + ev.channelName;
+                        }
+
+                        // Card shadow + body
+                        if (sel) {
+                            fillRect(renderer_, x + 4, y + 6, cardW, cardH, {0, 0, 0, 120});
+                        }
+                        fillRect(renderer_, x, y, cardW, cardH, sel ? COL_CARD_FOCUS : COL_CARD);
+                        // Top colored accent strip
+                        fillRect(renderer_, x, y, cardW, 5, kindCol);
+                        if (sel) {
+                            Uint8 ga = static_cast<Uint8>(24 + pulse * 26);
+                            fillRect(renderer_, x + 1, y + 5, cardW - 2, cardH - 6,
+                                     SDL_Color{accent_.r, accent_.g, accent_.b, ga});
+                            strokeRect(renderer_, x, y, cardW, cardH, accentBright_);
+                            strokeRect(renderer_, x + 1, y + 1, cardW - 2, cardH - 2, accent_);
+                        } else {
+                            strokeRect(renderer_, x, y, cardW, cardH, COL_BORDER);
+                        }
+
+                        // Badge + optional favorite star
+                        int bxOut = 0;
+                        drawBadge(renderer_, text_, badgeTxt, x + 12, y + 14, kindCol, COL_TEXT, bxOut);
+                        if (isFav) {
+                            text_.draw(text_.small(), "★", x + cardW - 24, y + 14, COL_GOLD);
+                        }
+
+                        // Title (up to 2 crisp lines if long)
+                        text_.draw(text_.body(), titleTxt, x + 12, y + 48, COL_TEXT, cardW - 24);
+                        text_.draw(text_.small(), sub1Txt, x + 12, y + 80, COL_TEXT_MUTED, cardW - 24);
+                        text_.draw(text_.small(), sub2Txt, x + 12, y + 124,
+                                   sel ? accentBright_ : COL_TEXT_DIM, cardW - 24);
+
+                        // Optional progress bar (watch history or live EPG)
+                        if (progRatio > 0.01) {
+                            fillRect(renderer_, x + 12, y + cardH - 12, cardW - 24, 4, {42, 52, 74, 255});
+                            fillRect(renderer_, x + 12, y + cardH - 12,
+                                     static_cast<int>((cardW - 24) * progRatio), 4, kindCol);
+                        }
+                    }
+                }
+
+                // Vertical scroll counter on bottom right above footer
+                int totalRows = (total + cols - 1) / cols;
+                if (totalRows > visRows) {
+                    std::string pg = std::to_string(searchSelectedIdx_ + 1) + " / " + std::to_string(total);
+                    int pw = text_.measureWidth(text_.small(), pg);
+                    text_.draw(text_.small(), pg, SCREEN_W - 40 - pw, 660, COL_TEXT_DIM);
+                }
+            }
+        }
+
+        renderFooter(
+            tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
+               "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
+            "HajinTV v1.9.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -4032,7 +4762,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v1.8.0");
+                         "HajinTV v1.9.0");
             return;
         }
 
@@ -4152,7 +4882,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.8.0");
+                     "HajinTV v1.9.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -4338,7 +5068,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v1.8.0");
+                         "HajinTV v1.9.0");
             return;
         }
 
@@ -4870,7 +5600,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v1.8.0");
+                     "HajinTV v1.9.0");
     }
 
     void renderHistoryTab() {
@@ -5016,7 +5746,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.8.0");
+                     "HajinTV v1.9.0");
     }
 
     void renderVisualTab() {
@@ -5185,7 +5915,7 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.8.0");
+                     "HajinTV v1.9.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -5757,7 +6487,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.8.0");
+                     "HajinTV v1.9.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -6187,6 +6917,19 @@ private:
     bool liveSidebarOpen_ = true;
     bool liveFullscreen_ = false;
     Uint32 liveHudUntil_ = 0;
+
+    // SaimoTV-style Global Search ("Buscar") state
+    std::string globalSearchQuery_;
+    std::vector<std::string> recentSearches_;
+    std::vector<SearchResultItem> searchAllResults_;
+    std::vector<SearchResultItem> searchFilteredResults_;
+    int searchCounts_[5] = {0, 0, 0, 0, 0};
+    int searchFilter_ = 0; // 0=All, 1=Movies, 2=Series, 3=Channels, 4=Events
+    int searchFocusZone_ = 0; // 0=Search bar, 1=Recent chips, 2=Results grid
+    int searchRecentIdx_ = 0;
+    int searchSelectedIdx_ = 0;
+    int searchScrollRow_ = 0;
+    Uint32 searchFocusTick_ = 0;
 
     // SaimoTV-style Sports Events ("Eventos") state
     std::vector<hajin::LiveSportEvent> allEvents_;

@@ -4,6 +4,10 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Aba Buscar estilo SaimoTV (`Buscar` / `Search`)**:
+  - Tela dedicada de busca unificada para pesquisar **Filmes, Séries, Animes, Doramas, Canais ao vivo e Eventos esportivos** de uma só vez usando o teclado nativo do Nintendo Switch (`swkbdShow`).
+  - Seção **Buscas recentes** salva automaticamente no cartão SD (`sdmc:/switch/HajinTV/recent_searches.txt`) com chips clicáveis/navegáveis e botão **`Limpar`**.
+  - Filtros instantâneos em pílulas (**Tudo**, **Filmes**, **Séries**, **Canais**, **Eventos** via `[ZL/ZR]` ou toque) e grade animada de resultados com abertura direta do filme, série ou canal ao vivo.
 - **Aba Catálogo estilo On Demand (`Catálogo` / `Catalog`)**:
   - Hub unificado de **Filmes, Séries, Animes, Doramas, Novelas e Kids** com contagem total de títulos e barra de sub-navegação horizontal (`Catálogo`, `Filmes`, `Séries`, `Animes`, `Doramas`, `Novelas`, `Kids` + busca `[X]`).
   - **6 cards coloridos de Categorias**, fileira **Continue assistindo** (com barras de progresso e retomada automática) e fileira **Em alta** com pôsteres animados.
