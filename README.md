@@ -4,6 +4,13 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Aba Design estilo Nintendo Switch + Padrão Branco com Letras Pretas (`v3.3.0`)**:
+  - **Inicia no padrão Nintendo Switch**: **Tema Branco** (`#FFFFFF` / `#F4F6F9`) com **Letras Pretas** (`#0C0E12`), **cantos arredondados**, **efeitos completos** e **Ciano Switch (`#10B8C8`)**.
+  - **Aba dedicada `Design`** baseada no layout de Configurações do Nintendo Switch (menu lateral esquerdo com barra vertical ciano + painel interativo à direita + **Pré-visualização ao Vivo** sempre visível em baixo), permitindo personalizar e salvar em `config.ini`:
+    - **Tema & Fundo**: `Branco (Letras Pretas • Padrão)` ou `Preto (OLED)`.
+    - **Cores do Sistema**: **Roda de Cores HSV** interativa + **8 cores rápidas**.
+    - **Cantos & Efeitos**: **Cantos** (`Suave`, `Arredondado`, `Ultra Redondo`), **Efeitos & Animações** (`Desligados`, `Suaves`, `Completos`) e **Brilho de Foco** (`Pulso Switch`, `Borda Limpa`, `Sombra 3D`).
+    - **Idioma** (`Português BR` / `English US`) e **Restaurar Padrão** (`[-]`).
 - **Interface 100% Arredondada (`v3.2.0`)**:
   - Todos os painéis, cartões, pôsteres, listas, episódios, modais do player, barras de progresso, barras de rolagem e o menu lateral flutuante (`(X) Menu`) agora possuem cantos suavemente arredondados (`fillRoundedRect` / `strokeRoundedRect`), sem nenhum bloco quadrado na interface.
 - **Visual Claro por Padrão + Versão Preto (OLED) + Sistema de Cores (`v3.1.0`)**:

@@ -248,6 +248,17 @@ static void testFeedbackPersistenceAndJson() {
     std::cout << "[PASS] testFeedbackPersistenceAndJson\n";
 }
 
+static void testDesignConfigDefaults() {
+    hajin::AppConfig def;
+    assert(def.lightTheme == true);
+    assert(def.cornerStyle == 1);
+    assert(def.effectsMode == 2);
+    assert(def.focusStyle == 0);
+    assert(def.accentR == 16 && def.accentG == 184 && def.accentB == 200);
+    assert(def.language == "pt-BR");
+    std::cout << "[PASS] testDesignConfigDefaults\n";
+}
+
 static void testLiveSaimoEndpointsSmoke() {
     std::string raw, err;
     if (hajin::fetchUrlToString("https://canais-saimo.pages.dev/canais.txt",
@@ -281,6 +292,7 @@ int main() {
     testFiftyThousandTitleSearchStress();
     testCancelFlagImmediateAbort();
     testFeedbackPersistenceAndJson();
+    testDesignConfigDefaults();
     testLiveSaimoEndpointsSmoke();
 
     curl_global_cleanup();
