@@ -18,9 +18,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Cache devkitPro Switch portlibs
+        uses: actions/cache@v4
+        with:
+          path: /var/cache/pacman/pkg
+          key: dkp-switch-portlibs-v1
+
       - name: Install Switch portlibs
         shell: bash
         run: |
+          mkdir -p /var/cache/pacman/pkg
           for attempt in 1 2 3 4 5; do
             if dkp-pacman -Sy --noconfirm --needed \
                  switch-sdl2 \
@@ -30,8 +37,8 @@ jobs:
                  switch-pkg-config; then
               break
             fi
-            echo "dkp-pacman attempt $attempt failed, retrying in 8s..."
-            sleep 8
+            echo "dkp-pacman attempt $attempt failed, retrying in 12s..."
+            sleep 12
             if [ "$attempt" -eq 5 ]; then
               exit 1
             fi

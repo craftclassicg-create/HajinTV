@@ -12,8 +12,10 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -26,7 +28,9 @@ inline constexpr const char* LINKS_TXT_FILE = "sdmc:/switch/HajinTV/lists.txt";
 inline constexpr const char* FAVORITES_FILE = "sdmc:/switch/HajinTV/favorites.txt";
 inline constexpr const char* HISTORY_FILE = "sdmc:/switch/HajinTV/history.tsv";
 inline constexpr const char* CONFIG_FILE = "sdmc:/switch/HajinTV/config.ini";
-inline constexpr const char* DEFAULT_USER_AGENT = "HajinTV/1.0 (Nintendo Switch; IPTV)";
+inline constexpr const char* DEFAULT_USER_AGENT = "HajinTV/1.4 (Nintendo Switch; IPTV)";
+inline constexpr const char* DEFAULT_CHANNELS_SOURCE = "https://canais-saimo.pages.dev/";
+inline constexpr const char* DEFAULT_VOD_SOURCE = "https://filmes-saimo.pages.dev/";
 inline constexpr size_t MAX_M3U_DOWNLOAD_BYTES = 48 * 1024 * 1024; // 48 MB safety cap
 
 enum class MediaCategory {
@@ -38,6 +42,7 @@ enum class MediaCategory {
 struct Channel {
     std::string title;
     std::string url;
+    std::vector<std::string> fallbackUrls;
     std::string group;
     std::string logo;
     std::string tvgId;
@@ -49,6 +54,21 @@ struct Channel {
     int episode = 0;
     MediaCategory category = MediaCategory::Live;
     bool isFavorite = false;
+};
+
+struct SaimoSeriesRef {
+    std::string name;
+    std::string year;
+    std::string letter; // "#" or "A".."Z"
+    int shard = 0;
+    int episodeCount = 0;
+    std::string group;
+};
+
+struct SaimoVodIndex {
+    std::string baseUrl;
+    std::unordered_map<int, std::string> baseUrls;
+    std::vector<SaimoSeriesRef> seriesRefs;
 };
 
 struct PlaylistSource {
@@ -63,6 +83,8 @@ struct AppConfig {
     std::string defaultUserAgent = DEFAULT_USER_AGENT;
     std::string defaultReferer;
     std::string lastPlaylist;
+    std::string channelsSourceUrl = DEFAULT_CHANNELS_SOURCE;
+    std::string vodSourceUrl = DEFAULT_VOD_SOURCE;
     std::string language = "pt-BR"; // "pt-BR" or "en"
     uint8_t accentR = 124;
     uint8_t accentG = 92;
@@ -1059,6 +1081,8 @@ inline AppConfig loadConfig() {
     AppConfig cfg;
     std::ifstream f(CONFIG_FILE);
     std::string line;
+    bool hasChannelsKey = false;
+    bool hasVodKey = false;
     while (std::getline(f, line)) {
         line = trim(line);
         if (line.empty() || line[0] == '#') continue;
@@ -1072,6 +1096,12 @@ inline AppConfig loadConfig() {
             cfg.defaultReferer = v;
         } else if (k == "last_playlist") {
             cfg.lastPlaylist = v;
+        } else if (k == "channels_source_url") {
+            cfg.channelsSourceUrl = v;
+            hasChannelsKey = true;
+        } else if (k == "vod_source_url") {
+            cfg.vodSourceUrl = v;
+            hasVodKey = true;
         } else if (k == "language") {
             if (v == "en" || v == "pt-BR") cfg.language = v;
         } else if (k == "accent_r") {
@@ -1082,6 +1112,8 @@ inline AppConfig loadConfig() {
             cfg.accentB = static_cast<uint8_t>(parseIntClamped(v, 255, 0, 255));
         }
     }
+    (void)hasChannelsKey;
+    (void)hasVodKey;
     return cfg;
 }
 
@@ -1092,10 +1124,523 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "user_agent=" << sanitizeTsvField(cfg.defaultUserAgent) << '\n';
     f << "referer=" << sanitizeTsvField(cfg.defaultReferer) << '\n';
     f << "last_playlist=" << sanitizeTsvField(cfg.lastPlaylist) << '\n';
+    f << "channels_source_url=" << sanitizeTsvField(cfg.channelsSourceUrl) << '\n';
+    f << "vod_source_url=" << sanitizeTsvField(cfg.vodSourceUrl) << '\n';
     f << "language=" << sanitizeTsvField(cfg.language) << '\n';
     f << "accent_r=" << static_cast<int>(cfg.accentR) << '\n';
     f << "accent_g=" << static_cast<int>(cfg.accentG) << '\n';
     f << "accent_b=" << static_cast<int>(cfg.accentB) << '\n';
+    return true;
+}
+
+inline std::string ensureTrailingSlash(std::string url) {
+    url = trim(url);
+    if (!url.empty() && url.back() != '/') url.push_back('/');
+    return url;
+}
+
+inline std::string encodeLetterShard(const std::string& letter) {
+    if (letter == "#") return "%23";
+    return letter;
+}
+
+inline bool isUsableStreamUrl(const std::string& url) {
+    if (url.empty()) return false;
+    std::string low = toLowerAscii(url);
+    if (low.find("desativado.invalid") != std::string::npos) return false;
+    if (endsWithIgnoreCase(low, "error.txt")) return false;
+    return isHttpUrl(url);
+}
+
+inline std::string expandSaimoSourceToken(const std::string& rawToken,
+                                          const std::unordered_map<int, std::string>& baseUrls) {
+    std::string tok = trim(rawToken);
+    if (tok.empty()) return "";
+    if (isHttpUrl(tok)) {
+        return isUsableStreamUrl(tok) ? tok : "";
+    }
+    size_t colon = tok.find(':');
+    if (colon == std::string::npos || colon == 0 || colon + 1 >= tok.size()) return "";
+
+    int baseId = parseIntClamped(tok.substr(0, colon), -1, -1, 999999);
+    auto it = baseUrls.find(baseId);
+    if (it == baseUrls.end() || !isUsableStreamUrl(it->second)) return "";
+
+    std::string rest = trim(tok.substr(colon + 1));
+    if (rest.empty()) return "";
+
+    std::string full = it->second + rest;
+    // Append .mp4 when path has no file extension and no query string
+    size_t q = rest.find('?');
+    std::string pathPart = (q == std::string::npos) ? rest : rest.substr(0, q);
+    if (pathPart.find('.') == std::string::npos) {
+        full += ".mp4";
+    }
+    return full;
+}
+
+inline bool fetchWithHandle(CURL* curl,
+                            const std::string& url,
+                            const std::string& userAgent,
+                            const std::string& referer,
+                            std::string& out,
+                            std::string& errorOut) {
+    out.clear();
+    if (!curl) {
+        errorOut = "Handle curl invalido.";
+        return false;
+    }
+
+    CurlWriteCtx ctx;
+    ctx.buffer = &out;
+    std::string effectiveUa = userAgent.empty() ? DEFAULT_USER_AGENT : userAgent;
+
+    curl_easy_reset(curl);
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteCallback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 8L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 12L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, effectiveUa.c_str());
+    if (!referer.empty()) {
+        curl_easy_setopt(curl, CURLOPT_REFERER, referer.c_str());
+    }
+
+    CURLcode res = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+
+    if (ctx.overflow) {
+        errorOut = "Resposta excede o limite de memoria.";
+        return false;
+    }
+    if (res != CURLE_OK) {
+        errorOut = std::string("Erro de rede: ") + curl_easy_strerror(res);
+        return false;
+    }
+    if (httpCode >= 400) {
+        errorOut = "HTTP " + std::to_string(httpCode);
+        return false;
+    }
+    return !out.empty();
+}
+
+// Parses Saimo format canais.txt (key: value blocks)
+inline std::vector<Channel> parseSaimoChannelsTxt(const std::string& content,
+                                                  const std::unordered_set<std::string>& favorites) {
+    struct RawSrc {
+        std::string url;
+        std::string referer;
+        std::string ua;
+    };
+
+    std::vector<Channel> result;
+    std::istringstream ss(content);
+    std::string line;
+
+    bool hasCurrent = false;
+    std::string curName, curCat, curLogo;
+    std::vector<RawSrc> curSources;
+
+    auto flushChannel = [&]() {
+        if (!hasCurrent || curName.empty()) return;
+        Channel ch;
+        ch.title = curName;
+        ch.group = curCat.empty() ? "Canais" : curCat;
+        ch.logo = curLogo;
+        ch.category = MediaCategory::Live;
+
+        for (const auto& s : curSources) {
+            if (!isUsableStreamUrl(s.url)) continue;
+            if (ch.url.empty()) {
+                ch.url = s.url;
+                ch.referer = s.referer;
+                ch.userAgent = s.ua;
+            } else if (ch.fallbackUrls.size() < 4) {
+                ch.fallbackUrls.push_back(s.url);
+            }
+        }
+        if (!ch.url.empty()) {
+            ch.isFavorite = (favorites.find(ch.url) != favorites.end());
+            result.push_back(std::move(ch));
+        }
+    };
+
+    while (std::getline(ss, line)) {
+        line = trim(line);
+        if (line.empty() || line[0] == '#') continue;
+
+        size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        std::string key = toLowerAscii(trim(line.substr(0, colon)));
+        std::string val = trim(line.substr(colon + 1));
+
+        if (key == "canal") {
+            flushChannel();
+            hasCurrent = true;
+            curName = val;
+            curCat.clear();
+            curLogo.clear();
+            curSources.clear();
+        } else if (hasCurrent) {
+            if (key == "categoria") {
+                curCat = val;
+            } else if (key == "logo") {
+                curLogo = val;
+            } else if (key == "fonte") {
+                RawSrc src;
+                src.url = val;
+                curSources.push_back(std::move(src));
+            } else if (key == "referer" && !curSources.empty()) {
+                curSources.back().referer = val;
+            } else if ((key == "agente" || key == "user-agent") && !curSources.empty()) {
+                curSources.back().ua = val;
+            }
+        }
+    }
+    flushChannel();
+    return result;
+}
+
+inline std::string mapSaimoCategoryLabel(const std::string& rawCats, bool isSeries) {
+    std::string low = toLowerAscii(rawCats);
+    if (low.find("anime") != std::string::npos) return "Animes";
+    if (low.find("dorama") != std::string::npos) return "Doramas";
+    if (low.find("novela") != std::string::npos) return "Novelas";
+    if (low.find("kids") != std::string::npos) return "Kids";
+    return isSeries ? "Séries" : "Filmes";
+}
+
+inline void parseSaimoMovieSources(const std::string& col,
+                                   const std::unordered_map<int, std::string>& baseUrls,
+                                   std::vector<std::string>& outUrls) {
+    size_t eq = col.find('=');
+    std::string listStr = (eq == std::string::npos) ? col : col.substr(eq + 1);
+    size_t start = 0;
+    while (start < listStr.size()) {
+        size_t comma = listStr.find(',', start);
+        std::string tok = (comma == std::string::npos)
+                              ? listStr.substr(start)
+                              : listStr.substr(start, comma - start);
+        std::string expanded = expandSaimoSourceToken(tok, baseUrls);
+        if (!expanded.empty() && outUrls.size() < 5) {
+            outUrls.push_back(std::move(expanded));
+        }
+        if (comma == std::string::npos) break;
+        start = comma + 1;
+    }
+}
+
+// Loads configured Saimo/M3U Sources (Canais + Filmes e Séries) with live progress callback
+inline bool loadConfiguredSources(const AppConfig& cfg,
+                                  const std::unordered_set<std::string>& favorites,
+                                  std::vector<Channel>& outChannels,
+                                  SaimoVodIndex& outVodIndex,
+                                  std::string& errorOut,
+                                  const std::function<void(const std::string&)>& progressCb) {
+    outChannels.clear();
+    outVodIndex = SaimoVodIndex{};
+
+    if (cfg.channelsSourceUrl.empty() && cfg.vodSourceUrl.empty()) {
+        errorOut = "Nenhum endereço de Canais ou Filmes/Séries configurado.";
+        return false;
+    }
+
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        errorOut = "Falha ao inicializar libcurl.";
+        return false;
+    }
+
+    std::string raw;
+    std::string err;
+
+    // 1. Load Channels Source (supports Saimo base URL -> canais.txt OR direct .m3u/.m3u8 link)
+    if (!cfg.channelsSourceUrl.empty() && isHttpUrl(cfg.channelsSourceUrl)) {
+        if (progressCb) progressCb("Carregando canais ao vivo...");
+        if (endsWithIgnoreCase(cfg.channelsSourceUrl, ".m3u") ||
+            endsWithIgnoreCase(cfg.channelsSourceUrl, ".m3u8")) {
+            if (fetchWithHandle(curl, cfg.channelsSourceUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err)) {
+                auto chs = parseM3UContent(raw, favorites);
+                outChannels.insert(outChannels.end(),
+                                   std::make_move_iterator(chs.begin()),
+                                   std::make_move_iterator(chs.end()));
+            }
+        } else {
+            std::string chUrl = endsWithIgnoreCase(cfg.channelsSourceUrl, ".txt")
+                                    ? cfg.channelsSourceUrl
+                                    : (ensureTrailingSlash(cfg.channelsSourceUrl) + "canais.txt");
+            if (fetchWithHandle(curl, chUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err)) {
+                auto chs = parseSaimoChannelsTxt(raw, favorites);
+                outChannels.insert(outChannels.end(),
+                                   std::make_move_iterator(chs.begin()),
+                                   std::make_move_iterator(chs.end()));
+            }
+        }
+    }
+
+    // 2. Load Movies & Series Source (supports Saimo base URL -> indice.txt/filmes-*.txt/series-*.txt OR direct .m3u)
+    if (!cfg.vodSourceUrl.empty() && isHttpUrl(cfg.vodSourceUrl)) {
+        if (endsWithIgnoreCase(cfg.vodSourceUrl, ".m3u") ||
+            endsWithIgnoreCase(cfg.vodSourceUrl, ".m3u8")) {
+            if (progressCb) progressCb("Carregando lista de filmes e séries...");
+            if (fetchWithHandle(curl, cfg.vodSourceUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err)) {
+                auto chs = parseM3UContent(raw, favorites);
+                outChannels.insert(outChannels.end(),
+                                   std::make_move_iterator(chs.begin()),
+                                   std::make_move_iterator(chs.end()));
+            }
+        } else {
+            std::string vodBase = ensureTrailingSlash(cfg.vodSourceUrl);
+            outVodIndex.baseUrl = vodBase;
+
+            if (progressCb) progressCb("Baixando índice do catálogo VOD...");
+            std::string indexRaw;
+            if (fetchWithHandle(curl, vodBase + "indice.txt", cfg.defaultUserAgent, cfg.defaultReferer, indexRaw, err)) {
+                std::vector<std::string> letters;
+                std::istringstream iss(indexRaw);
+                std::string line;
+                while (std::getline(iss, line)) {
+                    line = trim(line);
+                    if (line.empty()) continue;
+                    if (startsWithIgnoreCase(line, "base:")) {
+                        std::string rest = trim(line.substr(5));
+                        size_t sp = rest.find_first_of(" \t");
+                        if (sp != std::string::npos) {
+                            int id = parseIntClamped(rest.substr(0, sp), -1, -1, 999999);
+                            std::string bUrl = trim(rest.substr(sp + 1));
+                            if (id >= 0 && isUsableStreamUrl(bUrl)) {
+                                outVodIndex.baseUrls[id] = ensureTrailingSlash(bUrl);
+                            }
+                        }
+                    } else {
+                        size_t tab = line.find('\t');
+                        if (tab != std::string::npos) {
+                            std::string letter = trim(line.substr(0, tab));
+                            if (!letter.empty() && letter.size() <= 2) {
+                                letters.push_back(letter);
+                            }
+                        }
+                    }
+                }
+
+                // Optional categories lookup (anime, dorama, novela, kids)
+                std::unordered_map<std::string, std::string> catLookup;
+                std::string catRaw;
+                if (progressCb) progressCb("Carregando categorias (Animes, Doramas, Kids)...");
+                if (fetchWithHandle(curl, vodBase + "categorias.txt", cfg.defaultUserAgent, cfg.defaultReferer, catRaw, err)) {
+                    std::istringstream css(catRaw);
+                    std::string cline;
+                    while (std::getline(css, cline)) {
+                        if (cline.empty() || cline[0] == '#') continue;
+                        size_t t1 = cline.find('\t');
+                        if (t1 == std::string::npos) continue;
+                        size_t t2 = cline.find('\t', t1 + 1);
+                        if (t2 == std::string::npos) continue;
+                        std::string typ = trim(cline.substr(0, t1));
+                        std::string ttl = trim(cline.substr(t1 + 1, t2 - t1 - 1));
+                        std::string cats = trim(cline.substr(t2 + 1));
+                        catLookup[typ + ":" + normalizeSearch(ttl)] = cats;
+                    }
+                }
+
+                // Download all letter indexes for Series (very light: ~450 KB total) & Movies!
+                for (size_t li = 0; li < letters.size(); ++li) {
+                    const std::string& letter = letters[li];
+                    std::string enc = encodeLetterShard(letter);
+
+                    if (progressCb) {
+                        progressCb("Catálogo " + letter + " (" + std::to_string(li + 1) + "/" +
+                                   std::to_string(letters.size()) + ")...");
+                    }
+
+                    // 2a. Series index for this letter
+                    std::string sRaw;
+                    if (fetchWithHandle(curl, vodBase + "series-" + enc + ".txt",
+                                        cfg.defaultUserAgent, cfg.defaultReferer, sRaw, err)) {
+                        std::istringstream sss(sRaw);
+                        std::string sline;
+                        while (std::getline(sss, sline)) {
+                            sline = trim(sline);
+                            if (sline.empty()) continue;
+                            std::vector<std::string> cols;
+                            size_t pos = 0;
+                            while (true) {
+                                size_t tb = sline.find('\t', pos);
+                                if (tb == std::string::npos) {
+                                    cols.push_back(sline.substr(pos));
+                                    break;
+                                }
+                                cols.push_back(sline.substr(pos, tb - pos));
+                                pos = tb + 1;
+                            }
+                            if (cols.size() >= 4 && !cols[0].empty()) {
+                                SaimoSeriesRef ref;
+                                ref.name = trim(cols[0]);
+                                ref.year = trim(cols[1]);
+                                ref.letter = letter;
+                                ref.shard = parseIntClamped(cols[2], 0, 0, 999);
+                                ref.episodeCount = parseIntClamped(cols[3], 1, 0, 99999);
+                                auto cit = catLookup.find("s:" + normalizeSearch(ref.name));
+                                ref.group = (cit != catLookup.end())
+                                                ? mapSaimoCategoryLabel(cit->second, true)
+                                                : "Séries";
+                                outVodIndex.seriesRefs.push_back(std::move(ref));
+                            }
+                        }
+                    }
+
+                    // 2b. Movies for this letter
+                    std::string mRaw;
+                    if (fetchWithHandle(curl, vodBase + "filmes-" + enc + ".txt",
+                                        cfg.defaultUserAgent, cfg.defaultReferer, mRaw, err)) {
+                        std::istringstream mss(mRaw);
+                        std::string mline;
+                        while (std::getline(mss, mline)) {
+                            mline = trim(mline);
+                            if (mline.empty()) continue;
+                            size_t t1 = mline.find('\t');
+                            if (t1 == std::string::npos) continue;
+
+                            std::string title = trim(mline.substr(0, t1));
+                            if (title.empty()) continue;
+
+                            std::vector<std::string> urls;
+                            size_t pos = t1 + 1;
+                            while (pos < mline.size()) {
+                                size_t tb = mline.find('\t', pos);
+                                std::string col = (tb == std::string::npos)
+                                                      ? mline.substr(pos)
+                                                      : mline.substr(pos, tb - pos);
+                                parseSaimoMovieSources(col, outVodIndex.baseUrls, urls);
+                                if (tb == std::string::npos) break;
+                                pos = tb + 1;
+                            }
+                            if (urls.empty()) continue;
+
+                            Channel ch;
+                            ch.title = title;
+                            ch.url = urls[0];
+                            for (size_t u = 1; u < urls.size(); ++u) {
+                                ch.fallbackUrls.push_back(urls[u]);
+                            }
+                            auto cit = catLookup.find("f:" + normalizeSearch(title));
+                            ch.group = (cit != catLookup.end())
+                                           ? mapSaimoCategoryLabel(cit->second, false)
+                                           : "Filmes";
+                            ch.category = MediaCategory::Movies;
+                            ch.isFavorite = (favorites.find(ch.url) != favorites.end());
+                            outChannels.push_back(std::move(ch));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    curl_easy_cleanup(curl);
+
+    if (outChannels.empty() && outVodIndex.seriesRefs.empty()) {
+        errorOut = err.empty() ? "Nenhum conteúdo encontrado nos endereços informados." : err;
+        return false;
+    }
+    return true;
+}
+
+// On-demand loader for a single Series shard (e.g. series-X-0.txt) -> returns episodes for the selected series!
+inline bool loadSaimoSeriesEpisodes(const SaimoVodIndex& vodIndex,
+                                    const SaimoSeriesRef& seriesRef,
+                                    const AppConfig& cfg,
+                                    const std::unordered_set<std::string>& favorites,
+                                    std::vector<Channel>& outEpisodes,
+                                    std::string& errorOut) {
+    outEpisodes.clear();
+    if (vodIndex.baseUrl.empty()) {
+        errorOut = "Índice VOD não carregado.";
+        return false;
+    }
+
+    std::string enc = encodeLetterShard(seriesRef.letter);
+    std::string shardUrl = vodIndex.baseUrl + "series-" + enc + "-" + std::to_string(seriesRef.shard) + ".txt";
+
+    std::string raw;
+    if (!fetchUrlToString(shardUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, errorOut)) {
+        return false;
+    }
+
+    std::string targetNameNorm = normalizeSearch(seriesRef.name);
+    std::istringstream ss(raw);
+    std::string line;
+    bool inTarget = false;
+
+    while (std::getline(ss, line)) {
+        line = trim(line);
+        if (line.empty()) continue;
+        if (line[0] == '@') {
+            if (inTarget && !outEpisodes.empty()) break; // Done with our series block!
+            size_t tb = line.find('\t');
+            std::string blkName = (tb == std::string::npos) ? trim(line.substr(1)) : trim(line.substr(1, tb - 1));
+            std::string blkYear = (tb == std::string::npos) ? "" : trim(line.substr(tb + 1));
+            bool nameMatch = (normalizeSearch(blkName) == targetNameNorm);
+            bool yearMatch = (seriesRef.year.empty() || blkYear.empty() || blkYear == seriesRef.year);
+            inTarget = (nameMatch && yearMatch);
+            continue;
+        }
+        if (!inTarget) continue;
+
+        // Format: <season>\t<episode>\t<dub|leg>\t<src1,src2,...>
+        std::vector<std::string> cols;
+        size_t pos = 0;
+        while (true) {
+            size_t tb = line.find('\t', pos);
+            if (tb == std::string::npos) {
+                cols.push_back(line.substr(pos));
+                break;
+            }
+            cols.push_back(line.substr(pos, tb - pos));
+            pos = tb + 1;
+        }
+        if (cols.size() < 4) continue;
+
+        int sNum = parseIntClamped(cols[0], 1, 1, 999);
+        int eNum = parseIntClamped(cols[1], 1, 0, 9999);
+        std::string langTag = toLowerAscii(trim(cols[2]));
+
+        std::vector<std::string> urls;
+        parseSaimoMovieSources(cols[3], vodIndex.baseUrls, urls);
+        if (urls.empty()) continue;
+
+        Channel ep;
+        ep.seriesName = seriesRef.name;
+        ep.season = sNum;
+        ep.episode = eNum;
+        ep.group = seriesRef.group;
+        ep.category = MediaCategory::Series;
+        ep.url = urls[0];
+        for (size_t u = 1; u < urls.size(); ++u) {
+            ep.fallbackUrls.push_back(urls[u]);
+        }
+
+        std::string audioSuffix = (langTag == "leg") ? " (Legendado)" : " (Dublado)";
+        ep.episodeTitle = "Episódio " + std::to_string(eNum) + audioSuffix;
+        char fullTitle[256];
+        std::snprintf(fullTitle, sizeof(fullTitle), "%s S%02dE%02d%s",
+                      seriesRef.name.c_str(), sNum, eNum, audioSuffix.c_str());
+        ep.title = fullTitle;
+        ep.isFavorite = (favorites.find(ep.url) != favorites.end());
+        outEpisodes.push_back(std::move(ep));
+    }
+
+    if (outEpisodes.empty()) {
+        errorOut = "Nenhum episódio disponível para esta série.";
+        return false;
+    }
     return true;
 }
 

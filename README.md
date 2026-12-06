@@ -4,6 +4,10 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Configurações — Listas e Conteúdo (`Config`)**:
+  - Tela dedicada inspirada no **SaimoTV** para configurar os endereços de **Canais** (ex.: `https://canais-saimo.pages.dev/`) e **Filmes e séries** (ex.: `https://filmes-saimo.pages.dev/`), com botões **Apagar `[Y]`**, **Salvar e Carregar** e **Restaurar Padrão**.
+  - Leitura nativa do formato de catálogo Saimo (`canais.txt`, `indice.txt`, `categorias.txt`, `filmes-*.txt`, `series-*.txt` e carga sob demanda de `series-*-*.txt`) **além** de listas `.m3u` / `.m3u8` por link ou cartão SD (`sdmc:/switch/HajinTV/`).
+  - Troca automática para fontes de backup (`fallbackUrls`) no player caso a primeira fonte de um canal, filme ou episódio falhe.
 - **Animações e Efeitos Visuais (60 FPS)**:
   - **Efeito de abertura (Splash Intro)** cinematográfico ao iniciar o **HajinTV** com anéis luminosos, revelação animada do logo **HAJIN TV** e varredura de luz na cor do tema.
   - **Efeito ao passar pelas abas**: indicador deslizante suave, brilho/sweep luminoso na aba selecionada e transição horizontal do conteúdo.

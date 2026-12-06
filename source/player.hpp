@@ -116,7 +116,8 @@ public:
               const std::string& group,
               bool isLiveHint,
               bool isSeriesHint = false,
-              double startPositionSec = 0.0) {
+              double startPositionSec = 0.0,
+              const std::vector<std::string>& fallbackUrls = {}) {
         stop();
 
         {
@@ -151,7 +152,7 @@ public:
             SDL_PauseAudioDevice(audioDev_, 0);
         }
 
-        workerThread_ = std::thread(&MediaPlayer::workerLoop, this, url, userAgent, referer,
+        workerThread_ = std::thread(&MediaPlayer::workerLoop, this, url, fallbackUrls, userAgent, referer,
                                     isLiveHint, isSeriesHint, startPositionSec);
     }
 
@@ -457,60 +458,86 @@ private:
         }
     }
 
-    void workerLoop(std::string url,
+    void workerLoop(std::string primaryUrl,
+                    std::vector<std::string> fallbackUrls,
                     std::string userAgent,
                     std::string referer,
                     bool isLiveHint,
                     bool isSeriesHint,
                     double startPositionSec) {
-        AVFormatContext* fmtCtx = avformat_alloc_context();
+        std::vector<std::string> candidateUrls;
+        candidateUrls.push_back(primaryUrl);
+        for (const auto& fb : fallbackUrls) {
+            if (!fb.empty() && fb != primaryUrl) {
+                candidateUrls.push_back(fb);
+            }
+        }
+
+        AVFormatContext* fmtCtx = nullptr;
+        int lastErr = 0;
+        std::string activeUrl;
+
+        for (const auto& candidate : candidateUrls) {
+            if (stopRequested_.load()) return;
+
+            AVFormatContext* tryCtx = avformat_alloc_context();
+            if (!tryCtx) {
+                setError("Falha ao alocar contexto FFmpeg.");
+                return;
+            }
+            tryCtx->interrupt_callback.callback = &MediaPlayer::interruptCallback;
+            tryCtx->interrupt_callback.opaque = this;
+
+            AVDictionary* opts = nullptr;
+            av_dict_set(&opts, "analyzeduration", "2500000", 0);
+            av_dict_set(&opts, "probesize", "2097152", 0);
+
+            if (isHttpStream(candidate)) {
+                if (!userAgent.empty()) {
+                    av_dict_set(&opts, "user_agent", userAgent.c_str(), 0);
+                }
+                if (!referer.empty()) {
+                    av_dict_set(&opts, "referer", referer.c_str(), 0);
+                }
+                av_dict_set(&opts, "reconnect", "1", 0);
+                av_dict_set(&opts, "reconnect_streamed", "1", 0);
+                av_dict_set(&opts, "reconnect_delay_max", "5", 0);
+                av_dict_set(&opts, "rw_timeout", "12000000", 0);
+            }
+
+            int ret = avformat_open_input(&tryCtx, candidate.c_str(), nullptr, &opts);
+            av_dict_free(&opts);
+
+            if (ret >= 0) {
+                if (stopRequested_.load()) {
+                    avformat_close_input(&tryCtx);
+                    return;
+                }
+                if (avformat_find_stream_info(tryCtx, nullptr) >= 0) {
+                    fmtCtx = tryCtx;
+                    activeUrl = candidate;
+                    break;
+                }
+                avformat_close_input(&tryCtx);
+                lastErr = AVERROR_INVALIDDATA;
+            } else {
+                avformat_free_context(tryCtx);
+                lastErr = ret;
+            }
+        }
+
         if (!fmtCtx) {
-            setError("Falha ao alocar contexto FFmpeg.");
-            return;
-        }
-
-        fmtCtx->interrupt_callback.callback = &MediaPlayer::interruptCallback;
-        fmtCtx->interrupt_callback.opaque = this;
-
-        AVDictionary* opts = nullptr;
-        av_dict_set(&opts, "analyzeduration", "2500000", 0);
-        av_dict_set(&opts, "probesize", "2097152", 0);
-
-        if (isHttpStream(url)) {
-            if (!userAgent.empty()) {
-                av_dict_set(&opts, "user_agent", userAgent.c_str(), 0);
-            }
-            if (!referer.empty()) {
-                av_dict_set(&opts, "referer", referer.c_str(), 0);
-            }
-            av_dict_set(&opts, "reconnect", "1", 0);
-            av_dict_set(&opts, "reconnect_streamed", "1", 0);
-            av_dict_set(&opts, "reconnect_delay_max", "5", 0);
-            av_dict_set(&opts, "rw_timeout", "15000000", 0);
-        }
-
-        int ret = avformat_open_input(&fmtCtx, url.c_str(), nullptr, &opts);
-        av_dict_free(&opts);
-
-        if (ret < 0) {
             if (!stopRequested_.load()) {
                 char errBuf[128] = {};
-                av_strerror(ret, errBuf, sizeof(errBuf));
+                av_strerror(lastErr, errBuf, sizeof(errBuf));
                 setError(std::string("Nao foi possivel abrir o stream: ") + errBuf);
             }
-            avformat_free_context(fmtCtx);
             return;
         }
 
-        if (stopRequested_.load()) {
-            avformat_close_input(&fmtCtx);
-            return;
-        }
-
-        if (avformat_find_stream_info(fmtCtx, nullptr) < 0) {
-            setError("Nao foi possivel analisar as faixas do stream.");
-            avformat_close_input(&fmtCtx);
-            return;
+        {
+            std::lock_guard<std::mutex> lock(infoMutex_);
+            info_.url = activeUrl;
         }
 
         int videoIdx = av_find_best_stream(fmtCtx, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);

@@ -107,9 +107,14 @@ constexpr int NUM_PLAYER_BTNS = 10;
 
 struct SeriesGroup {
     std::string name;
+    std::string year;
     std::string group;
     std::vector<int> seasons;
     std::vector<size_t> episodeIndices; // Sorted by season, episode, title
+    bool isRemoteSaimo = false;
+    bool episodesLoaded = true;
+    int remoteEpisodeCount = 0;
+    hajin::SaimoSeriesRef saimoRef;
 };
 
 struct CachedText {
@@ -484,10 +489,15 @@ struct AsyncPlaylistLoad {
     std::atomic<bool> active{false};
     std::atomic<bool> finished{false};
     bool success = false;
+    bool isConfiguredCatalog = false;
+    bool isSeriesEpisodeLoad = false;
+    int targetSeriesIdx = -1;
     std::string sourceName;
     std::string sourceLocation;
+    std::string progressText;
     std::string errorMsg;
     std::vector<hajin::Channel> channels;
+    hajin::SaimoVodIndex vodIndex;
     std::mutex mtx;
     std::thread worker;
 
@@ -563,14 +573,19 @@ public:
         padConfigureInput(1, HidNpadStyleSet_NpadStandard);
         padInitializeDefault(&pad_);
 
-        int autoIdx = findAutoStartPlaylist();
-        if (autoIdx >= 0) {
-            startLoadingPlaylist(playlists_[autoIdx]);
+        // Auto-load configured Channels + Movies/Series sources first; otherwise fallback to saved/local M3U
+        if (!config_.channelsSourceUrl.empty() || !config_.vodSourceUrl.empty()) {
+            startLoadingConfiguredSources();
         } else {
-            currentTab_ = AppTab::Lists;
-            focusPane_ = FocusPane::Groups;
-            setToast(tr("Adicione um link M3U ou coloque arquivos .m3u em sdmc:/switch/HajinTV/",
-                        "Add an M3U link or place .m3u files in sdmc:/switch/HajinTV/"));
+            int autoIdx = findAutoStartPlaylist();
+            if (autoIdx >= 0) {
+                startLoadingPlaylist(playlists_[autoIdx]);
+            } else {
+                currentTab_ = AppTab::Lists;
+                focusPane_ = FocusPane::Groups;
+                setToast(tr("Configure os endereços em Config ou adicione uma lista M3U",
+                            "Configure source URLs in Config or add an M3U playlist"));
+            }
         }
 
         // Start cinematic HajinTV opening splash animation!
@@ -695,7 +710,7 @@ private:
             case AppTab::Series:    return tr("Séries", "Series");
             case AppTab::History:   return tr("Histórico", "History");
             case AppTab::Favorites: return tr("Favoritos", "Favorites");
-            case AppTab::Lists:     return tr("Listas", "Lists");
+            case AppTab::Lists:     return tr("Config", "Config");
             case AppTab::Visual:    return tr("Visual", "Appearance");
         }
         return "";
@@ -778,10 +793,17 @@ private:
         loader_.active.store(true);
         loader_.finished.store(false);
         loader_.success = false;
+        loader_.isConfiguredCatalog = false;
+        loader_.isSeriesEpisodeLoad = false;
+        loader_.targetSeriesIdx = -1;
         loader_.sourceName = src.name;
         loader_.sourceLocation = src.location;
-        loader_.errorMsg.clear();
-        loader_.channels.clear();
+        {
+            std::lock_guard<std::mutex> lock(loader_.mtx);
+            loader_.progressText = tr("Baixando e processando lista M3U...", "Downloading and parsing M3U...");
+            loader_.errorMsg.clear();
+            loader_.channels.clear();
+        }
 
         hajin::AppConfig cfgCopy = config_;
         std::unordered_set<std::string> favCopy = favorites_;
@@ -801,37 +823,172 @@ private:
         });
     }
 
+    void startLoadingConfiguredSources() {
+        if (loader_.active.load()) return;
+        loader_.joinIfNeeded();
+
+        loader_.active.store(true);
+        loader_.finished.store(false);
+        loader_.success = false;
+        loader_.isConfiguredCatalog = true;
+        loader_.isSeriesEpisodeLoad = false;
+        loader_.targetSeriesIdx = -1;
+        loader_.sourceName = tr("Fontes HajinTV (Canais + Filmes e Séries)",
+                                "HajinTV Sources (Live + Movies & Series)");
+        loader_.sourceLocation = "configured_sources";
+        {
+            std::lock_guard<std::mutex> lock(loader_.mtx);
+            loader_.progressText = tr("Conectando aos servidores...", "Connecting to servers...");
+            loader_.errorMsg.clear();
+            loader_.channels.clear();
+            loader_.vodIndex = hajin::SaimoVodIndex{};
+        }
+
+        hajin::AppConfig cfgCopy = config_;
+        std::unordered_set<std::string> favCopy = favorites_;
+
+        loader_.worker = std::thread([this, cfgCopy, favCopy]() {
+            std::vector<hajin::Channel> loaded;
+            hajin::SaimoVodIndex idx;
+            std::string err;
+            auto prog = [this](const std::string& msg) {
+                std::lock_guard<std::mutex> lock(loader_.mtx);
+                loader_.progressText = msg;
+            };
+            bool ok = hajin::loadConfiguredSources(cfgCopy, favCopy, loaded, idx, err, prog);
+            {
+                std::lock_guard<std::mutex> lock(loader_.mtx);
+                loader_.success = ok;
+                loader_.errorMsg = err;
+                if (ok) {
+                    loader_.channels = std::move(loaded);
+                    loader_.vodIndex = std::move(idx);
+                }
+            }
+            loader_.finished.store(true);
+            loader_.active.store(false);
+        });
+    }
+
+    void startLoadingSeriesEpisodes(int seriesIdx) {
+        if (loader_.active.load()) return;
+        if (seriesIdx < 0 || seriesIdx >= static_cast<int>(allSeries_.size())) return;
+        loader_.joinIfNeeded();
+
+        const auto& sg = allSeries_[seriesIdx];
+        loader_.active.store(true);
+        loader_.finished.store(false);
+        loader_.success = false;
+        loader_.isConfiguredCatalog = false;
+        loader_.isSeriesEpisodeLoad = true;
+        loader_.targetSeriesIdx = seriesIdx;
+        loader_.sourceName = sg.name;
+        {
+            std::lock_guard<std::mutex> lock(loader_.mtx);
+            loader_.progressText = tr("Carregando temporadas e episódios...", "Loading seasons and episodes...");
+            loader_.errorMsg.clear();
+            loader_.channels.clear();
+        }
+
+        hajin::SaimoVodIndex vodCopy = vodIndex_;
+        hajin::SaimoSeriesRef refCopy = sg.saimoRef;
+        hajin::AppConfig cfgCopy = config_;
+        std::unordered_set<std::string> favCopy = favorites_;
+
+        loader_.worker = std::thread([this, vodCopy, refCopy, cfgCopy, favCopy]() {
+            std::vector<hajin::Channel> eps;
+            std::string err;
+            bool ok = hajin::loadSaimoSeriesEpisodes(vodCopy, refCopy, cfgCopy, favCopy, eps, err);
+            {
+                std::lock_guard<std::mutex> lock(loader_.mtx);
+                loader_.success = ok;
+                loader_.errorMsg = err;
+                if (ok) loader_.channels = std::move(eps);
+            }
+            loader_.finished.store(true);
+            loader_.active.store(false);
+        });
+    }
+
     void pollPlaylistLoader() {
         if (!loader_.finished.exchange(false)) return;
         loader_.joinIfNeeded();
 
         bool ok = false;
         std::string err;
+        bool wasSeriesLoad = loader_.isSeriesEpisodeLoad;
+        bool wasConfigured = loader_.isConfiguredCatalog;
+        int targetSeries = loader_.targetSeriesIdx;
+
+        if (wasSeriesLoad) {
+            std::vector<hajin::Channel> eps;
+            {
+                std::lock_guard<std::mutex> lock(loader_.mtx);
+                ok = loader_.success;
+                err = loader_.errorMsg;
+                if (ok) eps = std::move(loader_.channels);
+            }
+            if (ok && targetSeries >= 0 && targetSeries < static_cast<int>(allSeries_.size())) {
+                auto& sg = allSeries_[targetSeries];
+                sg.episodeIndices.clear();
+                sg.seasons.clear();
+                std::map<int, bool> sMap;
+                for (auto& ep : eps) {
+                    size_t newIdx = channels_.size();
+                    sMap[std::max(1, ep.season)] = true;
+                    channels_.push_back(std::move(ep));
+                    sg.episodeIndices.push_back(newIdx);
+                }
+                std::sort(sg.episodeIndices.begin(), sg.episodeIndices.end(), [&](size_t a, size_t b) {
+                    const auto& ca = channels_[a];
+                    const auto& cb = channels_[b];
+                    if (ca.season != cb.season) return ca.season < cb.season;
+                    if (ca.episode != cb.episode) return ca.episode < cb.episode;
+                    return ca.episodeTitle < cb.episodeTitle;
+                });
+                for (const auto& kv : sMap) sg.seasons.push_back(kv.first);
+                sg.episodesLoaded = true;
+                openSeriesDetail(static_cast<size_t>(targetSeries));
+            } else {
+                setToast(std::string(tr("Erro ao carregar episódios: ", "Failed to load episodes: ")) + err, 3500);
+            }
+            return;
+        }
+
         {
             std::lock_guard<std::mutex> lock(loader_.mtx);
             ok = loader_.success;
             err = loader_.errorMsg;
             if (ok) {
                 channels_ = std::move(loader_.channels);
+                if (wasConfigured) {
+                    vodIndex_ = std::move(loader_.vodIndex);
+                } else {
+                    vodIndex_ = hajin::SaimoVodIndex{};
+                }
             }
         }
 
         if (ok) {
             activePlaylistName_ = loader_.sourceName;
             activePlaylistLocation_ = loader_.sourceLocation;
-            config_.lastPlaylist = activePlaylistLocation_;
-            hajin::saveConfig(config_);
+            if (!wasConfigured) {
+                config_.lastPlaylist = activePlaylistLocation_;
+                hajin::saveConfig(config_);
+            }
             recountCategories();
             buildAllSeriesGroups();
 
             if (currentTab_ == AppTab::Lists) {
                 if (movieCount_ > 0) currentTab_ = AppTab::Movies;
-                else if (seriesCount_ > 0) currentTab_ = AppTab::Series;
+                else if (!allSeries_.empty()) currentTab_ = AppTab::Series;
                 else currentTab_ = AppTab::Live;
             }
             rebuildView(true);
-            setToast(std::string(tr("Lista carregada: ", "Playlist loaded: ")) + activePlaylistName_ +
-                     " (" + std::to_string(channels_.size()) + ")");
+            setToast(std::string(tr("Catálogo carregado: ", "Catalog loaded: ")) +
+                     std::to_string(movieCount_) + tr(" filmes • ", " movies • ") +
+                     std::to_string(allSeries_.size()) + tr(" séries • ", " series • ") +
+                     std::to_string(liveCount_) + tr(" canais", " channels"), 4000);
         } else {
             setToast(std::string(tr("Erro ao carregar lista: ", "Failed to load playlist: ")) + err, 4500);
         }
@@ -888,6 +1045,23 @@ private:
             for (const auto& kv : seasonSet) {
                 sg.seasons.push_back(kv.first);
             }
+        }
+
+        // Append on-demand remote Series from Saimo VOD catalog (filmes-saimo.pages.dev)
+        for (const auto& ref : vodIndex_.seriesRefs) {
+            std::string key = hajin::normalizeSearch(ref.name) + "|" + ref.year;
+            if (keyToIndex.find(key) != keyToIndex.end()) continue;
+            keyToIndex[key] = allSeries_.size();
+
+            SeriesGroup sg;
+            sg.name = ref.year.empty() ? ref.name : (ref.name + " (" + ref.year + ")");
+            sg.year = ref.year;
+            sg.group = ref.group.empty() ? "Séries" : ref.group;
+            sg.isRemoteSaimo = true;
+            sg.episodesLoaded = false;
+            sg.remoteEpisodeCount = ref.episodeCount;
+            sg.saimoRef = ref;
+            allSeries_.push_back(std::move(sg));
         }
 
         std::sort(allSeries_.begin(), allSeries_.end(), [](const SeriesGroup& a, const SeriesGroup& b) {
@@ -1149,6 +1323,10 @@ private:
 
     void openSeriesDetail(size_t seriesIdx) {
         if (seriesIdx >= allSeries_.size()) return;
+        if (allSeries_[seriesIdx].isRemoteSaimo && !allSeries_[seriesIdx].episodesLoaded) {
+            startLoadingSeriesEpisodes(static_cast<int>(seriesIdx));
+            return;
+        }
         activeSeriesIdx_ = static_cast<int>(seriesIdx);
         selectedSeasonIdx_ = 0;
         selectedEpIdx_ = 0;
@@ -1325,7 +1503,8 @@ private:
         focusedPlayerBtn_ = static_cast<int>(PlayerControlBtn::PlayPause);
         nextHistorySaveTick_ = SDL_GetTicks() + 10000;
 
-        player_.open(ch.url, effUa, effRef, ch.title, ch.group, isLiveHint, isSeriesHint, resumePos);
+        player_.open(ch.url, effUa, effRef, ch.title, ch.group, isLiveHint, isSeriesHint,
+                     resumePos, ch.fallbackUrls);
         mode_ = AppMode::Player;
         showHudUntil_ = SDL_GetTicks() + 4500;
 
@@ -1421,7 +1600,65 @@ private:
 
     void executeListsAction(int actionIdx) {
         switch (actionIdx) {
-            case 0: {
+            case 0: { // Edit Canais source URL (like SaimoTV "Canais")
+                std::string url;
+                if (openSwitchKeyboard(tr("Endereço da Lista de Canais", "Channels Source URL"),
+                                       tr("Ex: https://canais-saimo.pages.dev/ ou link .m3u (vazio desativa)",
+                                          "Ex: https://canais-saimo.pages.dev/ or .m3u link (empty disables)"),
+                                       config_.channelsSourceUrl,
+                                       url,
+                                       512)) {
+                    config_.channelsSourceUrl = url;
+                    hajin::saveConfig(config_);
+                    setToast(url.empty()
+                                 ? tr("Endereço de Canais limpo. Clique em Salvar e Carregar.",
+                                      "Channels URL cleared. Click Save & Load.")
+                                 : tr("Endereço de Canais atualizado. Clique em Salvar e Carregar.",
+                                      "Channels URL updated. Click Save & Load."));
+                }
+                break;
+            }
+            case 1: { // Edit Filmes e séries source URL (like SaimoTV "Filmes e séries")
+                std::string url;
+                if (openSwitchKeyboard(tr("Endereço de Filmes e Séries", "Movies & Series Source URL"),
+                                       tr("Ex: https://filmes-saimo.pages.dev/ ou link .m3u (vazio desativa)",
+                                          "Ex: https://filmes-saimo.pages.dev/ or .m3u link (empty disables)"),
+                                       config_.vodSourceUrl,
+                                       url,
+                                       512)) {
+                    config_.vodSourceUrl = url;
+                    hajin::saveConfig(config_);
+                    setToast(url.empty()
+                                 ? tr("Endereço de Filmes e Séries limpo. Clique em Salvar e Carregar.",
+                                      "Movies & Series URL cleared. Click Save & Load.")
+                                 : tr("Endereço de Filmes e Séries atualizado. Clique em Salvar e Carregar.",
+                                      "Movies & Series URL updated. Click Save & Load."));
+                }
+                break;
+            }
+            case 2: { // Save & Load Sources (White primary button!)
+                hajin::saveConfig(config_);
+                if (config_.channelsSourceUrl.empty() && config_.vodSourceUrl.empty()) {
+                    channels_.clear();
+                    allSeries_.clear();
+                    vodIndex_ = hajin::SaimoVodIndex{};
+                    recountCategories();
+                    setToast(tr("Configurações salvas (fontes principais desativadas).",
+                                "Settings saved (main sources disabled)."));
+                } else {
+                    startLoadingConfiguredSources();
+                }
+                break;
+            }
+            case 3: { // Restore Default Saimo URLs
+                config_.channelsSourceUrl = hajin::DEFAULT_CHANNELS_SOURCE;
+                config_.vodSourceUrl = hajin::DEFAULT_VOD_SOURCE;
+                hajin::saveConfig(config_);
+                setToast(tr("Endereços padrão restaurados! Clique em Salvar e Carregar.",
+                            "Default URLs restored! Click Save & Load."));
+                break;
+            }
+            case 4: { // Add custom M3U URL
                 std::string url;
                 if (!openSwitchKeyboard(tr("Adicionar Lista M3U por Link", "Add M3U Playlist URL"),
                                         tr("Digite o URL http:// ou https:// da lista M3U",
@@ -1458,7 +1695,7 @@ private:
                 startLoadingPlaylist(src);
                 break;
             }
-            case 1: {
+            case 5: { // Refresh SD card files
                 refreshAllPlaylists();
                 setToast(std::string(tr("Pasta sdmc:/switch/HajinTV/ atualizada (",
                                         "Folder sdmc:/switch/HajinTV/ refreshed (")) +
@@ -1466,7 +1703,7 @@ private:
                          tr(" arquivos locais)", " local files)"));
                 break;
             }
-            case 2: {
+            case 6: { // Edit default User-Agent
                 std::string ua;
                 if (openSwitchKeyboard(tr("User-Agent Padrão", "Default User-Agent"),
                                        tr("Cabeçalho User-Agent enviado nas listas e streams (vazio = padrão)",
@@ -1480,7 +1717,7 @@ private:
                 }
                 break;
             }
-            case 3: {
+            case 7: { // Edit default Referer
                 std::string ref;
                 if (openSwitchKeyboard(tr("Referer Padrão", "Default Referer"),
                                        tr("Cabeçalho Referer enviado nas listas e streams (vazio para limpar)",
@@ -1494,24 +1731,6 @@ private:
                                  ? tr("Referer padrão removido.", "Default Referer cleared.")
                                  : tr("Referer padrão atualizado.", "Default Referer updated."));
                 }
-                break;
-            }
-            case 4: {
-                if (activePlaylistLocation_.empty()) {
-                    setToast(tr("Nenhuma lista ativa para recarregar.", "No active playlist to reload."));
-                    return;
-                }
-                for (const auto& p : playlists_) {
-                    if (p.location == activePlaylistLocation_) {
-                        startLoadingPlaylist(p);
-                        return;
-                    }
-                }
-                hajin::PlaylistSource tmp;
-                tmp.name = activePlaylistName_;
-                tmp.location = activePlaylistLocation_;
-                tmp.isLocal = !hajin::isHttpUrl(tmp.location);
-                startLoadingPlaylist(tmp);
                 break;
             }
         }
@@ -1741,9 +1960,9 @@ private:
             return true;
         }
 
-        // Lists Tab
+        // Config / Lists Tab (SaimoTV-inspired "Listas e conteúdo" + My M3U Lists)
         if (currentTab_ == AppTab::Lists) {
-            constexpr int numActions = 5;
+            constexpr int numActions = 8;
             if (kDir & HidNpadButton_AnyLeft) {
                 focusPane_ = FocusPane::Groups;
             } else if (kDir & HidNpadButton_AnyRight) {
@@ -1770,8 +1989,22 @@ private:
                 } else if (selectedListIdx_ >= 0 && selectedListIdx_ < static_cast<int>(playlists_.size())) {
                     startLoadingPlaylist(playlists_[selectedListIdx_]);
                 }
-            } else if (kDown & HidNpadButton_Y && focusPane_ == FocusPane::Items) {
-                editSelectedPlaylistHeaders();
+            } else if (kDown & HidNpadButton_Y) {
+                if (focusPane_ == FocusPane::Groups) {
+                    if (selectedListAction_ == 0) {
+                        config_.channelsSourceUrl.clear();
+                        hajin::saveConfig(config_);
+                        setToast(tr("Link de Canais apagado. Clique em Salvar e Carregar.",
+                                    "Channels URL cleared. Click Save & Load."));
+                    } else if (selectedListAction_ == 1) {
+                        config_.vodSourceUrl.clear();
+                        hajin::saveConfig(config_);
+                        setToast(tr("Link de Filmes e Séries apagado. Clique em Salvar e Carregar.",
+                                    "Movies & Series URL cleared. Click Save & Load."));
+                    }
+                } else if (focusPane_ == FocusPane::Items) {
+                    editSelectedPlaylistHeaders();
+                }
             } else if (kDown & HidNpadButton_Minus && focusPane_ == FocusPane::Items) {
                 deleteSelectedRemotePlaylist();
             }
@@ -2392,15 +2625,56 @@ private:
         }
 
         if (currentTab_ == AppTab::Lists) {
-            if (tx >= 24 && tx <= 350 && ty >= 116) {
-                int idx = (ty - 116) / 62;
-                if (idx >= 0 && idx < 5) {
-                    focusPane_ = FocusPane::Groups;
-                    selectedListAction_ = idx;
-                    executeListsAction(idx);
+            // Left SaimoTV-inspired "Listas e conteúdo" card
+            if (tx >= 24 && tx <= 650) {
+                if (tx >= 542 && tx <= 626 && ty >= 176 && ty <= 206) {
+                    config_.channelsSourceUrl.clear();
+                    hajin::saveConfig(config_);
+                    setToast(tr("Link de Canais apagado.", "Channels URL cleared."));
+                    return;
                 }
-            } else if (tx >= 374 && tx <= 1256 && ty >= 116) {
-                int rel = (ty - 116) / 66;
+                if (ty >= 208 && ty <= 254) {
+                    focusPane_ = FocusPane::Groups;
+                    selectedListAction_ = 0;
+                    executeListsAction(0);
+                    return;
+                }
+                if (tx >= 542 && tx <= 626 && ty >= 286 && ty <= 316) {
+                    config_.vodSourceUrl.clear();
+                    hajin::saveConfig(config_);
+                    setToast(tr("Link de Filmes e Séries apagado.", "Movies & Series URL cleared."));
+                    return;
+                }
+                if (ty >= 318 && ty <= 364) {
+                    focusPane_ = FocusPane::Groups;
+                    selectedListAction_ = 1;
+                    executeListsAction(1);
+                    return;
+                }
+                if (ty >= 394 && ty <= 446) {
+                    focusPane_ = FocusPane::Groups;
+                    if (tx <= 310) {
+                        selectedListAction_ = 2;
+                        executeListsAction(2);
+                    } else {
+                        selectedListAction_ = 3;
+                        executeListsAction(3);
+                    }
+                    return;
+                }
+                if (ty >= 486 && ty <= 646) {
+                    focusPane_ = FocusPane::Groups;
+                    int row = (ty - 486) / 76;
+                    int col = (tx < 336) ? 0 : 1;
+                    int act = 4 + row * 2 + col;
+                    if (act >= 4 && act <= 7) {
+                        selectedListAction_ = act;
+                        executeListsAction(act);
+                    }
+                    return;
+                }
+            } else if (tx >= 674 && tx <= 1256 && ty >= 122) {
+                int rel = (ty - 122) / 64;
                 int idx = listScroll_ + rel;
                 if (idx >= 0 && idx < static_cast<int>(playlists_.size())) {
                     focusPane_ = FocusPane::Items;
@@ -2738,7 +3012,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.3.0");
+                     "HajinTV v1.4.0");
     }
 
     void renderVisualTab() {
@@ -2907,7 +3181,7 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.3.0");
+                     "HajinTV v1.4.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -3040,11 +3314,17 @@ private:
                     const auto& sg = allSeries_[filteredSeriesIndices_[idx]];
                     fillRect(renderer_, mainX + 26, iy + 22, 10, 10, accentBright_);
                     text_.draw(text_.body(), sg.name, mainX + 48, iy + 7, COL_TEXT, mainW - 280);
-                    std::string meta = sg.group + "  •  " +
-                                       std::to_string(sg.seasons.size()) +
-                                       (sg.seasons.size() == 1 ? tr(" Temporada", " Season") : tr(" Temporadas", " Seasons")) +
-                                       "  •  " + std::to_string(sg.episodeIndices.size()) +
-                                       tr(" Episódios", " Episodes");
+                    std::string meta;
+                    if (sg.isRemoteSaimo && !sg.episodesLoaded) {
+                        meta = sg.group + "  •  " + std::to_string(sg.remoteEpisodeCount) +
+                               tr(" Episódios disponíveis", " Episodes available");
+                    } else {
+                        meta = sg.group + "  •  " +
+                               std::to_string(sg.seasons.size()) +
+                               (sg.seasons.size() == 1 ? tr(" Temporada", " Season") : tr(" Temporadas", " Seasons")) +
+                               "  •  " + std::to_string(sg.episodeIndices.size()) +
+                               tr(" Episódios", " Episodes");
+                    }
                     text_.draw(text_.small(), meta, mainX + 48, iy + 30, COL_TEXT_MUTED, mainW - 290);
 
                     int bx = mainX + mainW - 170;
@@ -3289,76 +3569,136 @@ private:
     }
 
     void renderListsTab() {
-        const int leftX = 24, leftY = 86, leftW = 330, leftH = 578;
-        fillRect(renderer_, leftX, leftY, leftW, leftH, COL_SURFACE);
-        strokeRect(renderer_, leftX, leftY, leftW, leftH,
+        // LEFT PANEL: SaimoTV-inspired "Listas e conteúdo" configuration!
+        const int lx = 24, ly = 86, lw = 626, lh = 578;
+        fillRect(renderer_, lx, ly, lw, lh, COL_SURFACE);
+        strokeRect(renderer_, lx, ly, lw, lh,
                    focusPane_ == FocusPane::Groups ? accent_ : COL_BORDER);
 
-        text_.draw(text_.small(), tr("GERENCIAR LISTAS M3U", "MANAGE M3U PLAYLISTS"),
-                   leftX + 16, leftY + 10, COL_TEXT_DIM);
+        text_.draw(text_.heading(), tr("Listas e conteúdo", "Lists & Content"), lx + 24, ly + 16, COL_TEXT);
+        text_.draw(text_.small(),
+                   tr("Endereços de onde o app lê os canais ao vivo e o catálogo de filmes e séries.",
+                      "Addresses where the app loads live channels and the movies & series catalog."),
+                   lx + 24, ly + 46, COL_TEXT_MUTED, lw - 48);
+        text_.draw(text_.small(),
+                   tr("Troque por outros, ou apague [Y] e salve para desativar aquela parte.",
+                      "Replace them, or clear [Y] and save to disable that section."),
+                   lx + 24, ly + 66, COL_TEXT_DIM, lw - 48);
 
-        const char* actions[5] = {
-            tr("+ Adicionar link M3U (URL)", "+ Add M3U Link (URL)"),
-            tr("Atualizar arquivos do cartão SD", "Refresh SD card files"),
-            tr("Definir User-Agent padrão", "Set default User-Agent"),
-            tr("Definir Referer padrão", "Set default Referer"),
-            tr("Recarregar lista ativa", "Reload active playlist")
+        // Field 0: Canais (Channels)
+        bool f0 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 0);
+        text_.draw(text_.body(), tr("Canais", "Live Channels"), lx + 24, 180, COL_TEXT);
+        fillRect(renderer_, lx + lw - 108, 178, 84, 26, {48, 18, 24, 255});
+        strokeRect(renderer_, lx + lw - 108, 178, 84, 26, {180, 62, 74, 255});
+        text_.draw(text_.small(), tr("Apagar [Y]", "Clear [Y]"), lx + lw - 66, 182, {252, 165, 165, 255}, 0, true);
+
+        fillRect(renderer_, lx + 24, 210, lw - 48, 42, f0 ? COL_CARD_FOCUS : COL_PANEL);
+        strokeRect(renderer_, lx + 24, 210, lw - 48, 42, f0 ? accentBright_ : COL_BORDER);
+        if (f0) fillRect(renderer_, lx + 24, 210, 5, 42, accent_);
+        text_.draw(text_.body(),
+                   config_.channelsSourceUrl.empty()
+                       ? tr("(desativado — pressione [A] para digitar o endereço)",
+                            "(disabled — press [A] to enter URL)")
+                       : config_.channelsSourceUrl,
+                   lx + 38, 220,
+                   config_.channelsSourceUrl.empty() ? COL_TEXT_DIM : COL_TEXT,
+                   lw - 76);
+        text_.draw(text_.small(),
+                   tr("Lista de canais ao vivo, rádios e programação (ex: https://canais-saimo.pages.dev/)",
+                      "Live channels & TV programming list (ex: https://canais-saimo.pages.dev/)"),
+                   lx + 24, 257, COL_TEXT_DIM, lw - 48);
+
+        // Field 1: Filmes e séries (Movies & Series)
+        bool f1 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 1);
+        text_.draw(text_.body(), tr("Filmes e séries", "Movies & Series"), lx + 24, 290, COL_TEXT);
+        fillRect(renderer_, lx + lw - 108, 288, 84, 26, {48, 18, 24, 255});
+        strokeRect(renderer_, lx + lw - 108, 288, 84, 26, {180, 62, 74, 255});
+        text_.draw(text_.small(), tr("Apagar [Y]", "Clear [Y]"), lx + lw - 66, 292, {252, 165, 165, 255}, 0, true);
+
+        fillRect(renderer_, lx + 24, 320, lw - 48, 42, f1 ? COL_CARD_FOCUS : COL_PANEL);
+        strokeRect(renderer_, lx + 24, 320, lw - 48, 42, f1 ? accentBright_ : COL_BORDER);
+        if (f1) fillRect(renderer_, lx + 24, 320, 5, 42, accent_);
+        text_.draw(text_.body(),
+                   config_.vodSourceUrl.empty()
+                       ? tr("(desativado — pressione [A] para digitar o endereço)",
+                            "(disabled — press [A] to enter URL)")
+                       : config_.vodSourceUrl,
+                   lx + 38, 330,
+                   config_.vodSourceUrl.empty() ? COL_TEXT_DIM : COL_TEXT,
+                   lw - 76);
+        text_.draw(text_.small(),
+                   tr("Catálogo de filmes, séries, animes e doramas (ex: https://filmes-saimo.pages.dev/)",
+                      "Movies, series, anime & drama catalog (ex: https://filmes-saimo.pages.dev/)"),
+                   lx + 24, 367, COL_TEXT_DIM, lw - 48);
+
+        // Action 2: Salvar e Carregar (White prominent button like SaimoTV!) & Action 3: Restaurar Padrão
+        bool f2 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 2);
+        fillRect(renderer_, lx + 24, 398, 268, 46, f2 ? COL_TEXT : accent_);
+        strokeRect(renderer_, lx + 24, 398, 268, 46, f2 ? accentBright_ : accent_);
+        text_.draw(text_.body(), tr("Salvar e Carregar", "Save & Load"),
+                   lx + 158, 410, f2 ? SDL_Color{10, 13, 20, 255} : COL_TEXT, 0, true);
+
+        bool f3 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 3);
+        fillRect(renderer_, lx + 308, 398, 294, 46, f3 ? COL_CARD_FOCUS : COL_PANEL);
+        strokeRect(renderer_, lx + 308, 398, 294, 46, f3 ? accentBright_ : COL_BORDER);
+        text_.draw(text_.body(), tr("Restaurar Padrão", "Restore Defaults"),
+                   lx + 455, 410, f3 ? COL_TEXT : COL_TEXT_MUTED, 0, true);
+
+        // Divider + Extra M3U & Header tools (Actions 4..7 in a clean 2x2 grid)
+        fillRect(renderer_, lx + 24, 462, lw - 48, 1, COL_BORDER);
+        text_.draw(text_.small(), tr("FERRAMENTAS EXTRAS E CABEÇALHOS", "EXTRA TOOLS & HEADERS"),
+                   lx + 24, 472, COL_TEXT_DIM);
+
+        const char* extraLabels[4] = {
+            tr("+ Adicionar link M3U", "+ Add M3U Link"),
+            tr("Atualizar arquivos SD", "Refresh SD Files"),
+            tr("User-Agent padrão", "Default User-Agent"),
+            tr("Referer padrão", "Default Referer")
+        };
+        const std::string extraSub[4] = {
+            tr("Link direto .m3u / .m3u8", "Direct .m3u / .m3u8 URL"),
+            "sdmc:/switch/HajinTV/",
+            config_.defaultUserAgent,
+            config_.defaultReferer.empty() ? tr("(nenhum)", "(none)") : config_.defaultReferer
         };
 
-        int ay = leftY + 36;
-        for (int i = 0; i < 5; ++i) {
-            bool sel = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == i);
-            fillRect(renderer_, leftX + 12, ay, leftW - 24, 52, sel ? COL_CARD_FOCUS : COL_CARD);
-            if (sel) {
-                fillRect(renderer_, leftX + 12, ay, 5, 52, accentBright_);
-                strokeRect(renderer_, leftX + 12, ay, leftW - 24, 52, accent_);
-            } else {
-                strokeRect(renderer_, leftX + 12, ay, leftW - 24, 52, COL_BORDER);
-            }
-            text_.draw(text_.body(), actions[i], leftX + 26, ay + 15,
-                       sel ? COL_TEXT : COL_TEXT_MUTED, leftW - 44);
-            ay += 62;
+        for (int i = 0; i < 4; ++i) {
+            int actId = 4 + i;
+            bool sel = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == actId);
+            int col = i % 2;
+            int row = i / 2;
+            int bx = lx + 24 + col * 296;
+            int by = 496 + row * 74;
+            int bw = 282;
+            int bh = 62;
+            fillRect(renderer_, bx, by, bw, bh, sel ? COL_CARD_FOCUS : COL_CARD);
+            strokeRect(renderer_, bx, by, bw, bh, sel ? accentBright_ : COL_BORDER);
+            if (sel) fillRect(renderer_, bx, by, 4, bh, accent_);
+            text_.draw(text_.body(), extraLabels[i], bx + 14, by + 10, sel ? COL_TEXT : COL_TEXT_MUTED, bw - 24);
+            text_.draw(text_.small(), extraSub[i], bx + 14, by + 35, COL_TEXT_DIM, bw - 24);
         }
 
-        int infoY = ay + 14;
-        fillRect(renderer_, leftX + 12, infoY, leftW - 24, leftY + leftH - infoY - 14, COL_PANEL);
-        strokeRect(renderer_, leftX + 12, infoY, leftW - 24, leftY + leftH - infoY - 14, COL_BORDER);
-
-        text_.draw(text_.small(), tr("Pasta local no SD:", "Local SD folder:"), leftX + 24, infoY + 12, accentBright_);
-        text_.draw(text_.small(), "sdmc:/switch/HajinTV/", leftX + 24, infoY + 32, COL_TEXT, leftW - 48);
-
-        text_.draw(text_.small(), tr("User-Agent padrão:", "Default User-Agent:"), leftX + 24, infoY + 62, COL_TEXT_DIM);
-        text_.draw(text_.small(), config_.defaultUserAgent, leftX + 24, infoY + 82, COL_TEXT_MUTED, leftW - 48);
-
-        text_.draw(text_.small(), tr("Referer padrão:", "Default Referer:"), leftX + 24, infoY + 112, COL_TEXT_DIM);
-        text_.draw(text_.small(),
-                   config_.defaultReferer.empty() ? tr("(nenhum)", "(none)") : config_.defaultReferer,
-                   leftX + 24, infoY + 132, COL_TEXT_MUTED, leftW - 48);
-
-        text_.draw(text_.small(), tr("Sem usuário/senha — M3U direto", "No login/password — direct M3U"),
-                   leftX + 24, infoY + 164, COL_GREEN, leftW - 48);
-
-        const int rightX = 370, rightY = 86, rightW = 886, rightH = 578;
-        fillRect(renderer_, rightX, rightY, rightW, rightH, COL_SURFACE);
-        strokeRect(renderer_, rightX, rightY, rightW, rightH,
+        // RIGHT PANEL: Minhas Listas M3U & Arquivos Locais no Cartão SD
+        const int rx = 670, ry = 86, rw = 586, rh = 578;
+        fillRect(renderer_, rx, ry, rw, rh, COL_SURFACE);
+        strokeRect(renderer_, rx, ry, rw, rh,
                    focusPane_ == FocusPane::Items ? accent_ : COL_BORDER);
 
-        text_.draw(text_.small(), tr("LISTAS DISPONÍVEIS (LINKS E SD)", "AVAILABLE PLAYLISTS (LINKS & SD)"),
-                   rightX + 18, rightY + 10, accentBright_);
+        text_.draw(text_.heading(), tr("Minhas listas M3U e SD", "My M3U & SD Lists"), rx + 20, ry + 16, COL_TEXT);
         std::string totalStr = std::to_string(playlists_.size()) + tr(" lista(s)", " list(s)");
         int tw = text_.measureWidth(text_.small(), totalStr);
-        text_.draw(text_.small(), totalStr, rightX + rightW - 18 - tw, rightY + 10, COL_TEXT_DIM);
+        text_.draw(text_.small(), totalStr, rx + rw - 20 - tw, ry + 22, COL_TEXT_DIM);
 
         if (playlists_.empty()) {
-            text_.draw(text_.heading(), tr("Nenhuma lista M3U encontrada", "No M3U playlist found"),
-                       rightX + rightW / 2, rightY + 215, COL_TEXT_MUTED, 0, true);
+            text_.draw(text_.body(), tr("Nenhuma lista M3U extra adicionada", "No extra M3U playlists added"),
+                       rx + rw / 2, ry + 225, COL_TEXT_MUTED, 0, true);
             text_.draw(text_.small(),
-                       tr("Selecione '+ Adicionar link M3U' ou copie .m3u / .m3u8 para sdmc:/switch/HajinTV/",
-                          "Select '+ Add M3U Link' or copy .m3u / .m3u8 files to sdmc:/switch/HajinTV/"),
-                       rightX + rightW / 2, rightY + 252, COL_TEXT_DIM, 0, true);
+                       tr("Use as fontes principais à esquerda ou coloque .m3u em sdmc:/switch/HajinTV/",
+                          "Use the main sources on the left or place .m3u files in sdmc:/switch/HajinTV/"),
+                       rx + rw / 2, ry + 258, COL_TEXT_DIM, rw - 48, true);
         } else {
             constexpr int maxVisibleLists = 8;
-            int ly = rightY + 36;
+            int lyRow = ry + 54;
             for (int i = 0; i < maxVisibleLists; ++i) {
                 int idx = listScroll_ + i;
                 if (idx >= static_cast<int>(playlists_.size())) break;
@@ -3367,42 +3707,41 @@ private:
                 bool isSel = (focusPane_ == FocusPane::Items) && (idx == selectedListIdx_);
                 bool isActive = (!activePlaylistLocation_.empty() && p.location == activePlaylistLocation_);
 
-                fillRect(renderer_, rightX + 14, ly, rightW - 28, 58, isSel ? COL_CARD_FOCUS : COL_CARD);
+                fillRect(renderer_, rx + 14, lyRow, rw - 28, 56, isSel ? COL_CARD_FOCUS : COL_CARD);
                 if (isSel) {
-                    fillRect(renderer_, rightX + 14, ly, 5, 58, accent_);
-                    strokeRect(renderer_, rightX + 14, ly, rightW - 28, 58, accent_);
+                    fillRect(renderer_, rx + 14, lyRow, 5, 56, accent_);
+                    strokeRect(renderer_, rx + 14, lyRow, rw - 28, 56, accentBright_);
                 } else {
-                    strokeRect(renderer_, rightX + 14, ly, rightW - 28, 58, isActive ? accentBright_ : COL_BORDER);
+                    strokeRect(renderer_, rx + 14, lyRow, rw - 28, 56, isActive ? accentBright_ : COL_BORDER);
                 }
 
-                int bx = rightX + 28;
+                int bx = rx + 26;
                 drawBadge(renderer_, text_,
                           p.isLocal ? "LOCAL" : "LINK",
-                          bx, ly + 8,
+                          bx, lyRow + 7,
                           p.isLocal ? SDL_Color{22, 64, 52, 255} : accentSoft_,
                           p.isLocal ? COL_GREEN : COL_TEXT,
                           bx);
-
                 if (isActive) {
-                    drawBadge(renderer_, text_, tr("ATIVA", "ACTIVE"), bx, ly + 8, accentSoft_, accentBright_, bx);
+                    drawBadge(renderer_, text_, tr("ATIVA", "ACTIVE"), bx, lyRow + 7, accentSoft_, accentBright_, bx);
                 }
                 if (!p.userAgent.empty()) {
-                    drawBadge(renderer_, text_, "UA", bx, ly + 8, COL_BADGE_BG, COL_BADGE_TXT, bx);
+                    drawBadge(renderer_, text_, "UA", bx, lyRow + 7, COL_BADGE_BG, COL_BADGE_TXT, bx);
                 }
                 if (!p.referer.empty()) {
-                    drawBadge(renderer_, text_, "REF", bx, ly + 8, COL_BADGE_BG, COL_BADGE_TXT, bx);
+                    drawBadge(renderer_, text_, "REF", bx, lyRow + 7, COL_BADGE_BG, COL_BADGE_TXT, bx);
                 }
 
-                text_.draw(text_.body(), p.name, bx + 4, ly + 8, COL_TEXT, rightX + rightW - bx - 30);
-                text_.draw(text_.small(), p.location, rightX + 28, ly + 34, COL_TEXT_MUTED, rightW - 56);
+                text_.draw(text_.body(), p.name, bx + 4, lyRow + 7, COL_TEXT, rx + rw - bx - 24);
+                text_.draw(text_.small(), p.location, rx + 26, lyRow + 32, COL_TEXT_MUTED, rw - 52);
 
-                ly += 66;
+                lyRow += 64;
             }
         }
 
-        renderFooter(tr("[A] Selecionar/Carregar   [Y] Editar UA/Referer   [-] Apagar link   [L/R] Abas   [+] Sair",
-                        "[A] Select/Load   [Y] Edit UA/Referer   [-] Delete link   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.3.0");
+        renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
+                        "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
+                     "HajinTV v1.4.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -3704,18 +4043,27 @@ private:
 
     void renderLoadingOverlay(Uint32 now) {
         fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {6, 9, 15, 195});
-        fillRect(renderer_, 370, 275, 540, 160, COL_SURFACE);
-        strokeRect(renderer_, 370, 275, 540, 160, accent_);
+        fillRect(renderer_, 340, 270, 600, 175, COL_SURFACE);
+        strokeRect(renderer_, 340, 270, 600, 175, accent_);
+
+        std::string prog;
+        {
+            std::lock_guard<std::mutex> lock(loader_.mtx);
+            prog = loader_.progressText;
+        }
+        if (prog.empty()) {
+            prog = tr("Organizando filmes, séries e episódios...",
+                      "Organizing movies, series and episodes...");
+        }
 
         int dots = (now / 300) % 4;
-        std::string title = std::string(tr("Carregando lista M3U", "Loading M3U playlist")) +
+        std::string title = std::string(loader_.isSeriesEpisodeLoad
+                                            ? tr("Carregando episódios", "Loading episodes")
+                                            : tr("Carregando catálogo", "Loading catalog")) +
                             std::string(static_cast<size_t>(dots), '.');
-        text_.draw(text_.heading(), title, SCREEN_W / 2, 312, accentBright_, 0, true);
-        text_.draw(text_.body(), loader_.sourceName, SCREEN_W / 2, 358, COL_TEXT, 480, true);
-        text_.draw(text_.small(),
-                   tr("Organizando filmes, séries e episódios...",
-                      "Organizing movies, series and episodes..."),
-                   SCREEN_W / 2, 396, COL_TEXT_MUTED, 0, true);
+        text_.draw(text_.heading(), title, SCREEN_W / 2, 304, accentBright_, 0, true);
+        text_.draw(text_.body(), loader_.sourceName, SCREEN_W / 2, 348, COL_TEXT, 540, true);
+        text_.draw(text_.small(), prog, SCREEN_W / 2, 392, COL_TEXT_MUTED, 540, true);
     }
 
     void renderToast() {
@@ -3761,6 +4109,7 @@ private:
     std::string activePlaylistName_;
     std::string activePlaylistLocation_;
     std::vector<hajin::Channel> channels_;
+    hajin::SaimoVodIndex vodIndex_;
     std::vector<SeriesGroup> allSeries_;
     int liveCount_ = 0;
     int movieCount_ = 0;
