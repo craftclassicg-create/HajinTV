@@ -254,6 +254,7 @@ static void testDesignConfigDefaults() {
     assert(def.cornerStyle == 1);
     assert(def.effectsMode == 2);
     assert(def.focusStyle == 0);
+    assert(def.displayProfile == 0);
     assert(def.accentR == 16 && def.accentG == 184 && def.accentB == 200);
     assert(def.language == "pt-BR");
     std::cout << "[PASS] testDesignConfigDefaults\n";

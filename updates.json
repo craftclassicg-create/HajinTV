@@ -1,9 +1,25 @@
 {
-  "latest_version": "3.4.0",
+  "latest_version": "3.5.0",
   "required": true,
   "published_at": "2026-12-06",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.4.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.5.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "3.5.0",
+      "date": "2026-12-06",
+      "title": "Design Nano Banana + Pinterest otimizado para Switch V1, Lite, V2 e OLED",
+      "novidades": [
+        "Perfis dedicados de tela na aba Design: Auto, Switch Lite (5.5\" alto contraste), V1/V2 e OLED (Preto Puro #000000)",
+        "Barra superior com pílulas flutuantes brancas (HAJIN TV e FPS/Hora/Wi-Fi/Bateria) e sombras macias",
+        "Cards de categoria em degradê vibrante, pontos de carrossel estilo KAMUI e partículas ambientais",
+        "Transição suave Day <-> Night ao alternar entre Tema Branco e Versão Preto (OLED)",
+        "Botões full-pill com halo ciano luminoso na janela de Auto-Update obrigatório"
+      ],
+      "correcoes": [
+        "Escala bilinear nítida garantindo nitidez no Switch V1, Lite, V2, OLED e Dock TV 1080p",
+        "Detecção em tempo real do modo Portátil vs TV (Dock) exibida na aba Design"
+      ]
+    },
     {
       "version": "3.4.0",
       "date": "2026-12-06",

@@ -46,9 +46,10 @@ SDL_Color COL_TEXT_DIM   = {112, 120, 134, 255};
 SDL_Color COL_BADGE_BG   = {218, 244, 247, 255};
 SDL_Color COL_BADGE_TXT  = {9, 134, 148, 255};
 bool g_lightTheme = true;
-int g_cornerStyle = 1;  // 0 = Suave, 1 = Arredondado (Padrão), 2 = Ultra Redondo
-int g_effectsMode = 2;  // 0 = Desligados, 1 = Suaves, 2 = Completos (Padrão)
-int g_focusStyle  = 0;  // 0 = Pulso Switch (Padrão), 1 = Borda Limpa, 2 = Sombra 3D
+int g_cornerStyle = 1;    // 0 = Suave, 1 = Arredondado (Padrão), 2 = Ultra Redondo
+int g_effectsMode = 2;    // 0 = Desligados, 1 = Suaves, 2 = Completos (Padrão)
+int g_focusStyle  = 0;    // 0 = Pulso Switch (Padrão), 1 = Borda Limpa, 2 = Sombra 3D
+int g_displayProfile = 0; // 0 = Auto (V1/V2/Lite/OLED), 1 = Switch Lite, 2 = V1/V2, 3 = OLED
 
 double uiPulse(Uint32 now, double periodMs = 240.0) {
     if (g_effectsMode == 0) return 0.5;
@@ -63,30 +64,32 @@ int uiLift(int px) {
 
 void applyThemePalette(bool light) {
     g_lightTheme = light;
+    bool liteBoost = (g_displayProfile == 1);
+    bool trueOled  = (g_displayProfile == 3);
     if (light) {
-        // Tema Branco (Padrão Nintendo Switch) com Letras Pretas
+        // Tema Branco (Padrão Nintendo Switch V1/Lite/V2/OLED) com Letras Pretas
         COL_BG         = {244, 246, 249, 255};
         COL_SURFACE    = {255, 255, 255, 255};
-        COL_PANEL      = {235, 238, 244, 255};
+        COL_PANEL      = {236, 239, 245, 255};
         COL_CARD       = {255, 255, 255, 255};
         COL_CARD_FOCUS = {234, 249, 251, 255};
-        COL_BORDER     = {216, 221, 230, 255};
-        COL_TEXT       = {12, 14, 18, 255};
-        COL_TEXT_MUTED = {68, 76, 88, 255};
-        COL_TEXT_DIM   = {112, 120, 134, 255};
+        COL_BORDER     = liteBoost ? SDL_Color{196, 204, 218, 255} : SDL_Color{216, 221, 230, 255};
+        COL_TEXT       = {10, 12, 16, 255};
+        COL_TEXT_MUTED = liteBoost ? SDL_Color{50, 58, 70, 255} : SDL_Color{68, 76, 88, 255};
+        COL_TEXT_DIM   = liteBoost ? SDL_Color{90, 98, 112, 255} : SDL_Color{112, 120, 134, 255};
         COL_BADGE_BG   = {218, 244, 247, 255};
         COL_BADGE_TXT  = {9, 134, 148, 255};
     } else {
-        // Versão Preto (Deep OLED Black) com Letras Brancas
-        COL_BG         = {4, 5, 8, 255};
-        COL_SURFACE    = {10, 12, 16, 255};
-        COL_PANEL      = {18, 21, 28, 255};
-        COL_CARD       = {14, 16, 22, 255};
-        COL_CARD_FOCUS = {24, 30, 42, 255};
-        COL_BORDER     = {38, 44, 58, 255};
-        COL_TEXT       = {248, 250, 252, 255};
-        COL_TEXT_MUTED = {152, 164, 182, 255};
-        COL_TEXT_DIM   = {104, 116, 134, 255};
+        // Versão Preto (Deep Black / True #000000 OLED) com Letras Brancas
+        COL_BG         = trueOled ? SDL_Color{0, 0, 0, 255} : SDL_Color{4, 5, 8, 255};
+        COL_SURFACE    = trueOled ? SDL_Color{6, 8, 12, 255} : SDL_Color{10, 12, 16, 255};
+        COL_PANEL      = trueOled ? SDL_Color{14, 17, 24, 255} : SDL_Color{18, 21, 28, 255};
+        COL_CARD       = trueOled ? SDL_Color{10, 12, 18, 255} : SDL_Color{14, 16, 22, 255};
+        COL_CARD_FOCUS = {22, 28, 42, 255};
+        COL_BORDER     = liteBoost ? SDL_Color{54, 64, 84, 255} : SDL_Color{38, 44, 58, 255};
+        COL_TEXT       = {250, 252, 255, 255};
+        COL_TEXT_MUTED = liteBoost ? SDL_Color{174, 186, 204, 255} : SDL_Color{152, 164, 182, 255};
+        COL_TEXT_DIM   = {108, 120, 138, 255};
         COL_BADGE_BG   = {20, 34, 52, 255};
         COL_BADGE_TXT  = {125, 211, 252, 255};
     }
@@ -611,6 +614,78 @@ void drawFocusEffect(SDL_Renderer* r, int x, int y, int w, int h, int radius,
     }
 }
 
+// Pinterest & Nano Banana soft floating paper shadow (60 FPS zero-allocation!)
+void drawSoftCardShadow(SDL_Renderer* r, int x, int y, int w, int h, int radius) {
+    if (g_effectsMode == 0) return;
+    Uint8 a1 = g_lightTheme ? Uint8(16) : Uint8(55);
+    Uint8 a2 = g_lightTheme ? Uint8(9)  : Uint8(28);
+    fillRoundedRect(r, x + 2, y + 4, w, h, radius, SDL_Color{0, 0, 0, a1});
+    fillRoundedRect(r, x + 4, y + 8, w, h, radius + 1, SDL_Color{0, 0, 0, a2});
+}
+
+// Vibrant rounded gradient fill for Nano Banana Category Tiles & Pinterest Day/Night headers
+void fillGradientRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int radius,
+                             SDL_Color cTop, SDL_Color cBot) {
+    if (w <= 0 || h <= 0) return;
+    int rad = scaleUiRadius(radius, w, h);
+    double r2 = static_cast<double>(rad * rad);
+    for (int row = 0; row < h; ++row) {
+        double t = (h > 1) ? (static_cast<double>(row) / static_cast<double>(h - 1)) : 0.0;
+        SDL_Color rc = mixColor(cTop, cBot, t);
+        int inset = 0;
+        if (rad > 1) {
+            int cornerRow = (row < rad) ? row : ((row >= h - rad) ? (h - 1 - row) : -1);
+            if (cornerRow >= 0) {
+                double dy = static_cast<double>(rad - cornerRow) - 0.5;
+                double dx = std::sqrt(std::max(0.0, r2 - dy * dy));
+                inset = std::max(0, rad - static_cast<int>(std::floor(dx + 0.5)));
+            }
+        }
+        int x0 = x + inset;
+        int x1 = x + w - 1 - inset;
+        if (x0 <= x1) {
+            SDL_SetRenderDrawColor(r, rc.r, rc.g, rc.b, rc.a);
+            SDL_RenderDrawLine(r, x0, y + row, x1, y + row);
+        }
+    }
+}
+
+// Ambient slow-drifting particles (inspired by Pinterest KAMUI & Day/Night videos!)
+void drawFloatingParticles(SDL_Renderer* r, int x, int y, int w, int h, Uint32 now, SDL_Color accent) {
+    if (g_effectsMode == 0 || w <= 40 || h <= 40) return;
+    int count = (g_effectsMode == 1) ? 5 : 9;
+    double ts = static_cast<double>(now) * 0.00055;
+    for (int i = 0; i < count; ++i) {
+        double phase = static_cast<double>(i) * 1.37;
+        double nx = std::fmod(0.11 * i + 0.17 * std::sin(ts + phase) + 10.0, 1.0);
+        double ny = std::fmod(1.0 - std::fmod(ts * (0.18 + (i % 3) * 0.06) + i * 0.19, 1.0), 1.0);
+        int px = x + 16 + static_cast<int>(nx * (w - 32));
+        int py = y + 12 + static_cast<int>(ny * (h - 24));
+        int rad = 2 + (i % 3);
+        Uint8 alpha = static_cast<Uint8>((g_lightTheme ? 42 : 70) + 28 * std::sin(ts * 2.0 + phase));
+        fillCircle(r, px, py, rad, SDL_Color{accent.r, accent.g, accent.b, alpha});
+    }
+}
+
+// KAMUI-style carousel pagination indicator ("━━ • • •")
+void drawCarouselDots(SDL_Renderer* r, int cx, int y, int total, int current, SDL_Color accent) {
+    if (total <= 1) return;
+    int shown = std::min(total, 6);
+    int activeDot = (total <= shown) ? current : ((current * shown) / std::max(1, total));
+    activeDot = std::clamp(activeDot, 0, shown - 1);
+    int totalW = (shown - 1) * 14 + 26;
+    int sx = cx - totalW / 2;
+    for (int i = 0; i < shown; ++i) {
+        if (i == activeDot) {
+            fillRoundedRect(r, sx, y, 22, 6, 3, accent);
+            sx += 28;
+        } else {
+            fillRoundedRect(r, sx, y, 6, 6, 3, COL_BORDER);
+            sx += 12;
+        }
+    }
+}
+
 void fillCircle(SDL_Renderer* r, int cx, int cy, int radius, SDL_Color c) {
     SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
     for (int dy = -radius; dy <= radius; ++dy) {
@@ -954,6 +1029,7 @@ public:
             SDL_WINDOW_FULLSCREEN);
         if (!window_) return false;
 
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
         renderer_ = SDL_CreateRenderer(
             window_, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
         if (!renderer_) {
@@ -1116,6 +1192,19 @@ public:
                     renderUpdateModal(now);
                 }
 
+                // Smooth Pinterest Day <-> Night Theme Morph crossfade curtain
+                if (themeMorphActive_ && g_effectsMode > 0) {
+                    Uint32 mel = now - themeMorphStartTick_;
+                    if (mel < 260) {
+                        double mt = 1.0 - easeOutCubic(static_cast<double>(mel) / 260.0);
+                        Uint8 ma = static_cast<Uint8>(mt * 190.0);
+                        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H,
+                                 SDL_Color{themeMorphPrevBg_.r, themeMorphPrevBg_.g, themeMorphPrevBg_.b, ma});
+                    } else {
+                        themeMorphActive_ = false;
+                    }
+                }
+
                 if (!toastMsg_.empty() && now < toastUntil_) {
                     renderToast();
                 }
@@ -1208,9 +1297,10 @@ private:
     }
 
     void applyAccentFromConfig() {
-        g_cornerStyle = std::clamp(config_.cornerStyle, 0, 2);
-        g_effectsMode = std::clamp(config_.effectsMode, 0, 2);
-        g_focusStyle  = std::clamp(config_.focusStyle, 0, 2);
+        g_cornerStyle    = std::clamp(config_.cornerStyle, 0, 2);
+        g_effectsMode    = std::clamp(config_.effectsMode, 0, 2);
+        g_focusStyle     = std::clamp(config_.focusStyle, 0, 2);
+        g_displayProfile = std::clamp(config_.displayProfile, 0, 3);
         applyThemePalette(config_.lightTheme);
         accent_ = SDL_Color{config_.accentR, config_.accentG, config_.accentB, 255};
         accentSoft_ = mixColor(COL_SURFACE, accent_, g_lightTheme ? 0.16 : 0.30);
@@ -1218,6 +1308,19 @@ private:
                             ? mixColor(accent_, {0, 0, 0, 255}, 0.14)
                             : mixColor(accent_, COL_WHITE, 0.28);
         rgbToWheelPos(config_.accentR, config_.accentG, config_.accentB, wheelNormX_, wheelNormY_);
+    }
+
+    void setDisplayProfile(int prof) {
+        int clamped = std::clamp(prof, 0, 3);
+        if (config_.displayProfile == clamped) return;
+        config_.displayProfile = clamped;
+        g_displayProfile = clamped;
+        applyAccentFromConfig();
+        hajin::saveConfig(config_);
+        text_.clearCache();
+        const char* namesPt[4] = {"Auto (Todos Switch)", "Switch Lite (5.5\")", "Switch V1 / V2", "Switch OLED (Preto Puro)"};
+        const char* namesEn[4] = {"Auto (All Switch)", "Switch Lite (5.5\")", "Switch V1 / V2", "Switch OLED (True Black)"};
+        setToast(std::string(tr("Tela Switch: ", "Switch Display: ")) + (isEn() ? namesEn[clamped] : namesPt[clamped]), 2200);
     }
 
     void setCornerStyle(int style) {
@@ -1258,6 +1361,7 @@ private:
         config_.cornerStyle = 1;
         config_.effectsMode = 2;
         config_.focusStyle = 0;
+        config_.displayProfile = 0;
         config_.accentR = 16;
         config_.accentG = 184;
         config_.accentB = 200;
@@ -1285,6 +1389,9 @@ private:
 
     void setLightThemeMode(bool light) {
         if (config_.lightTheme == light) return;
+        themeMorphPrevBg_ = COL_BG;
+        themeMorphStartTick_ = SDL_GetTicks();
+        themeMorphActive_ = (g_effectsMode > 0);
         config_.lightTheme = light;
         applyAccentFromConfig();
         hajin::saveConfig(config_);
@@ -3993,17 +4100,18 @@ private:
                     }
                 }
             } else if (designSection_ == 2) {
-                // Cantos & Efeitos (Row 0 = Cantos, Row 1 = Efeitos, Row 2 = Brilho de Foco)
+                // Cantos & Efeitos (Row 0=Cantos, Row 1=Efeitos, Row 2=Brilho, Row 3=Tela Switch V1/Lite/V2/OLED)
                 if (kDir & HidNpadButton_AnyUp) {
-                    designEffectRow_ = (designEffectRow_ + 2) % 3;
+                    designEffectRow_ = (designEffectRow_ + 3) % 4;
                 } else if (kDir & HidNpadButton_AnyDown) {
-                    designEffectRow_ = (designEffectRow_ + 1) % 3;
+                    designEffectRow_ = (designEffectRow_ + 1) % 4;
                 } else if ((kDir & HidNpadButton_AnyLeft) || (kDir & HidNpadButton_AnyRight) ||
                            (kDown & HidNpadButton_A)) {
-                    int delta = (kDir & HidNpadButton_AnyLeft) ? 2 : 1;
-                    if (designEffectRow_ == 0) setCornerStyle((config_.cornerStyle + delta) % 3);
-                    else if (designEffectRow_ == 1) setEffectsMode((config_.effectsMode + delta) % 3);
-                    else setFocusStyle((config_.focusStyle + delta) % 3);
+                    bool isLeft = (kDir & HidNpadButton_AnyLeft) != 0;
+                    if (designEffectRow_ == 0) setCornerStyle((config_.cornerStyle + (isLeft ? 2 : 1)) % 3);
+                    else if (designEffectRow_ == 1) setEffectsMode((config_.effectsMode + (isLeft ? 2 : 1)) % 3);
+                    else if (designEffectRow_ == 2) setFocusStyle((config_.focusStyle + (isLeft ? 2 : 1)) % 3);
+                    else setDisplayProfile((config_.displayProfile + (isLeft ? 3 : 1)) % 4);
                 }
             } else if (designSection_ == 3) {
                 // Idioma: Português (BR) / English (US)
@@ -5068,16 +5176,20 @@ private:
                         }
                     }
                 } else if (designSection_ == 2) {
-                    const int rowYs[3] = {178, 264, 350};
-                    for (int r = 0; r < 3; ++r) {
-                        if (ty >= rowYs[r] - 4 && ty <= rowYs[r] + 50) {
+                    const int rowYs[4] = {166, 236, 306, 376};
+                    for (int r = 0; r < 4; ++r) {
+                        if (ty >= rowYs[r] - 6 && ty <= rowYs[r] + 54) {
                             designEffectRow_ = r;
-                            for (int c = 0; c < 3; ++c) {
-                                int bx = 640 + c * 194;
-                                if (tx >= bx && tx <= bx + 182) {
+                            int optCount = (r == 3) ? 4 : 3;
+                            int optW = (r == 3) ? 136 : 182;
+                            int optStep = (r == 3) ? 144 : 194;
+                            for (int c = 0; c < optCount; ++c) {
+                                int bx = 640 + c * optStep;
+                                if (tx >= bx && tx <= bx + optW) {
                                     if (r == 0) setCornerStyle(c);
                                     else if (r == 1) setEffectsMode(c);
-                                    else setFocusStyle(c);
+                                    else if (r == 2) setFocusStyle(c);
+                                    else setDisplayProfile(c);
                                     return;
                                 }
                             }
@@ -5712,6 +5824,7 @@ private:
         double t = std::clamp(static_cast<double>(elapsed) / static_cast<double>(SPLASH_DURATION_MS), 0.0, 1.0);
 
         fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
+        drawFloatingParticles(renderer_, 0, 0, SCREEN_W, SCREEN_H, now, accent_);
 
         // Expanding glowing ambient rings from center
         int cx = SCREEN_W / 2;
@@ -5784,12 +5897,12 @@ private:
     }
 
     void renderTopBar(Uint32 now) {
-        fillRect(renderer_, 0, 0, SCREEN_W, 72, COL_SURFACE);
-        fillRect(renderer_, 0, 71, SCREEN_W, 1, COL_BORDER);
+        fillRect(renderer_, 0, 0, SCREEN_W, 74, COL_BG);
+        fillRect(renderer_, 0, 73, SCREEN_W, 1, COL_BORDER);
 
-        double tabPulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
+        double tabPulse = uiPulse(now, 260.0);
 
-        // LEFT: 5 Switch OS circular icon buttons (Catálogo, Ao Vivo, Eventos, Favoritos, Buscar)
+        // LEFT: 5 Floating Switch OS circular icon buttons (Nano Banana Design #1!)
         for (int i = 0; i < NUM_TOP_ICONS; ++i) {
             AppTab t = topIconTab(i);
             bool active = (currentTab_ == t);
@@ -5797,11 +5910,15 @@ private:
             int cy = 36;
 
             if (active) {
-                Uint8 auraA = static_cast<Uint8>(38 + tabPulse * 34);
-                fillCircle(renderer_, cx, cy, 23, SDL_Color{accent_.r, accent_.g, accent_.b, auraA});
-                fillCircle(renderer_, cx, cy, 19, accent_);
+                Uint8 auraA = static_cast<Uint8>(42 + tabPulse * 46);
+                fillCircle(renderer_, cx, cy, 24, SDL_Color{accent_.r, accent_.g, accent_.b, auraA});
+                fillCircle(renderer_, cx, cy, 20, accent_);
             } else {
-                fillCircle(renderer_, cx, cy, 18, COL_PANEL);
+                if (g_effectsMode > 0 && g_lightTheme) {
+                    fillCircle(renderer_, cx + 1, cy + 3, 19, SDL_Color{0, 0, 0, 14});
+                }
+                fillCircle(renderer_, cx, cy, 19, COL_SURFACE);
+                strokeCircle(renderer_, cx, cy, 19, 1, COL_BORDER);
             }
 
             SDL_Color icCol = active ? COL_WHITE : COL_TEXT_MUTED;
@@ -5812,46 +5929,46 @@ private:
             else drawSearchIcon(renderer_, cx - 2, cy - 2, 6, icCol);
         }
 
-        // Subtle Brand + Active Section Pill beside top icons
-        int bx = 312;
-        fillRoundedRect(renderer_, bx, 18, 4, 34, 2, accent_);
-        text_.draw(text_.heading(), "HAJIN", bx + 12, 23, COL_TEXT);
-        int tvX = bx + 12 + text_.measureWidth(text_.heading(), "HAJIN") + 2;
-        text_.draw(text_.heading(), "TV", tvX, 23, accent_);
-        int sepX = tvX + text_.measureWidth(text_.heading(), "TV") + 14;
-        fillRoundedRect(renderer_, sepX, 22, 1, 28, 0, COL_BORDER);
+        // CENTER-LEFT: Floating White Rounded Brand + Active Section Pill (Nano Banana Design #2!)
         std::string curSec = tabLabel(currentTab_);
-        int secW = text_.measureWidth(text_.small(), curSec) + 26;
-        fillRoundedRect(renderer_, sepX + 14, 21, secW, 30, 15, accentSoft_);
-        strokeRoundedRect(renderer_, sepX + 14, 21, secW, 30, 15, accent_);
-        text_.draw(text_.small(), curSec, sepX + 14 + secW / 2, 27, accentBright_, 0, true);
+        int wHajin = text_.measureWidth(text_.heading(), "HAJIN");
+        int wTv = text_.measureWidth(text_.heading(), "TV");
+        int wSec = text_.measureWidth(text_.small(), curSec);
+        int brandPillX = 310;
+        int brandPillW = 34 + wHajin + wTv + 26 + wSec + 28;
+        drawSoftCardShadow(renderer_, brandPillX, 15, brandPillW, 42, 21);
+        fillRoundedRect(renderer_, brandPillX, 15, brandPillW, 42, 21, COL_SURFACE);
+        strokeRoundedRect(renderer_, brandPillX, 15, brandPillW, 42, 21, COL_BORDER);
 
-        // RIGHT: Authentic Switch OS Status Cluster (FPS:60 | Clock | Wi-Fi | Battery % + Icon!)
-        int rx = SCREEN_W - 24;
+        fillRoundedRect(renderer_, brandPillX + 14, 24, 5, 24, 2, accent_);
+        text_.draw(text_.heading(), "HAJIN", brandPillX + 26, 23, COL_TEXT);
+        text_.draw(text_.heading(), "TV", brandPillX + 28 + wHajin, 23, accent_);
+        int dotX = brandPillX + 28 + wHajin + wTv + 12;
+        fillCircle(renderer_, dotX, 36, 3, accent_);
+        text_.draw(text_.small(), curSec, dotX + 10, 27, accentBright_);
 
-        // Battery icon
-        rx -= 30;
-        drawBatteryIcon(renderer_, rx, 29, batteryPct_, COL_TEXT_MUTED);
-
-        // Battery percentage text
+        // RIGHT: Floating Rounded Status Pill (FPS:60 | Clock | Wi-Fi | Battery % — Nano Banana Design #1!)
         std::string batStr = std::to_string(batteryPct_) + "%";
-        int batW = text_.measureWidth(text_.small(), batStr);
-        rx -= (batW + 10);
-        text_.draw(text_.small(), batStr, rx, 27, COL_TEXT_MUTED);
-
-        // Wi-Fi icon
-        rx -= 32;
-        drawWifiIcon(renderer_, rx + 10, 35, COL_TEXT_MUTED);
-
-        // Live Clock HH:MM
         std::string clkStr = formatClockHHMM(static_cast<int64_t>(std::time(nullptr)));
-        int clkW = text_.measureWidth(text_.small(), clkStr);
-        rx -= (clkW + 18);
-        text_.draw(text_.small(), clkStr, rx, 27, COL_TEXT);
-
-        // Live FPS:60
         std::string fpsStr = "FPS:" + std::to_string(fpsDisplay_);
+        int batW = text_.measureWidth(text_.small(), batStr);
+        int clkW = text_.measureWidth(text_.small(), clkStr);
         int fpsW = text_.measureWidth(text_.small(), fpsStr);
+        int statW = fpsW + 18 + clkW + 18 + 26 + 10 + batW + 10 + 30 + 30;
+        int statX = SCREEN_W - 22 - statW;
+        drawSoftCardShadow(renderer_, statX, 15, statW, 42, 21);
+        fillRoundedRect(renderer_, statX, 15, statW, 42, 21, COL_SURFACE);
+        strokeRoundedRect(renderer_, statX, 15, statW, 42, 21, COL_BORDER);
+
+        int rx = SCREEN_W - 36;
+        rx -= 30;
+        drawBatteryIcon(renderer_, rx, 29, batteryPct_, COL_TEXT);
+        rx -= (batW + 10);
+        text_.draw(text_.small(), batStr, rx, 27, COL_TEXT);
+        rx -= 30;
+        drawWifiIcon(renderer_, rx + 8, 35, COL_TEXT_MUTED);
+        rx -= (clkW + 16);
+        text_.draw(text_.small(), clkStr, rx, 27, COL_TEXT);
         rx -= (fpsW + 16);
         text_.draw(text_.small(), fpsStr, rx, 27, COL_TEXT_DIM);
     }
@@ -5891,13 +6008,14 @@ private:
         }
 
         // Floating Rounded Right Drawer Surface (crisp white in Light Mode, OLED Black in Preto Mode)
+        drawSoftCardShadow(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22);
         fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v3.4.0")
+        // Drawer Header ("☰ Menu   v3.5.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v3.4.0";
+        std::string ver = "v3.5.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -6318,7 +6436,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v3.4.0");
+            "HajinTV v3.5.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -6581,7 +6699,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v3.4.0");
+            "HajinTV v3.5.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -6639,7 +6757,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v3.4.0");
+                         "HajinTV v3.5.0");
             return;
         }
 
@@ -6759,7 +6877,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.4.0");
+                     "HajinTV v3.5.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -6804,17 +6922,17 @@ private:
 
         bool inHub = (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty());
         if (inHub) {
-            // ROW 0: 6 Colorful Category Cards ("Categorias" — identical to On Demand screenshot!)
+            // ROW 0: 6 Vibrant Nano Banana Gradient Category Cards ("Categorias"!)
             text_.draw(text_.body(), tr("Categorias", "Categories"), 28, 204, COL_TEXT);
 
-            struct CatCardSpec { const char* pt; const char* en; const char* icon; SDL_Color col; };
+            struct CatCardSpec { const char* pt; const char* en; const char* icon; SDL_Color colA; SDL_Color colB; };
             static const CatCardSpec specs[6] = {
-                {"Filmes",  "Movies",  "F", {  0, 210, 211, 255}},
-                {"Séries",  "Series",  "S", { 59, 130, 246, 255}},
-                {"Animes",  "Animes",  "A", {245, 158,  11, 255}},
-                {"Doramas", "Doramas", "D", {236,  72, 153, 255}},
-                {"Novelas", "Novelas", "N", {168,  85, 247, 255}},
-                {"Kids",    "Kids",    "K", { 34, 197,  94, 255}}
+                {"Filmes",  "Movies",  "F", { 14, 198, 212, 255}, {  0, 126, 208, 255}},
+                {"Séries",  "Series",  "S", {168,  66, 228, 255}, { 88,  92, 232, 255}},
+                {"Animes",  "Animes",  "A", {255, 104, 114, 255}, {234,  58,  98, 255}},
+                {"Doramas", "Doramas", "D", { 16, 185, 148, 255}, {  8, 124, 178, 255}},
+                {"Novelas", "Novelas", "N", {148,  68, 188, 255}, { 96,  42, 134, 255}},
+                {"Kids",    "Kids",    "K", {252, 168,  20, 255}, {234,  68, 142, 255}}
             };
 
             for (int i = 0; i < 6; ++i) {
@@ -6824,32 +6942,24 @@ private:
                 int chH = 88;
                 bool sel = (catalogHubRow_ == 0 && catalogCatCardIdx_ == i);
 
+                if (sel) cy -= uiLift(6);
+                drawSoftCardShadow(renderer_, cx, cy, cw, chH, 20);
+                fillGradientRoundedRect(renderer_, cx, cy, cw, chH, 20, specs[i].colA, specs[i].colB);
+
                 if (sel) {
-                    cy -= 5;
-                    Uint8 glowA = static_cast<Uint8>(65 + pulse * 75);
-                    strokeRoundedRect(renderer_, cx - 3, cy - 3, cw + 6, chH + 6, 21,
-                                      SDL_Color{specs[i].col.r, specs[i].col.g, specs[i].col.b, glowA});
+                    drawFocusEffect(renderer_, cx, cy, cw, chH, 20, specs[i].colA, COL_WHITE, uiPulse(now, 220.0));
                 }
 
-                // Fully rounded category card with soft colored header pill
-                fillRoundedRect(renderer_, cx, cy, cw, chH, 18, sel ? COL_CARD_FOCUS : COL_CARD);
-                fillRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, 22, 11,
-                                SDL_Color{specs[i].col.r, specs[i].col.g, specs[i].col.b, sel ? Uint8(55) : Uint8(28)});
-                strokeRoundedRect(renderer_, cx, cy, cw, chH, 18, sel ? specs[i].col : COL_BORDER);
-                if (sel) {
-                    strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, chH - 2, 17, specs[i].col);
-                }
+                // Frosted circular badge icon + crisp white bold typography
+                fillCircle(renderer_, cx + 30, cy + 44, 17, SDL_Color{255, 255, 255, 58});
+                text_.draw(text_.body(), specs[i].icon, cx + 30, cy + 34, COL_WHITE, 0, true);
 
-                // Round category badge icon
-                fillCircle(renderer_, cx + 28, cy + 54, 16, specs[i].col);
-                text_.draw(text_.body(), specs[i].icon, cx + 28, cy + 44, COL_WHITE, 0, true);
-
-                text_.draw(text_.body(), isEn() ? specs[i].en : specs[i].pt, cx + 54, cy + 38, COL_TEXT, cw - 62);
+                text_.draw(text_.heading(), isEn() ? specs[i].en : specs[i].pt, cx + 56, cy + 24, COL_WHITE, cw - 64);
                 std::string cnt = std::to_string(catCounts_[i]) + tr(" títulos", " titles");
-                text_.draw(text_.small(), cnt, cx + 54, cy + 61, COL_TEXT_MUTED, cw - 62);
+                text_.draw(text_.small(), cnt, cx + 56, cy + 54, SDL_Color{255, 255, 255, 220}, cw - 64);
             }
 
-            // ROW 1: Continue Assistindo ("Continue watching" — rounded cards!)
+            // ROW 1: Continue Assistindo ("Continue watching" — floating rounded cards!)
             const auto& contList = getContinueWatchingIndices();
             int nextRowY = 334;
             if (!contList.empty()) {
@@ -6862,15 +6972,17 @@ private:
                     const auto& e = history_[contList[idx]];
                     bool sel = (catalogHubRow_ == 1 && catalogContIdx_ == idx);
                     int cx = 28 + i * 206;
-                    int cy = cardY - (sel ? 6 : 0);
+                    int cy = cardY - (sel ? uiLift(6) : 0);
                     int cw = 194;
                     int chH = 136;
 
-                    if (sel) {
-                        strokeRoundedRect(renderer_, cx - 2, cy - 2, cw + 4, chH + 4, 18, accentBright_);
-                    }
+                    drawSoftCardShadow(renderer_, cx, cy, cw, chH, 16);
                     fillRoundedRect(renderer_, cx, cy, cw, chH, 16, sel ? COL_CARD_FOCUS : COL_CARD);
-                    strokeRoundedRect(renderer_, cx, cy, cw, chH, 16, sel ? accent_ : COL_BORDER);
+                    if (sel) {
+                        drawFocusEffect(renderer_, cx, cy, cw, chH, 16, accent_, accentBright_, uiPulse(now, 220.0));
+                    } else {
+                        strokeRoundedRect(renderer_, cx, cy, cw, chH, 16, COL_BORDER);
+                    }
 
                     // Top rounded art + progress bar
                     fillRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, 74, 12, sel ? accentSoft_ : COL_PANEL);
@@ -6899,7 +7011,7 @@ private:
                 nextRowY = 504;
             }
 
-            // ROW 2: Em alta ("Trending" — rounded poster strip along bottom!)
+            // ROW 2: Em alta ("Trending" — KAMUI + Nano Banana floating poster strip with pagination dots!)
             text_.draw(text_.body(), tr("Em alta", "Trending"), 28, nextRowY, COL_TEXT);
             if (catalogTrending_.empty()) {
                 text_.draw(text_.small(),
@@ -6909,23 +7021,23 @@ private:
             } else {
                 constexpr int visTrend = 6;
                 int cardY = nextRowY + 26;
-                int cardH = std::min(168, SCREEN_H - 48 - cardY);
+                int cardH = std::min(156, SCREEN_H - 58 - cardY);
                 for (int i = 0; i < visTrend; ++i) {
                     int idx = catalogTrendScroll_ + i;
                     if (idx >= static_cast<int>(catalogTrending_.size())) break;
                     const auto& it = catalogTrending_[idx];
                     bool sel = (catalogHubRow_ == 2 && catalogTrendIdx_ == idx);
                     int cx = 28 + i * 206;
-                    int cy = cardY - (sel ? 7 : 0);
+                    int cy = cardY - (sel ? uiLift(7) : 0);
                     int cw = 194;
 
-                    if (sel) {
-                        Uint8 glowA = static_cast<Uint8>(60 + pulse * 70);
-                        strokeRoundedRect(renderer_, cx - 3, cy - 3, cw + 6, cardH + 6, 19,
-                                          SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
-                    }
+                    drawSoftCardShadow(renderer_, cx, cy, cw, cardH, 16);
                     fillRoundedRect(renderer_, cx, cy, cw, cardH, 16, sel ? COL_CARD_FOCUS : COL_CARD);
-                    strokeRoundedRect(renderer_, cx, cy, cw, cardH, 16, sel ? accentBright_ : COL_BORDER);
+                    if (sel) {
+                        drawFocusEffect(renderer_, cx, cy, cw, cardH, 16, accent_, accentBright_, uiPulse(now, 220.0));
+                    } else {
+                        strokeRoundedRect(renderer_, cx, cy, cw, cardH, 16, COL_BORDER);
+                    }
 
                     int artH = std::max(54, cardH - 56);
                     fillRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, artH, 12, sel ? accentSoft_ : COL_PANEL);
@@ -6944,11 +7056,13 @@ private:
                     text_.draw(text_.small(), ttl, cx + 10, cy + artH + 12, COL_TEXT, cw - 20);
                     text_.draw(text_.small(), grp, cx + 10, cy + artH + 32, sel ? accentBright_ : COL_TEXT_DIM, cw - 20);
                 }
+                drawCarouselDots(renderer_, SCREEN_W / 2, cardY + cardH + 6,
+                                 static_cast<int>(catalogTrending_.size()), catalogTrendIdx_, accent_);
             }
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v3.4.0");
+                         "HajinTV v3.5.0");
             return;
         }
 
@@ -7484,7 +7598,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v3.4.0");
+                     "HajinTV v3.5.0");
     }
 
     void renderHistoryTab() {
@@ -7630,7 +7744,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.4.0");
+                     "HajinTV v3.5.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -7641,6 +7755,7 @@ private:
         // LEFT PANE: Nintendo Switch System Settings Sidebar ("DESIGN SWITCH")
         // =====================================================================
         const int sx = 24, sy = 86, sw = 290, sh = 578;
+        drawSoftCardShadow(renderer_, sx, sy, sw, sh, 20);
         fillRoundedRect(renderer_, sx, sy, sw, sh, 20, COL_SURFACE);
         strokeRoundedRect(renderer_, sx, sy, sw, sh, 20,
                           focusPane_ == FocusPane::Groups ? accent_ : COL_BORDER);
@@ -7710,15 +7825,22 @@ private:
                    std::string(tr("Cantos: ", "Corners: ")) +
                        (isEn() ? cornerNamesEn[g_cornerStyle] : cornerNamesPt[g_cornerStyle]),
                    sx + 26, 582, COL_TEXT_MUTED, sw - 52);
+        const char* dispNames[4] = {"Auto", "Lite 5.5\"", "V1 / V2", "OLED 7\""};
+        bool dockedNow = (appletGetOperationMode() == AppletOperationMode_Console);
         text_.draw(text_.small(),
                    std::string(tr("Efeitos: ", "Effects: ")) +
                        (isEn() ? fxNamesEn[g_effectsMode] : fxNamesPt[g_effectsMode]),
-                   sx + 26, 608, COL_TEXT_MUTED, sw - 52);
+                   sx + 26, 602, COL_TEXT_MUTED, sw - 52);
+        text_.draw(text_.small(),
+                   std::string("Switch: ") + dispNames[g_displayProfile] +
+                       (dockedNow ? " (TV)" : tr(" (Portátil)", " (Handheld)")),
+                   sx + 26, 624, accentBright_, sw - 52);
 
         // =====================================================================
         // RIGHT PANE: Nintendo Switch Detail Workspace + Live Preview Strip
         // =====================================================================
         const int px = 330, py = 86, pw = 926, ph = 578;
+        drawSoftCardShadow(renderer_, px, py, pw, ph, 20);
         fillRoundedRect(renderer_, px, py, pw, ph, 20, COL_SURFACE);
         strokeRoundedRect(renderer_, px, py, pw, ph, 20,
                           focusPane_ == FocusPane::Items ? accent_ : COL_BORDER);
@@ -7850,64 +7972,68 @@ private:
             }
 
         } else if (designSection_ == 2) {
-            // SECTION 2: CANTOS, EFEITOS & BRILHO DE FOCO
-            text_.draw(text_.heading(), tr("Cantos, Efeitos & Brilho de Foco", "Corners, Effects & Focus Glow"),
-                       px + 28, py + 20, COL_TEXT);
+            // SECTION 2: CANTOS, EFEITOS, FOCO & TELA SWITCH (V1 / Lite / V2 / OLED)
+            text_.draw(text_.heading(), tr("Cantos, Efeitos & Tela do Switch", "Corners, Effects & Switch Display"),
+                       px + 28, py + 16, COL_TEXT);
             text_.draw(text_.small(),
-                       tr("Personalize o arredondamento, animações e estilo do foco em todo o aplicativo.",
-                          "Customize corner roundness, animations and focus style across the entire app."),
-                       px + 28, py + 52, COL_TEXT_MUTED, pw - 56);
+                       tr("Personalize arredondamento, animações, brilho e otimização para Switch V1, Lite, V2 e OLED.",
+                          "Customize corners, animations, focus glow and tuning for Switch V1, Lite, V2 & OLED."),
+                       px + 28, py + 46, COL_TEXT_MUTED, pw - 56);
 
             struct RowSpec {
                 const char* titlePt; const char* titleEn;
                 const char* subPt;   const char* subEn;
-                const char* optPt[3]; const char* optEn[3];
+                const char* optPt[4]; const char* optEn[4];
+                int optCount;
                 int current;
             };
-            RowSpec rows[3] = {
+            RowSpec rows[4] = {
                 {"Cantos da Interface", "Interface Corners",
-                 "Arredondamento dos cards e botões", "Roundness of cards & buttons",
-                 {"Suave", "Arredondado ★", "Ultra Redondo"},
-                 {"Subtle", "Rounded ★", "Ultra Round"},
-                 config_.cornerStyle},
+                 "Arredondamento de cards e botões", "Roundness of cards & buttons",
+                 {"Suave", "Arredondado ★", "Ultra Redondo", ""},
+                 {"Subtle", "Rounded ★", "Ultra Round", ""},
+                 3, config_.cornerStyle},
                 {"Efeitos & Animações", "Effects & Animations",
-                 "Transições, elevação e brilho", "Transitions, lift & glow",
-                 {"Desligados", "Suaves", "Completos ★"},
-                 {"Off", "Subtle", "Full ★"},
-                 config_.effectsMode},
+                 "Sombras, morph e partículas", "Shadows, morph & particles",
+                 {"Desligados", "Suaves", "Completos ★", ""},
+                 {"Off", "Subtle", "Full ★", ""},
+                 3, config_.effectsMode},
                 {"Brilho de Foco", "Focus Highlight",
-                 "Estilo ao navegar com Joy-Con", "Style when browsing with Joy-Con",
-                 {"Pulso Switch ★", "Borda Limpa", "Sombra 3D"},
-                 {"Switch Pulse ★", "Clean Border", "3D Shadow"},
-                 config_.focusStyle}
+                 "Estilo ao navegar no Switch", "Joy-Con focus style",
+                 {"Pulso Switch ★", "Borda Limpa", "Sombra 3D", ""},
+                 {"Switch Pulse ★", "Clean Border", "3D Shadow", ""},
+                 3, config_.focusStyle},
+                {"Tela do Switch", "Switch Model",
+                 "Otimização V1, Lite, V2 e OLED", "V1, Lite, V2 & OLED tuning",
+                 {"Auto ★", "Lite 5.5\"", "V1 / V2", "OLED 7\""},
+                 {"Auto ★", "Lite 5.5\"", "V1 / V2", "OLED 7\""},
+                 4, config_.displayProfile}
             };
 
-            const int rowYs[3] = {178, 264, 350};
-            for (int r = 0; r < 3; ++r) {
+            const int rowYs[4] = {166, 236, 306, 376};
+            for (int r = 0; r < 4; ++r) {
                 bool rowFoc = rightFocused && (designEffectRow_ == r);
                 int ry = rowYs[r];
-                fillRoundedRect(renderer_, px + 24, ry - 12, pw - 48, 70, 16, rowFoc ? COL_CARD_FOCUS : COL_PANEL);
-                if (rowFoc) {
-                    strokeRoundedRect(renderer_, px + 24, ry - 12, pw - 48, 70, 16, accent_);
-                } else {
-                    strokeRoundedRect(renderer_, px + 24, ry - 12, pw - 48, 70, 16, COL_BORDER);
-                }
+                fillRoundedRect(renderer_, px + 24, ry - 8, pw - 48, 60, 16, rowFoc ? COL_CARD_FOCUS : COL_PANEL);
+                strokeRoundedRect(renderer_, px + 24, ry - 8, pw - 48, 60, 16, rowFoc ? accent_ : COL_BORDER);
 
-                text_.draw(text_.body(), isEn() ? rows[r].titleEn : rows[r].titlePt, px + 42, ry - 1, COL_TEXT);
-                text_.draw(text_.small(), isEn() ? rows[r].subEn : rows[r].subPt, px + 42, ry + 24, COL_TEXT_MUTED);
+                text_.draw(text_.body(), isEn() ? rows[r].titleEn : rows[r].titlePt, px + 40, ry, COL_TEXT);
+                text_.draw(text_.small(), isEn() ? rows[r].subEn : rows[r].subPt, px + 40, ry + 24, COL_TEXT_MUTED);
 
-                for (int c = 0; c < 3; ++c) {
-                    int bx = 640 + c * 194;
-                    int bw = 182, bh = 44;
+                int optW = (rows[r].optCount == 4) ? 136 : 182;
+                int optStep = (rows[r].optCount == 4) ? 144 : 194;
+                for (int c = 0; c < rows[r].optCount; ++c) {
+                    int bx = 640 + c * optStep;
+                    int bh = 40;
                     bool act = (rows[r].current == c);
-                    fillRoundedRect(renderer_, bx, ry + 1, bw, bh, 22, act ? accent_ : COL_CARD);
+                    fillRoundedRect(renderer_, bx, ry + 2, optW, bh, 20, act ? accent_ : COL_CARD);
                     if (act && rowFoc) {
-                        drawFocusEffect(renderer_, bx, ry + 1, bw, bh, 22, accent_, accentBright_, pulse);
+                        drawFocusEffect(renderer_, bx, ry + 2, optW, bh, 20, accent_, accentBright_, pulse);
                     } else {
-                        strokeRoundedRect(renderer_, bx, ry + 1, bw, bh, 22, act ? accentBright_ : COL_BORDER);
+                        strokeRoundedRect(renderer_, bx, ry + 2, optW, bh, 20, act ? accentBright_ : COL_BORDER);
                     }
                     text_.draw(text_.small(), isEn() ? rows[r].optEn[c] : rows[r].optPt[c],
-                               bx + bw / 2, ry + 14, act ? COL_WHITE : COL_TEXT_MUTED, bw - 14, true);
+                               bx + optW / 2, ry + 13, act ? COL_WHITE : COL_TEXT_MUTED, optW - 10, true);
                 }
             }
 
@@ -8028,7 +8154,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v3.4.0");
+                     "HajinTV v3.5.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -8596,7 +8722,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.4.0");
+                     "HajinTV v3.5.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -9067,24 +9193,26 @@ private:
         int leftX = mx + 24;
         int rightX = mx + mw - 24 - btnW;
 
-        // Left button: Fechar (Exit — closes app on mandatory update!)
+        // Left button: Fechar (Full-pill Switch dialog button — Nano Banana Design #3!)
         bool leftFoc = (updateModalBtn_ == 0);
-        fillRoundedRect(renderer_, leftX, btnY, btnW, btnH, 16, leftFoc ? COL_CARD_FOCUS : COL_CARD);
+        drawSoftCardShadow(renderer_, leftX, btnY, btnW, btnH, 30);
+        fillRoundedRect(renderer_, leftX, btnY, btnW, btnH, 30, leftFoc ? COL_CARD_FOCUS : COL_CARD);
         if (leftFoc) {
-            drawFocusEffect(renderer_, leftX, btnY, btnW, btnH, 16, accent_, accentBright_, pulse);
+            drawFocusEffect(renderer_, leftX, btnY, btnW, btnH, 30, accent_, accentBright_, pulse);
         } else {
-            strokeRoundedRect(renderer_, leftX, btnY, btnW, btnH, 16, COL_BORDER);
+            strokeRoundedRect(renderer_, leftX, btnY, btnW, btnH, 30, COL_BORDER);
         }
         text_.draw(text_.heading(), tr("Fechar", "Exit"),
                    leftX + btnW / 2, btnY + 17, leftFoc ? accentBright_ : COL_TEXT_MUTED, 0, true);
 
-        // Right button: Atualizar (Update — starts live OTA download!)
+        // Right button: Atualizar (Full-pill glowing Switch Cyan button — Nano Banana Design #3!)
         bool rightFoc = (updateModalBtn_ == 1);
-        fillRoundedRect(renderer_, rightX, btnY, btnW, btnH, 16, rightFoc ? accent_ : COL_CARD);
+        drawSoftCardShadow(renderer_, rightX, btnY, btnW, btnH, 30);
+        fillRoundedRect(renderer_, rightX, btnY, btnW, btnH, 30, rightFoc ? accent_ : COL_CARD);
         if (rightFoc) {
-            drawFocusEffect(renderer_, rightX, btnY, btnW, btnH, 16, accent_, accentBright_, pulse);
+            drawFocusEffect(renderer_, rightX, btnY, btnW, btnH, 30, accent_, accentBright_, pulse);
         } else {
-            strokeRoundedRect(renderer_, rightX, btnY, btnW, btnH, 16, COL_BORDER);
+            strokeRoundedRect(renderer_, rightX, btnY, btnW, btnH, 30, COL_BORDER);
         }
         text_.draw(text_.heading(),
                    updatePhase_ == UpdatePhase::Error ? tr("Tentar Novamente", "Retry Update") : tr("Atualizar", "Update"),
@@ -9206,7 +9334,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v3.4.0");
+                     "HajinTV v3.5.0");
     }
 
     // =========================================================================
@@ -9304,7 +9432,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v3.4.0");
+                     "HajinTV v3.5.0");
     }
 
     void renderLoadingOverlay(Uint32 now) {
@@ -9567,6 +9695,9 @@ private:
     std::string lastUpdateCheckTime_;
     std::string updateErrorMsg_;
 
+    bool themeMorphActive_ = false;
+    Uint32 themeMorphStartTick_ = 0;
+    SDL_Color themeMorphPrevBg_ = {244, 246, 249, 255};
     Uint32 seriesFocusTick_ = 0;
     Uint32 seriesEnterTick_ = 0;
     Uint32 epFocusTick_ = 0;

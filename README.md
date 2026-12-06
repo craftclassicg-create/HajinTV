@@ -4,6 +4,9 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Design Nano Banana + Pinterest para Switch V1, Lite, V2 e OLED (`v3.5.0`)**:
+  - **Otimização por modelo do Nintendo Switch** na aba **Design → Cantos & Efeitos → Tela do Switch**: **`Auto`**, **`Lite 5.5"`** (contraste reforçado para tela portátil menor), **`V1 / V2`** e **`OLED 7"`** (Preto Puro `#000000` real), com escala bilinear nítida tanto em **Portátil 720p** quanto em **Dock TV 1080p**.
+  - **Polimento visual completo**: barra superior com pílulas flutuantes e sombras macias, **6 cards de categoria em degradê vibrante**, **transição suave Day ↔ Night** ao trocar entre Tema Branco e Preto OLED, **partículas flutuantes ambientais**, **indicadores de carrossel (`━━ • •`)** e botões **full-pill** com halo ciano no modal de atualização.
 - **Sistema de Auto-Update Obrigatório + Abas Procurar Atualização & O que tem de novo (`v3.4.0`)**:
   - **Verificação automática ao abrir o app**: consulta `updates.json` no GitHub em segundo plano; quando há nova versão disponível, exibe a **janela de atualização obrigatória estilo Nintendo Switch** com **Novidades** e **Erros Corrigidos**.
   - **Escolha clara**: apertar **`Fechar`** fecha o aplicativo imediatamente; apertar **`Atualizar`** inicia o **download OTA direto do `HajinTV.nro`** (via GitHub Releases publicado automaticamente pelo GitHub Actions) com barra de progresso ao vivo (**velocidade KB/s**, **tamanho MB**, **%** e **ETA**), validação do cabeçalho binário **`NRO0`** e **reinício automático** na nova versão (`envSetNextLoad`).

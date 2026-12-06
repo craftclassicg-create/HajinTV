@@ -125,6 +125,7 @@ struct AppConfig {
     int cornerStyle = 1;            // 0 = Suave, 1 = Arredondado (padrão), 2 = Ultra Redondo
     int effectsMode = 2;            // 0 = Desligados, 1 = Suaves, 2 = Completos (padrão)
     int focusStyle = 0;             // 0 = Brilho Pulsante (Switch), 1 = Borda Limpa, 2 = Sombra 3D
+    int displayProfile = 0;         // 0 = Auto (V1/V2/Lite/OLED), 1 = Switch Lite, 2 = V1/V2, 3 = OLED
     uint8_t accentR = 16;           // Switch Cyan #10B8C8
     uint8_t accentG = 184;
     uint8_t accentB = 200;
@@ -1323,6 +1324,8 @@ inline AppConfig loadConfig() {
             cfg.effectsMode = parseIntClamped(v, 2, 0, 2);
         } else if (k == "focus_style") {
             cfg.focusStyle = parseIntClamped(v, 0, 0, 2);
+        } else if (k == "display_profile") {
+            cfg.displayProfile = parseIntClamped(v, 0, 0, 3);
         } else if (k == "accent_r") {
             cfg.accentR = static_cast<uint8_t>(parseIntClamped(v, 16, 0, 255));
         } else if (k == "accent_g") {
@@ -1351,6 +1354,7 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "corner_style=" << std::clamp(cfg.cornerStyle, 0, 2) << '\n';
     f << "effects_mode=" << std::clamp(cfg.effectsMode, 0, 2) << '\n';
     f << "focus_style=" << std::clamp(cfg.focusStyle, 0, 2) << '\n';
+    f << "display_profile=" << std::clamp(cfg.displayProfile, 0, 3) << '\n';
     f << "accent_r=" << static_cast<int>(cfg.accentR) << '\n';
     f << "accent_g=" << static_cast<int>(cfg.accentG) << '\n';
     f << "accent_b=" << static_cast<int>(cfg.accentB) << '\n';
@@ -2475,7 +2479,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "3.4.0";
+constexpr const char* APP_CURRENT_VERSION = "3.5.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2678,6 +2682,14 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"3.5.0", "2026-12-06", "Design Nano Banana + Pinterest otimizado para Switch V1, Lite, V2 e OLED",
+         {"Perfis dedicados de tela na aba Design: Auto, Switch Lite (5.5\" alto contraste), V1/V2 e OLED (Preto Puro #000000)",
+          "Barra superior com pílulas flutuantes brancas (HAJIN TV e FPS/Hora/Wi-Fi/Bateria) e sombras macias",
+          "Cards de categoria em degradê vibrante, pontos de carrossel estilo KAMUI e partículas ambientais",
+          "Transição suave Day <-> Night ao alternar entre Tema Branco e Versão Preto (OLED)",
+          "Botões full-pill com halo ciano luminoso na janela de Auto-Update obrigatório"},
+         {"Escala bilinear nítida (SDL_HINT_RENDER_SCALE_QUALITY) garantindo nitidez no Modo Portátil e Dock 1080p",
+          "Detecção em tempo real do modo Portátil vs TV (Dock) exibida na aba Design"}},
         {"3.4.0", "2026-12-06", "Auto-Update Obrigatório, Procurar Atualização e Novidades",
          {"Sistema de atualização automática obrigatória ao abrir o app (janela estilo Switch com Fechar ou Atualizar)",
           "Download OTA real do HajinTV.nro com barra de progresso, velocidade (KB/s), tamanho e ETA",
