@@ -30,43 +30,44 @@ export APP_AUTHOR	:=	Hajin
 export APP_VERSION	:=	1.0.0
 
 #---------------------------------------------------------------------------------
-# Ensure portlibs pkg-config is discoverable even if switchvars.sh was not sourced
+# Explicitly define devkitPro Switch portlibs and libnx roots
 #---------------------------------------------------------------------------------
-export PATH := $(DEVKITPRO)/portlibs/switch/bin:$(DEVKITPRO)/tools/bin:$(DEVKITPRO)/devkitA64/bin:$(PATH)
-export PKG_CONFIG_PATH := $(DEVKITPRO)/portlibs/switch/lib/pkgconfig
-export PKG_CONFIG_LIBDIR := $(DEVKITPRO)/portlibs/switch/lib/pkgconfig
+PORTLIBS	:=	$(DEVKITPRO)/portlibs/switch
+LIBNX		:=	$(DEVKITPRO)/libnx
+LIBDIRS		:=	$(PORTLIBS) $(LIBNX)
+
+export PATH := $(PORTLIBS)/bin:$(DEVKITPRO)/tools/bin:$(DEVKITPRO)/devkitA64/bin:$(PATH)
+export PKG_CONFIG_PATH := $(PORTLIBS)/lib/pkgconfig
+export PKG_CONFIG_LIBDIR := $(PORTLIBS)/lib/pkgconfig
 
 PKG_CONFIG	:=	$(firstword $(wildcard \
-				$(DEVKITPRO)/portlibs/switch/bin/aarch64-none-elf-pkg-config \
+				$(PORTLIBS)/bin/aarch64-none-elf-pkg-config \
 				$(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-pkg-config \
 				/usr/bin/pkg-config) pkg-config)
-PKG_DEPS	:=	sdl2 SDL2_ttf libcurl libavformat libavcodec libavutil libswscale libswresample
 
-PORT_CFLAGS	:=	$(shell PKG_CONFIG_LIBDIR=$(DEVKITPRO)/portlibs/switch/lib/pkgconfig PKG_CONFIG_PATH=$(DEVKITPRO)/portlibs/switch/lib/pkgconfig $(PKG_CONFIG) --cflags $(PKG_DEPS))
-PORT_LIBS	:=	$(shell PKG_CONFIG_LIBDIR=$(DEVKITPRO)/portlibs/switch/lib/pkgconfig PKG_CONFIG_PATH=$(DEVKITPRO)/portlibs/switch/lib/pkgconfig $(PKG_CONFIG) --static --libs $(PKG_DEPS))
+# Topological dependency order: dependents before dependencies
+PKG_DEPS	:=	SDL2_ttf sdl2 libcurl libavformat libavcodec libswscale libswresample libavutil
+
+PORT_CFLAGS	:=	$(shell PKG_CONFIG_LIBDIR=$(PORTLIBS)/lib/pkgconfig PKG_CONFIG_PATH=$(PORTLIBS)/lib/pkgconfig $(PKG_CONFIG) --cflags $(PKG_DEPS))
+PORT_LIBS	:=	$(shell PKG_CONFIG_LIBDIR=$(PORTLIBS)/lib/pkgconfig PKG_CONFIG_PATH=$(PORTLIBS)/lib/pkgconfig $(PKG_CONFIG) --static --libs $(PKG_DEPS))
 
 #---------------------------------------------------------------------------------
 # options for code generation
 #---------------------------------------------------------------------------------
 ARCH		:=	-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 
-CFLAGS		:=	-g -Wall -O2 -ffunction-sections \
-				$(ARCH) $(DEFINES) $(PORT_CFLAGS)
+CFLAGS		=	-g -Wall -O2 -ffunction-sections \
+				$(ARCH) $(DEFINES) $(PORT_CFLAGS) \
+				-I$(TOPDIR)/source -I$(PORTLIBS)/include -I$(PORTLIBS)/include/SDL2 -I$(LIBNX)/include \
+				$(INCLUDE) -D__SWITCH__
 
-CFLAGS		+=	$(INCLUDE) -D__SWITCH__
-
-CXXFLAGS	:=	$(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++17
+CXXFLAGS	=	$(CFLAGS) -std=gnu++17
 
 ASFLAGS		:=	-g $(ARCH)
-LDFLAGS		=	-specs=$(DEVKITPRO)/libnx/specs/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) -Wl,--gc-sections
+LDFLAGS		=	-specs=$(LIBNX)/specs/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) -Wl,--gc-sections
 
-LIBS		:=	$(PORT_LIBS) -lnx -lm
-
-#---------------------------------------------------------------------------------
-# list of directories containing libraries, this must be the top level containing
-# include and lib
-#---------------------------------------------------------------------------------
-LIBDIRS		:=	$(PORTLIBS) $(LIBNX)
+# Wrap static portlibs in --start-group/--end-group to resolve transitive/cyclic deps
+LIBS		:=	-Wl,--start-group $(PORT_LIBS) -lnx -lm -Wl,--end-group
 
 #---------------------------------------------------------------------------------
 # no real need to edit anything past this point unless you need to add additional
@@ -117,6 +118,10 @@ ifeq ($(strip $(ICON)),)
 	else
 		ifneq (,$(findstring icon.jpg,$(icons)))
 			export APP_ICON := $(TOPDIR)/icon.jpg
+		else
+			ifneq (,$(wildcard $(LIBNX)/default_icon.jpg))
+				export APP_ICON := $(LIBNX)/default_icon.jpg
+			endif
 		endif
 	endif
 else

@@ -43,7 +43,7 @@ jobs:
           PKG_BIN="$(command -v aarch64-none-elf-pkg-config || command -v pkg-config)"
           echo "Using pkg-config: $PKG_BIN"
           "$PKG_BIN" --modversion \
-            sdl2 SDL2_ttf libcurl libavformat libavcodec libavutil libswscale libswresample
+            SDL2_ttf sdl2 libcurl libavformat libavcodec libswscale libswresample libavutil
 
       - name: Compile HajinTV
         shell: bash
