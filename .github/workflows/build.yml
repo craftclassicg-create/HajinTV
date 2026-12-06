@@ -21,13 +21,22 @@ jobs:
       - name: Install Switch portlibs
         shell: bash
         run: |
-          dkp-pacman -Syu --noconfirm
-          dkp-pacman -S --noconfirm --needed \
-            switch-sdl2 \
-            switch-sdl2_ttf \
-            switch-curl \
-            switch-ffmpeg \
-            switch-pkg-config
+          for attempt in 1 2 3; do
+            if dkp-pacman -Syu --noconfirm && \
+               dkp-pacman -S --noconfirm --needed \
+                 switch-sdl2 \
+                 switch-sdl2_ttf \
+                 switch-curl \
+                 switch-ffmpeg \
+                 switch-pkg-config; then
+              break
+            fi
+            echo "dkp-pacman attempt $attempt failed, retrying in 5s..."
+            sleep 5
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+          done
 
       - name: Verify pkg-config dependencies
         shell: bash
