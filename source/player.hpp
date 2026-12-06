@@ -55,6 +55,10 @@ struct StreamInfo {
     int height = 0;
     double durationSec = 0.0;
     double positionSec = 0.0;
+    double recapStartSec = -1.0;
+    double recapEndSec = -1.0;
+    double introStartSec = -1.0;
+    double introEndSec = -1.0;
     bool hasVideo = false;
     bool hasAudio = false;
     bool isLive = true;
@@ -110,7 +114,8 @@ public:
               const std::string& referer,
               const std::string& title,
               const std::string& group,
-              bool isLiveHint) {
+              bool isLiveHint,
+              bool isSeriesHint = false) {
         stop();
 
         {
@@ -135,6 +140,7 @@ public:
         stopRequested_.store(false);
         paused_.store(false);
         seekRequested_.store(false);
+        seekIsAbsolute_.store(false);
         seekDeltaSec_.store(0.0);
         state_.store(PlayerState::Opening);
 
@@ -144,7 +150,7 @@ public:
             SDL_PauseAudioDevice(audioDev_, 0);
         }
 
-        workerThread_ = std::thread(&MediaPlayer::workerLoop, this, url, userAgent, referer, isLiveHint);
+        workerThread_ = std::thread(&MediaPlayer::workerLoop, this, url, userAgent, referer, isLiveHint, isSeriesHint);
     }
 
     void stop() {
@@ -179,7 +185,20 @@ public:
             std::lock_guard<std::mutex> lock(infoMutex_);
             if (!info_.seekable) return;
         }
+        seekIsAbsolute_.store(false);
         seekDeltaSec_.store(deltaSeconds);
+        seekRequested_.store(true);
+    }
+
+    void seekTo(double targetSeconds) {
+        PlayerState st = state_.load();
+        if (st != PlayerState::Playing && st != PlayerState::Paused) return;
+        {
+            std::lock_guard<std::mutex> lock(infoMutex_);
+            if (!info_.seekable) return;
+        }
+        seekIsAbsolute_.store(true);
+        seekDeltaSec_.store(targetSeconds);
         seekRequested_.store(true);
     }
 
@@ -361,7 +380,86 @@ private:
         frameDirty_ = true;
     }
 
-    void workerLoop(std::string url, std::string userAgent, std::string referer, bool isLiveHint) {
+    static std::string toLowerCopy(const char* s) {
+        std::string out;
+        if (!s) return out;
+        while (*s) {
+            char c = *s++;
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            out.push_back(c);
+        }
+        return out;
+    }
+
+    static void detectSkipMarkers(AVFormatContext* fmtCtx,
+                                  double durationSec,
+                                  bool seekable,
+                                  bool isSeriesHint,
+                                  double& recapStart,
+                                  double& recapEnd,
+                                  double& introStart,
+                                  double& introEnd) {
+        recapStart = recapEnd = -1.0;
+        introStart = introEnd = -1.0;
+        if (!seekable || durationSec < 90.0) return;
+
+        // 1. Prefer real embedded MKV/MP4 chapters when present
+        if (fmtCtx && fmtCtx->nb_chapters > 0) {
+            for (unsigned int i = 0; i < fmtCtx->nb_chapters; ++i) {
+                AVChapter* ch = fmtCtx->chapters[i];
+                if (!ch) continue;
+                AVDictionaryEntry* titleTag = av_dict_get(ch->metadata, "title", nullptr, 0);
+                if (!titleTag || !titleTag->value) continue;
+
+                std::string t = toLowerCopy(titleTag->value);
+                double st = static_cast<double>(ch->start) * av_q2d(ch->time_base);
+                double en = static_cast<double>(ch->end) * av_q2d(ch->time_base);
+                if (en <= st + 3.0) continue;
+
+                bool isRecap = (t.find("recap") != std::string::npos ||
+                                t.find("resumo") != std::string::npos ||
+                                t.find("previously") != std::string::npos ||
+                                t.find("anteriormente") != std::string::npos);
+                bool isIntro = (t.find("intro") != std::string::npos ||
+                                t.find("opening") != std::string::npos ||
+                                t.find("abertura") != std::string::npos ||
+                                t.find("vinheta") != std::string::npos ||
+                                t == "op" || t.find("op ") == 0);
+
+                if (isRecap && recapStart < 0.0 && st < 300.0) {
+                    recapStart = st;
+                    recapEnd = en;
+                } else if (isIntro && introStart < 0.0 && st < 600.0) {
+                    introStart = st;
+                    introEnd = en;
+                }
+            }
+        }
+
+        // 2. Smart fallback windows for streaming VOD without embedded chapters
+        if (isSeriesHint && durationSec >= 300.0) {
+            if (recapStart < 0.0) {
+                recapStart = 4.0;
+                recapEnd = 48.0;
+            }
+            if (introStart < 0.0) {
+                introStart = (recapEnd > 0.0) ? recapEnd : 48.0;
+                introEnd = introStart + 85.0;
+                if (introEnd > durationSec * 0.35) introEnd = durationSec * 0.35;
+            }
+        } else if (!isSeriesHint && durationSec >= 1200.0) {
+            if (introStart < 0.0) {
+                introStart = 8.0;
+                introEnd = 120.0;
+            }
+        }
+    }
+
+    void workerLoop(std::string url,
+                    std::string userAgent,
+                    std::string referer,
+                    bool isLiveHint,
+                    bool isSeriesHint) {
         AVFormatContext* fmtCtx = avformat_alloc_context();
         if (!fmtCtx) {
             setError("Falha ao alocar contexto FFmpeg.");
@@ -536,6 +634,11 @@ private:
                                  : 0.0;
         bool seekable = (!isLiveHint) && (durationSec > 1.0) && (fmtCtx->pb && (fmtCtx->pb->seekable & AVIO_SEEKABLE_NORMAL));
 
+        double recapStart = -1.0, recapEnd = -1.0;
+        double introStart = -1.0, introEnd = -1.0;
+        detectSkipMarkers(fmtCtx, durationSec, seekable, isSeriesHint,
+                          recapStart, recapEnd, introStart, introEnd);
+
         {
             std::lock_guard<std::mutex> lock(infoMutex_);
             info_.hasVideo = (videoIdx >= 0);
@@ -545,6 +648,10 @@ private:
             info_.width = videoCtx ? videoCtx->width : 0;
             info_.height = videoCtx ? videoCtx->height : 0;
             info_.durationSec = durationSec;
+            info_.recapStartSec = recapStart;
+            info_.recapEndSec = recapEnd;
+            info_.introStartSec = introStart;
+            info_.introEndSec = introEnd;
             info_.seekable = seekable;
             info_.isLive = isLiveHint || (durationSec <= 0.0);
         }
@@ -584,16 +691,17 @@ private:
                 continue;
             }
 
-            // Handle seek request on VOD streams
+            // Handle seek request on VOD streams (relative or absolute)
             if (seekRequested_.exchange(false) && seekable) {
-                double delta = seekDeltaSec_.load();
-                double targetSec = currentPosSec + delta;
+                bool isAbs = seekIsAbsolute_.load();
+                double val = seekDeltaSec_.load();
+                double targetSec = isAbs ? val : (currentPosSec + val);
                 if (targetSec < 0.0) targetSec = 0.0;
                 if (durationSec > 0.0 && targetSec > durationSec - 1.0) {
                     targetSec = std::max(0.0, durationSec - 1.0);
                 }
                 int64_t targetTs = static_cast<int64_t>(targetSec * static_cast<double>(AV_TIME_BASE));
-                int flags = (delta < 0.0) ? AVSEEK_FLAG_BACKWARD : 0;
+                int flags = (targetSec < currentPosSec) ? AVSEEK_FLAG_BACKWARD : 0;
                 if (av_seek_frame(fmtCtx, -1, targetTs, flags) >= 0) {
                     if (videoCtx) avcodec_flush_buffers(videoCtx);
                     if (audioCtx) avcodec_flush_buffers(audioCtx);
@@ -873,6 +981,7 @@ private:
     std::atomic<bool> stopRequested_{false};
     std::atomic<bool> paused_{false};
     std::atomic<bool> seekRequested_{false};
+    std::atomic<bool> seekIsAbsolute_{false};
     std::atomic<double> seekDeltaSec_{0.0};
     std::atomic<int> volumePercent_{100};
     std::atomic<bool> muted_{false};

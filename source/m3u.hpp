@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -40,6 +41,10 @@ struct Channel {
     std::string tvgId;
     std::string userAgent;
     std::string referer;
+    std::string seriesName;
+    std::string episodeTitle;
+    int season = 0;
+    int episode = 0;
     MediaCategory category = MediaCategory::Live;
     bool isFavorite = false;
 };
@@ -56,6 +61,10 @@ struct AppConfig {
     std::string defaultUserAgent = DEFAULT_USER_AGENT;
     std::string defaultReferer;
     std::string lastPlaylist;
+    std::string language = "pt-BR"; // "pt-BR" or "en"
+    uint8_t accentR = 124;
+    uint8_t accentG = 92;
+    uint8_t accentB = 255;
 };
 
 inline std::string trim(const std::string& s) {
@@ -434,6 +443,118 @@ inline MediaCategory classifyCategory(const std::string& title,
     return MediaCategory::Live;
 }
 
+inline void parseSeriesMetadata(Channel& ch) {
+    if (ch.category != MediaCategory::Series) return;
+
+    const std::string& raw = ch.title;
+    std::string lower = toLowerAscii(raw);
+    const size_t n = lower.size();
+
+    size_t matchStart = std::string::npos;
+    size_t matchEnd = std::string::npos;
+    int foundSeason = 0;
+    int foundEpisode = 0;
+
+    for (size_t i = 0; i < n; ++i) {
+        char c = lower[i];
+        // Match S01E02 / S01 E02 / T01E02 / T01-E02
+        if ((c == 's' || c == 't') && i + 3 < n &&
+            (i == 0 || !std::isalnum(static_cast<unsigned char>(lower[i - 1])))) {
+            size_t j = i + 1;
+            int sVal = 0;
+            int sDigits = 0;
+            while (j < n && std::isdigit(static_cast<unsigned char>(lower[j])) && sDigits < 3) {
+                sVal = sVal * 10 + (lower[j] - '0');
+                ++j;
+                ++sDigits;
+            }
+            if (sDigits > 0 && j < n) {
+                size_t k = j;
+                while (k < n && (lower[k] == ' ' || lower[k] == '-' || lower[k] == '_' || lower[k] == '.')) {
+                    ++k;
+                }
+                if (k + 1 < n && lower[k] == 'e' && std::isdigit(static_cast<unsigned char>(lower[k + 1]))) {
+                    ++k;
+                    int eVal = 0;
+                    int eDigits = 0;
+                    while (k < n && std::isdigit(static_cast<unsigned char>(lower[k])) && eDigits < 4) {
+                        eVal = eVal * 10 + (lower[k] - '0');
+                        ++k;
+                        ++eDigits;
+                    }
+                    if (eDigits > 0) {
+                        matchStart = i;
+                        matchEnd = k;
+                        foundSeason = (sVal > 0) ? sVal : 1;
+                        foundEpisode = eVal;
+                        break;
+                    }
+                }
+            }
+        }
+        // Match 1x02 / 01x05
+        if (std::isdigit(static_cast<unsigned char>(c)) &&
+            (i == 0 || !std::isalnum(static_cast<unsigned char>(lower[i - 1])))) {
+            size_t j = i;
+            int sVal = 0;
+            int d1 = 0;
+            while (j < n && std::isdigit(static_cast<unsigned char>(lower[j])) && d1 < 2) {
+                sVal = sVal * 10 + (lower[j] - '0');
+                ++j;
+                ++d1;
+            }
+            if (d1 > 0 && j + 2 < n && lower[j] == 'x' && std::isdigit(static_cast<unsigned char>(lower[j + 1]))) {
+                size_t k = j + 1;
+                int eVal = 0;
+                int d2 = 0;
+                while (k < n && std::isdigit(static_cast<unsigned char>(lower[k])) && d2 < 3) {
+                    eVal = eVal * 10 + (lower[k] - '0');
+                    ++k;
+                    ++d2;
+                }
+                if (d2 >= 2 && (k == n || !std::isalnum(static_cast<unsigned char>(lower[k])))) {
+                    matchStart = i;
+                    matchEnd = k;
+                    foundSeason = (sVal > 0) ? sVal : 1;
+                    foundEpisode = eVal;
+                    break;
+                }
+            }
+        }
+    }
+
+    auto stripSeparators = [](std::string s) {
+        s = trim(s);
+        while (!s.empty() && (s.back() == '-' || s.back() == '|' || s.back() == ':' || s.back() == '(' || s.back() == '[')) {
+            s.pop_back();
+            s = trim(s);
+        }
+        while (!s.empty() && (s.front() == '-' || s.front() == '|' || s.front() == ':' || s.front() == ')' || s.front() == ']')) {
+            s.erase(0, 1);
+            s = trim(s);
+        }
+        return s;
+    };
+
+    if (matchStart != std::string::npos) {
+        ch.season = foundSeason;
+        ch.episode = foundEpisode;
+        ch.seriesName = stripSeparators(raw.substr(0, matchStart));
+        ch.episodeTitle = stripSeparators(raw.substr(matchEnd));
+        if (ch.seriesName.empty()) {
+            ch.seriesName = !ch.group.empty() ? ch.group : raw;
+        }
+        if (ch.episodeTitle.empty()) {
+            ch.episodeTitle = "Episodio " + std::to_string(foundEpisode);
+        }
+    } else {
+        ch.season = 1;
+        ch.episode = 0;
+        ch.seriesName = !ch.group.empty() ? ch.group : raw;
+        ch.episodeTitle = raw;
+    }
+}
+
 inline std::vector<Channel> parseM3UContent(const std::string& content,
                                             const std::unordered_set<std::string>& favorites) {
     std::vector<Channel> channels;
@@ -549,6 +670,7 @@ inline std::vector<Channel> parseM3UContent(const std::string& content,
         if (ch.group.empty()) ch.group = "Geral";
 
         ch.category = classifyCategory(ch.title, ch.group, ch.url);
+        parseSeriesMetadata(ch);
         ch.isFavorite = (favorites.find(ch.url) != favorites.end());
         channels.push_back(std::move(ch));
     }
@@ -789,6 +911,16 @@ inline bool saveFavorites(const std::unordered_set<std::string>& favs) {
     return true;
 }
 
+inline int parseIntClamped(const std::string& s, int fallback, int minVal, int maxVal) {
+    if (s.empty()) return fallback;
+    char* end = nullptr;
+    long v = std::strtol(s.c_str(), &end, 10);
+    if (end == s.c_str()) return fallback;
+    if (v < minVal) v = minVal;
+    if (v > maxVal) v = maxVal;
+    return static_cast<int>(v);
+}
+
 inline AppConfig loadConfig() {
     ensureDirectories();
     AppConfig cfg;
@@ -807,6 +939,14 @@ inline AppConfig loadConfig() {
             cfg.defaultReferer = v;
         } else if (k == "last_playlist") {
             cfg.lastPlaylist = v;
+        } else if (k == "language") {
+            if (v == "en" || v == "pt-BR") cfg.language = v;
+        } else if (k == "accent_r") {
+            cfg.accentR = static_cast<uint8_t>(parseIntClamped(v, 124, 0, 255));
+        } else if (k == "accent_g") {
+            cfg.accentG = static_cast<uint8_t>(parseIntClamped(v, 92, 0, 255));
+        } else if (k == "accent_b") {
+            cfg.accentB = static_cast<uint8_t>(parseIntClamped(v, 255, 0, 255));
         }
     }
     return cfg;
@@ -819,6 +959,10 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "user_agent=" << sanitizeTsvField(cfg.defaultUserAgent) << '\n';
     f << "referer=" << sanitizeTsvField(cfg.defaultReferer) << '\n';
     f << "last_playlist=" << sanitizeTsvField(cfg.lastPlaylist) << '\n';
+    f << "language=" << sanitizeTsvField(cfg.language) << '\n';
+    f << "accent_r=" << static_cast<int>(cfg.accentR) << '\n';
+    f << "accent_g=" << static_cast<int>(cfg.accentG) << '\n';
+    f << "accent_b=" << static_cast<int>(cfg.accentB) << '\n';
     return true;
 }
 
