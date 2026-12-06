@@ -4,6 +4,9 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Aba Catálogo estilo On Demand (`Catálogo` / `Catalog`)**:
+  - Hub unificado de **Filmes, Séries, Animes, Doramas, Novelas e Kids** com contagem total de títulos e barra de sub-navegação horizontal (`Catálogo`, `Filmes`, `Séries`, `Animes`, `Doramas`, `Novelas`, `Kids` + busca `[X]`).
+  - **6 cards coloridos de Categorias**, fileira **Continue assistindo** (com barras de progresso e retomada automática) e fileira **Em alta** com pôsteres animados.
 - **Aba Ao Vivo estilo SaimoTV (`Ao Vivo` / `Live TV`)**:
   - Reprodução do canal ao vivo ao fundo em tempo real com **painel lateral translúcido `Canais`** sobreposto à esquerda (contador `atual / total`, busca rápida `[X]`, pílulas de categoria `Todos`, `Favoritos`, `TV Aberta`, `Filmes`, `Esportes`, etc., e lista numerada de canais).
   - **Barra inferior clean** com alternância de lista/tela cheia, Play/Pause, próximo canal, qualidade (`720p`/`1080p`), seletor de **`Fonte 1/N`** (`[-]`), indicador **`● AO VIVO`** e volume.

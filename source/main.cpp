@@ -64,15 +64,30 @@ constexpr ColorPreset COLOR_PRESETS[] = {
 constexpr int NUM_COLOR_PRESETS = static_cast<int>(sizeof(COLOR_PRESETS) / sizeof(COLOR_PRESETS[0]));
 
 enum class AppTab {
-    Live = 0,
+    Catalog = 0,
+    Live = 1,
+    History = 2,
+    Favorites = 3,
+    Lists = 4,
+    Visual = 5
+};
+constexpr int NUM_TABS = 6;
+
+enum class CatalogSubView {
+    Hub = 0,
     Movies = 1,
     Series = 2,
-    History = 3,
-    Favorites = 4,
-    Lists = 5,
-    Visual = 6
+    Animes = 3,
+    Doramas = 4,
+    Novelas = 5,
+    Kids = 6
 };
-constexpr int NUM_TABS = 7;
+constexpr int NUM_CATALOG_SUBS = 7;
+
+struct CatalogItem {
+    bool isSeries = false;
+    size_t index = 0; // Index into allSeries_ (if isSeries) or channels_ (if movie)
+};
 
 enum class AppMode {
     Browser,
@@ -699,7 +714,7 @@ private:
     static constexpr Uint32 SPLASH_DURATION_MS = 1950;
 
     static int tabPosX(int tabIdx) {
-        return 172 + tabIdx * (108 + 5);
+        return 178 + tabIdx * (120 + 6);
     }
 
     bool isEn() const { return config_.language == "en"; }
@@ -710,13 +725,25 @@ private:
 
     const char* tabLabel(AppTab tab) const {
         switch (tab) {
+            case AppTab::Catalog:   return tr("Catálogo", "Catalog");
             case AppTab::Live:      return tr("Ao Vivo", "Live TV");
-            case AppTab::Movies:    return tr("Filmes", "Movies");
-            case AppTab::Series:    return tr("Séries", "Series");
             case AppTab::History:   return tr("Histórico", "History");
             case AppTab::Favorites: return tr("Favoritos", "Favorites");
             case AppTab::Lists:     return tr("Config", "Config");
             case AppTab::Visual:    return tr("Visual", "Appearance");
+        }
+        return "";
+    }
+
+    const char* catalogSubLabel(CatalogSubView sub) const {
+        switch (sub) {
+            case CatalogSubView::Hub:     return tr("Catálogo", "Catalog");
+            case CatalogSubView::Movies:  return tr("Filmes", "Movies");
+            case CatalogSubView::Series:  return tr("Séries", "Series");
+            case CatalogSubView::Animes:  return "Animes";
+            case CatalogSubView::Doramas: return "Doramas";
+            case CatalogSubView::Novelas: return tr("Novelas", "Novelas");
+            case CatalogSubView::Kids:    return "Kids";
         }
         return "";
     }
@@ -983,12 +1010,15 @@ private:
             }
             recountCategories();
             buildAllSeriesGroups();
+            rebuildCatalogStatsAndTrending();
             rebuildFavoritesView();
             rebuildLiveView(true);
 
-            if (currentTab_ == AppTab::Lists) {
-                if (movieCount_ > 0) currentTab_ = AppTab::Movies;
-                else if (!allSeries_.empty()) currentTab_ = AppTab::Series;
+            if (currentTab_ == AppTab::Catalog) {
+            rebuildCatalogStatsAndTrending();
+            catalogFocusTick_ = tabAnimStartTick_;
+        } else if (currentTab_ == AppTab::Lists) {
+                if (movieCount_ > 0 || !allSeries_.empty()) currentTab_ = AppTab::Catalog;
                 else currentTab_ = AppTab::Live;
             }
             rebuildView(true);
@@ -1169,12 +1199,140 @@ private:
         }
     }
 
+    void rebuildCatalogStatsAndTrending() {
+        catCounts_[0] = movieCount_;
+        catCounts_[1] = static_cast<int>(allSeries_.size());
+        catCounts_[2] = 0; // Animes
+        catCounts_[3] = 0; // Doramas
+        catCounts_[4] = 0; // Novelas
+        catCounts_[5] = 0; // Kids
+
+        auto bumpSpecial = [&](const std::string& grp) {
+            std::string n = hajin::normalizeSearch(grp);
+            if (n.find("anime") != std::string::npos) ++catCounts_[2];
+            else if (n.find("dorama") != std::string::npos) ++catCounts_[3];
+            else if (n.find("novela") != std::string::npos) ++catCounts_[4];
+            else if (n.find("kid") != std::string::npos) ++catCounts_[5];
+        };
+
+        for (const auto& ch : channels_) {
+            if (ch.category == hajin::MediaCategory::Movies) bumpSpecial(ch.group);
+        }
+        for (const auto& sg : allSeries_) {
+            bumpSpecial(sg.group);
+        }
+
+        // Build "Em alta" (Trending) mix of recent/notable Movies & Series
+        catalogTrending_.clear();
+        size_t mStep = std::max<size_t>(1, channels_.size() / 24);
+        for (size_t i = 0; i < channels_.size() && catalogTrending_.size() < 12; i += mStep) {
+            if (channels_[i].category == hajin::MediaCategory::Movies) {
+                catalogTrending_.push_back(CatalogItem{false, i});
+            }
+        }
+        size_t sStep = std::max<size_t>(1, allSeries_.size() / 24);
+        for (size_t i = 0; i < allSeries_.size() && catalogTrending_.size() < 24; i += sStep) {
+            catalogTrending_.push_back(CatalogItem{true, i});
+        }
+        if (catalogTrendIdx_ >= static_cast<int>(catalogTrending_.size())) {
+            catalogTrendIdx_ = 0;
+            catalogTrendScroll_ = 0;
+        }
+        rebuildCatalogSubList(false);
+    }
+
+    void rebuildCatalogSubList(bool resetCursor) {
+        catalogSubItems_.clear();
+        if (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty()) return;
+
+        std::string normQuery = hajin::normalizeSearch(searchQuery_);
+        auto matchesGroupKeyword = [&](const std::string& grp) -> bool {
+            std::string n = hajin::normalizeSearch(grp);
+            switch (catalogSubView_) {
+                case CatalogSubView::Animes:  return n.find("anime") != std::string::npos;
+                case CatalogSubView::Doramas: return n.find("dorama") != std::string::npos;
+                case CatalogSubView::Novelas: return n.find("novela") != std::string::npos;
+                case CatalogSubView::Kids:    return n.find("kid") != std::string::npos;
+                default: return true;
+            }
+        };
+
+        bool includeSeries = (catalogSubView_ != CatalogSubView::Movies);
+        bool includeMovies = (catalogSubView_ != CatalogSubView::Series);
+
+        if (includeSeries) {
+            for (size_t i = 0; i < allSeries_.size(); ++i) {
+                const auto& sg = allSeries_[i];
+                if (!matchesGroupKeyword(sg.group)) continue;
+                if (!normQuery.empty() &&
+                    hajin::normalizeSearch(sg.name).find(normQuery) == std::string::npos &&
+                    hajin::normalizeSearch(sg.group).find(normQuery) == std::string::npos) {
+                    continue;
+                }
+                catalogSubItems_.push_back(CatalogItem{true, i});
+            }
+        }
+        if (includeMovies) {
+            for (size_t i = 0; i < channels_.size(); ++i) {
+                const auto& ch = channels_[i];
+                if (ch.category != hajin::MediaCategory::Movies) continue;
+                if (!matchesGroupKeyword(ch.group)) continue;
+                if (!normQuery.empty() &&
+                    hajin::normalizeSearch(ch.title).find(normQuery) == std::string::npos &&
+                    hajin::normalizeSearch(ch.group).find(normQuery) == std::string::npos) {
+                    continue;
+                }
+                catalogSubItems_.push_back(CatalogItem{false, i});
+            }
+        }
+
+        if (resetCursor) {
+            catalogListIdx_ = 0;
+            catalogListScroll_ = 0;
+        } else if (catalogListIdx_ >= static_cast<int>(catalogSubItems_.size())) {
+            catalogListIdx_ = std::max(0, static_cast<int>(catalogSubItems_.size()) - 1);
+        }
+        clampCatalogScrolls();
+    }
+
+    void clampCatalogScrolls() {
+        constexpr int maxListRows = 8;
+        if (catalogListIdx_ < catalogListScroll_) catalogListScroll_ = catalogListIdx_;
+        if (catalogListIdx_ >= catalogListScroll_ + maxListRows) {
+            catalogListScroll_ = catalogListIdx_ - maxListRows + 1;
+        }
+        if (catalogListScroll_ < 0) catalogListScroll_ = 0;
+
+        constexpr int visPosters = 6;
+        if (catalogTrendIdx_ < catalogTrendScroll_) catalogTrendScroll_ = catalogTrendIdx_;
+        if (catalogTrendIdx_ >= catalogTrendScroll_ + visPosters) {
+            catalogTrendScroll_ = catalogTrendIdx_ - visPosters + 1;
+        }
+        if (catalogTrendScroll_ < 0) catalogTrendScroll_ = 0;
+
+        if (catalogContIdx_ < catalogContScroll_) catalogContScroll_ = catalogContIdx_;
+        if (catalogContIdx_ >= catalogContScroll_ + visPosters) {
+            catalogContScroll_ = catalogContIdx_ - visPosters + 1;
+        }
+        if (catalogContScroll_ < 0) catalogContScroll_ = 0;
+    }
+
+    std::vector<size_t> getContinueWatchingIndices() const {
+        std::vector<size_t> out;
+        for (size_t i = 0; i < history_.size() && out.size() < 12; ++i) {
+            const auto& e = history_[i];
+            if (e.category != hajin::MediaCategory::Live && !e.completed && e.positionSec >= 5.0) {
+                out.push_back(i);
+            }
+        }
+        return out;
+    }
+
     bool channelMatchesTab(const hajin::Channel& ch, AppTab tab) const {
         switch (tab) {
             case AppTab::Live:      return ch.category == hajin::MediaCategory::Live;
-            case AppTab::Movies:    return ch.category == hajin::MediaCategory::Movies;
-            case AppTab::Series:    return ch.category == hajin::MediaCategory::Series;
             case AppTab::Favorites: return ch.isFavorite;
+            case AppTab::Catalog:
             case AppTab::History:
             case AppTab::Lists:
             case AppTab::Visual:    return false;
@@ -1293,6 +1451,10 @@ private:
     }
 
     void rebuildView(bool resetSelection) {
+        if (currentTab_ == AppTab::Catalog) {
+            rebuildCatalogSubList(resetSelection);
+            return;
+        }
         if (currentTab_ == AppTab::Live) {
             rebuildLiveView(resetSelection);
             return;
@@ -1314,7 +1476,7 @@ private:
         std::unordered_map<std::string, int> groupCounts;
         int totalMatching = 0;
 
-        if (currentTab_ == AppTab::Series) {
+        if ((currentTab_ == AppTab::Catalog && catalogSubView_ == CatalogSubView::Series)) {
             for (const auto& sg : allSeries_) {
                 if (!normQuery.empty()) {
                     if (hajin::normalizeSearch(sg.name).find(normQuery) == std::string::npos &&
@@ -1375,7 +1537,7 @@ private:
                                         : "";
         std::string normQuery = hajin::normalizeSearch(searchQuery_);
 
-        if (currentTab_ == AppTab::Series) {
+        if ((currentTab_ == AppTab::Catalog && catalogSubView_ == CatalogSubView::Series)) {
             for (size_t i = 0; i < allSeries_.size(); ++i) {
                 const auto& sg = allSeries_[i];
                 if (!selectedGroup.empty() && sg.group != selectedGroup) continue;
@@ -1417,9 +1579,10 @@ private:
     }
 
     int activeBrowserItemCount() const {
-        return (currentTab_ == AppTab::Series)
-                   ? static_cast<int>(filteredSeriesIndices_.size())
-                   : static_cast<int>(filteredIndices_.size());
+        if (currentTab_ == AppTab::Catalog) {
+            return static_cast<int>(catalogSubItems_.size());
+        }
+        return static_cast<int>(filteredIndices_.size());
     }
 
     void clampScrolls() {
@@ -1789,9 +1952,15 @@ private:
                                128)) {
             searchQuery_ = result;
             if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual) {
-                currentTab_ = AppTab::Movies;
+                currentTab_ = AppTab::Catalog;
             }
-            rebuildView(true);
+            if (currentTab_ == AppTab::Catalog && !searchQuery_.empty() &&
+                catalogSubView_ == CatalogSubView::Hub) {
+                // Searching from Catalog Hub immediately shows all matching movies & series!
+                rebuildCatalogSubList(true);
+            } else {
+                rebuildView(true);
+            }
             focusPane_ = FocusPane::Items;
             if (searchQuery_.empty()) {
                 setToast(tr("Pesquisa limpa.", "Search cleared."));
@@ -2006,7 +2175,10 @@ private:
         currentTab_ = newTab;
         tabAnimStartTick_ = SDL_GetTicks();
         seriesFocusTick_ = tabAnimStartTick_;
-        if (currentTab_ == AppTab::Lists) {
+        if (currentTab_ == AppTab::Catalog) {
+            rebuildCatalogStatsAndTrending();
+            catalogFocusTick_ = tabAnimStartTick_;
+        } else if (currentTab_ == AppTab::Lists) {
             focusPane_ = FocusPane::Groups;
             selectedListAction_ = 0;
         } else if (currentTab_ == AppTab::Visual) {
@@ -2119,6 +2291,143 @@ private:
                     text_.clearCache();
                     setToast(tr("Idioma alterado para Português (Brasil)",
                                 "Language changed to English (US)"), 2500);
+                }
+            }
+            return true;
+        }
+
+        // Catalog Tab (SaimoTV On Demand inspired Hub: Categories + Continue Watching + Trending + Sub-views!)
+        if (currentTab_ == AppTab::Catalog) {
+            if (kDown & HidNpadButton_ZL) {
+                int next = (static_cast<int>(catalogSubView_) + NUM_CATALOG_SUBS - 1) % NUM_CATALOG_SUBS;
+                catalogSubView_ = static_cast<CatalogSubView>(next);
+                rebuildCatalogSubList(true);
+                catalogFocusTick_ = SDL_GetTicks();
+                return true;
+            }
+            if (kDown & HidNpadButton_ZR) {
+                int next = (static_cast<int>(catalogSubView_) + 1) % NUM_CATALOG_SUBS;
+                catalogSubView_ = static_cast<CatalogSubView>(next);
+                rebuildCatalogSubList(true);
+                catalogFocusTick_ = SDL_GetTicks();
+                return true;
+            }
+            if (kDown & HidNpadButton_Minus && !searchQuery_.empty()) {
+                searchQuery_.clear();
+                rebuildCatalogSubList(true);
+                setToast(tr("Pesquisa limpa.", "Search cleared."));
+                return true;
+            }
+
+            bool inHub = (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty());
+            if (inHub) {
+                auto contList = getContinueWatchingIndices();
+                bool hasCont = !contList.empty();
+
+                if (kDir & HidNpadButton_AnyUp) {
+                    if (catalogHubRow_ == 2) catalogHubRow_ = hasCont ? 1 : 0;
+                    else if (catalogHubRow_ == 1) catalogHubRow_ = 0;
+                    catalogFocusTick_ = SDL_GetTicks();
+                } else if (kDir & HidNpadButton_AnyDown) {
+                    if (catalogHubRow_ == 0) catalogHubRow_ = hasCont ? 1 : 2;
+                    else if (catalogHubRow_ == 1) catalogHubRow_ = 2;
+                    catalogFocusTick_ = SDL_GetTicks();
+                } else if (kDir & HidNpadButton_AnyLeft) {
+                    if (catalogHubRow_ == 0) {
+                        catalogCatCardIdx_ = std::max(0, catalogCatCardIdx_ - 1);
+                    } else if (catalogHubRow_ == 1 && hasCont) {
+                        catalogContIdx_ = std::max(0, catalogContIdx_ - 1);
+                    } else if (catalogHubRow_ == 2 && !catalogTrending_.empty()) {
+                        catalogTrendIdx_ = std::max(0, catalogTrendIdx_ - 1);
+                    }
+                    clampCatalogScrolls();
+                    catalogFocusTick_ = SDL_GetTicks();
+                } else if (kDir & HidNpadButton_AnyRight) {
+                    if (catalogHubRow_ == 0) {
+                        catalogCatCardIdx_ = std::min(5, catalogCatCardIdx_ + 1);
+                    } else if (catalogHubRow_ == 1 && hasCont) {
+                        catalogContIdx_ = std::min(static_cast<int>(contList.size()) - 1, catalogContIdx_ + 1);
+                    } else if (catalogHubRow_ == 2 && !catalogTrending_.empty()) {
+                        catalogTrendIdx_ = std::min(static_cast<int>(catalogTrending_.size()) - 1, catalogTrendIdx_ + 1);
+                    }
+                    clampCatalogScrolls();
+                    catalogFocusTick_ = SDL_GetTicks();
+                }
+
+                if (kDown & HidNpadButton_A) {
+                    if (catalogHubRow_ == 0) {
+                        // Enter chosen category (Movies/Series/Animes/Doramas/Novelas/Kids)
+                        catalogSubView_ = static_cast<CatalogSubView>(catalogCatCardIdx_ + 1);
+                        rebuildCatalogSubList(true);
+                        catalogFocusTick_ = SDL_GetTicks();
+                    } else if (catalogHubRow_ == 1 && hasCont &&
+                               catalogContIdx_ < static_cast<int>(contList.size())) {
+                        playFromHistoryIndex(contList[catalogContIdx_], false);
+                    } else if (catalogHubRow_ == 2 && !catalogTrending_.empty() &&
+                               catalogTrendIdx_ < static_cast<int>(catalogTrending_.size())) {
+                        const auto& it = catalogTrending_[catalogTrendIdx_];
+                        if (it.isSeries) {
+                            openSeriesDetail(it.index);
+                        } else {
+                            std::vector<size_t> q = {it.index};
+                            startPlayback(it.index, q, 0, -1, AppMode::Browser);
+                        }
+                    }
+                } else if (kDown & HidNpadButton_Y) {
+                    if (catalogHubRow_ == 1 && hasCont && catalogContIdx_ < static_cast<int>(contList.size())) {
+                        size_t remIdx = contList[catalogContIdx_];
+                        history_.erase(history_.begin() + static_cast<std::ptrdiff_t>(remIdx));
+                        hajin::saveWatchHistory(history_);
+                        rebuildHistoryLookup();
+                        setToast(tr("Removido de Continue assistindo", "Removed from Continue watching"), 2000);
+                    } else if (catalogHubRow_ == 2 && !catalogTrending_.empty() &&
+                               catalogTrendIdx_ < static_cast<int>(catalogTrending_.size())) {
+                        const auto& it = catalogTrending_[catalogTrendIdx_];
+                        if (it.isSeries) toggleSeriesFavorite(allSeries_[it.index]);
+                        else toggleFavoriteAt(it.index);
+                    }
+                }
+                return true;
+            }
+
+            // Sub-category or Search Results list mode inside Catalog
+            int cnt = static_cast<int>(catalogSubItems_.size());
+            if (cnt > 0) {
+                int prev = catalogListIdx_;
+                if (kDir & HidNpadButton_AnyUp) {
+                    catalogListIdx_ = std::max(0, catalogListIdx_ - 1);
+                } else if (kDir & HidNpadButton_AnyDown) {
+                    catalogListIdx_ = std::min(cnt - 1, catalogListIdx_ + 1);
+                } else if (kDir & HidNpadButton_AnyLeft) {
+                    catalogListIdx_ = std::max(0, catalogListIdx_ - 8);
+                } else if (kDir & HidNpadButton_AnyRight) {
+                    catalogListIdx_ = std::min(cnt - 1, catalogListIdx_ + 8);
+                }
+                if (catalogListIdx_ != prev) {
+                    seriesFocusTick_ = SDL_GetTicks();
+                    clampCatalogScrolls();
+                }
+
+                if (kDown & HidNpadButton_A) {
+                    const auto& it = catalogSubItems_[catalogListIdx_];
+                    if (it.isSeries) {
+                        openSeriesDetail(it.index);
+                    } else {
+                        std::vector<size_t> q = {it.index};
+                        startPlayback(it.index, q, 0, -1, AppMode::Browser);
+                    }
+                } else if (kDown & HidNpadButton_Y) {
+                    const auto& it = catalogSubItems_[catalogListIdx_];
+                    if (it.isSeries) toggleSeriesFavorite(allSeries_[it.index]);
+                    else toggleFavoriteAt(it.index);
+                }
+            }
+            if (kDown & HidNpadButton_B) {
+                if (!searchQuery_.empty()) {
+                    searchQuery_.clear();
+                    rebuildCatalogSubList(true);
+                } else {
+                    catalogSubView_ = CatalogSubView::Hub;
                 }
             }
             return true;
@@ -2338,7 +2647,10 @@ private:
         }
 
         // Config / Lists Tab (SaimoTV-inspired "Listas e conteúdo" + My M3U Lists)
-        if (currentTab_ == AppTab::Lists) {
+        if (currentTab_ == AppTab::Catalog) {
+            rebuildCatalogStatsAndTrending();
+            catalogFocusTick_ = tabAnimStartTick_;
+        } else if (currentTab_ == AppTab::Lists) {
             constexpr int numActions = 8;
             if (kDir & HidNpadButton_AnyLeft) {
                 focusPane_ = FocusPane::Groups;
@@ -2447,7 +2759,7 @@ private:
             if (focusPane_ == FocusPane::Groups) {
                 if (itemCount > 0) focusPane_ = FocusPane::Items;
             } else if (selectedItemIdx_ >= 0 && selectedItemIdx_ < itemCount) {
-                if (currentTab_ == AppTab::Series) {
+                if ((currentTab_ == AppTab::Catalog && catalogSubView_ == CatalogSubView::Series)) {
                     openSeriesDetail(filteredSeriesIndices_[selectedItemIdx_]);
                 } else {
                     startPlayback(filteredIndices_[selectedItemIdx_],
@@ -2459,7 +2771,7 @@ private:
             }
         } else if (kDown & HidNpadButton_Y) {
             if (focusPane_ == FocusPane::Items && selectedItemIdx_ >= 0 && selectedItemIdx_ < itemCount) {
-                if (currentTab_ == AppTab::Series) {
+                if ((currentTab_ == AppTab::Catalog && catalogSubView_ == CatalogSubView::Series)) {
                     toggleSeriesFavorite(allSeries_[filteredSeriesIndices_[selectedItemIdx_]]);
                 } else {
                     toggleFavoriteAt(filteredIndices_[selectedItemIdx_]);
@@ -2965,21 +3277,102 @@ private:
 
         if (isMotion) return;
 
-        // Top bar tabs & search
+        // Top bar tabs & search (6 wide tabs!)
         if (ty >= 12 && ty <= 64) {
-            if (tx >= 970 && tx <= 1258) {
+            if (tx >= 964 && tx <= 1258) {
                 triggerSearchKeyboard();
                 return;
             }
-            int tabX = 172;
             for (int i = 0; i < NUM_TABS; ++i) {
-                int tabW = 108;
+                int tabX = tabPosX(i);
+                int tabW = 120;
                 if (tx >= tabX && tx <= tabX + tabW) {
                     switchTab(static_cast<AppTab>(i));
                     return;
                 }
-                tabX += tabW + 5;
             }
+        }
+
+        if (currentTab_ == AppTab::Catalog) {
+            // Sub-nav bar pills (y: 158..198)
+            if (ty >= 156 && ty <= 200) {
+                if (tx >= 990 && tx <= 1250) {
+                    triggerSearchKeyboard();
+                    return;
+                }
+                int px = 38;
+                for (int i = 0; i < NUM_CATALOG_SUBS; ++i) {
+                    int pw = 104;
+                    if (tx >= px && tx <= px + pw) {
+                        catalogSubView_ = static_cast<CatalogSubView>(i);
+                        rebuildCatalogSubList(true);
+                        catalogFocusTick_ = now;
+                        return;
+                    }
+                    px += pw + 8;
+                }
+                return;
+            }
+
+            bool inHub = (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty());
+            if (inHub) {
+                // Row 0: 6 Category cards (y: 232..324)
+                if (ty >= 230 && ty <= 328) {
+                    int col = (tx - 28) / 206;
+                    if (col >= 0 && col < 6) {
+                        catalogHubRow_ = 0;
+                        catalogCatCardIdx_ = col;
+                        catalogSubView_ = static_cast<CatalogSubView>(col + 1);
+                        rebuildCatalogSubList(true);
+                        catalogFocusTick_ = now;
+                    }
+                    return;
+                }
+                // Row 1: Continue watching posters (y: 360..498)
+                auto contList = getContinueWatchingIndices();
+                if (!contList.empty() && ty >= 358 && ty <= 502) {
+                    int col = (tx - 28) / 206;
+                    int idx = catalogContScroll_ + col;
+                    if (col >= 0 && col < 6 && idx >= 0 && idx < static_cast<int>(contList.size())) {
+                        catalogHubRow_ = 1;
+                        catalogContIdx_ = idx;
+                        playFromHistoryIndex(contList[idx], false);
+                    }
+                    return;
+                }
+                // Row 2: Trending ("Em alta") posters (y: 528..672)
+                if (ty >= 522 && ty <= 676) {
+                    int col = (tx - 28) / 206;
+                    int idx = catalogTrendScroll_ + col;
+                    if (col >= 0 && col < 6 && idx >= 0 && idx < static_cast<int>(catalogTrending_.size())) {
+                        catalogHubRow_ = 2;
+                        catalogTrendIdx_ = idx;
+                        const auto& it = catalogTrending_[idx];
+                        if (it.isSeries) openSeriesDetail(it.index);
+                        else {
+                            std::vector<size_t> q = {it.index};
+                            startPlayback(it.index, q, 0, -1, AppMode::Browser);
+                        }
+                    }
+                }
+                return;
+            }
+
+            // Sub-list touch (y: 214..664)
+            if (ty >= 214 && ty <= 664) {
+                int rel = (ty - 214) / 56;
+                int idx = catalogListScroll_ + rel;
+                if (idx >= 0 && idx < static_cast<int>(catalogSubItems_.size())) {
+                    catalogListIdx_ = idx;
+                    const auto& it = catalogSubItems_[idx];
+                    if (it.isSeries) openSeriesDetail(it.index);
+                    else {
+                        std::vector<size_t> q = {it.index};
+                        startPlayback(it.index, q, 0, -1, AppMode::Browser);
+                    }
+                }
+            }
+            return;
         }
 
         if (currentTab_ == AppTab::Live) {
@@ -3137,7 +3530,10 @@ private:
             return;
         }
 
-        if (currentTab_ == AppTab::Lists) {
+        if (currentTab_ == AppTab::Catalog) {
+            rebuildCatalogStatsAndTrending();
+            catalogFocusTick_ = tabAnimStartTick_;
+        } else if (currentTab_ == AppTab::Lists) {
             // Left SaimoTV-inspired "Listas e conteúdo" card
             if (tx >= 24 && tx <= 650) {
                 if (tx >= 542 && tx <= 626 && ty >= 176 && ty <= 206) {
@@ -3216,7 +3612,7 @@ private:
             if (idx >= 0 && idx < count) {
                 focusPane_ = FocusPane::Items;
                 selectedItemIdx_ = idx;
-                if (currentTab_ == AppTab::Series) {
+                if ((currentTab_ == AppTab::Catalog && catalogSubView_ == CatalogSubView::Series)) {
                     openSeriesDetail(filteredSeriesIndices_[idx]);
                 } else {
                     startPlayback(filteredIndices_[idx], filteredIndices_, idx, -1, AppMode::Browser);
@@ -3313,7 +3709,7 @@ private:
         int tvX = 32 + text_.measureWidth(text_.title(), "HAJIN") + 2;
         text_.draw(text_.title(), "TV", tvX, 21, accent_);
 
-        // 7 Tabs with smooth sliding indicator + highlight sweep when passing through a tab!
+        // 6 Tabs with smooth sliding indicator + highlight sweep!
         double tabPulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
         Uint32 tabElapsed = now - tabAnimStartTick_;
         double tabSweep = (tabElapsed < 360) ? (static_cast<double>(tabElapsed) / 360.0) : -1.0;
@@ -3322,15 +3718,13 @@ private:
             AppTab t = static_cast<AppTab>(i);
             bool active = (currentTab_ == t);
             int tabX = tabPosX(i);
-            int tabW = 108;
+            int tabW = 120;
 
             fillRect(renderer_, tabX, 16, tabW, 42, active ? accentSoft_ : COL_PANEL);
             if (active) {
-                // Soft breathing aura inside active tab
                 Uint8 glowA = static_cast<Uint8>(26 + tabPulse * 28);
                 fillRect(renderer_, tabX + 1, 17, tabW - 2, 40,
                          SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
-                // Light sweep flash when entering this tab (especially noticeable on Series!)
                 if (tabSweep >= 0.0) {
                     int swX = tabX + static_cast<int>(tabSweep * (tabW - 18));
                     Uint8 swA = static_cast<Uint8>((1.0 - tabSweep) * 140.0);
@@ -3344,13 +3738,12 @@ private:
                        active ? COL_TEXT : COL_TEXT_MUTED, 0, true);
         }
 
-        // Smooth sliding underline bar beneath the active tab
         int indX = static_cast<int>(std::round(tabIndicatorX_));
-        fillRect(renderer_, indX, 55, 108, 4, accent_);
-        fillRect(renderer_, indX + 16, 54, 76, 2, accentBright_);
+        fillRect(renderer_, indX, 55, 120, 4, accent_);
+        fillRect(renderer_, indX + 18, 54, 84, 2, accentBright_);
 
         // Search box
-        int sx = 970, sy = 16, sw = 288, sh = 42;
+        int sx = 964, sy = 16, sw = 294, sh = 42;
         bool hasQuery = !searchQuery_.empty();
         fillRect(renderer_, sx, sy, sw, sh, hasQuery ? accentSoft_ : COL_PANEL);
         strokeRect(renderer_, sx, sy, sw, sh, hasQuery ? accentBright_ : COL_BORDER);
@@ -3375,7 +3768,9 @@ private:
             return;
         }
         renderTopBar(now);
-        if (currentTab_ == AppTab::Favorites) {
+        if (currentTab_ == AppTab::Catalog) {
+            renderCatalogTab(now);
+        } else if (currentTab_ == AppTab::Favorites) {
             renderFavoritesTab(now);
         } else if (currentTab_ == AppTab::History) {
             renderHistoryTab();
@@ -3383,9 +3778,299 @@ private:
             renderListsTab();
         } else if (currentTab_ == AppTab::Visual) {
             renderVisualTab();
-        } else {
-            renderMediaTab(now);
         }
+    }
+
+    // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
+    void renderCatalogTab(Uint32 now) {
+        Uint32 tabEl = now - tabAnimStartTick_;
+        double tabT = (tabEl < 260) ? easeOutCubic(static_cast<double>(tabEl) / 260.0) : 1.0;
+        int slideX = static_cast<int>((1.0 - tabT) * 24.0) * tabSlideDir_;
+        double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 240.0);
+
+        // 1. Header Banner: "Catálogo" + total titles count + description
+        int totalVod = movieCount_ + static_cast<int>(allSeries_.size());
+        text_.draw(text_.hero(), tr("Catálogo", "Catalog"), 28 + slideX, 82, COL_TEXT);
+        std::string totalTxt = std::to_string(totalVod) + tr(" títulos", " titles");
+        text_.draw(text_.small(), totalTxt, 28 + slideX, 118, accentBright_);
+        text_.draw(text_.small(),
+                   tr("Filmes, séries, animes, doramas, novelas e kids. Lançamentos, clássicos e produções completas.",
+                      "Movies, series, anime, dramas, novelas and kids. New releases, classics and complete shows."),
+                   148 + slideX, 118, COL_TEXT_MUTED, 1080);
+
+        // 2. Dark Horizontal Sub-Navigation Bar (Catálogo | Filmes | Séries | Animes | Doramas | Novelas | Kids + Buscar)
+        fillRect(renderer_, 28, 150, SCREEN_W - 56, 44, {16, 21, 33, 240});
+        strokeRect(renderer_, 28, 150, SCREEN_W - 56, 44, COL_BORDER);
+
+        int px = 38;
+        for (int i = 0; i < NUM_CATALOG_SUBS; ++i) {
+            auto sub = static_cast<CatalogSubView>(i);
+            bool active = (catalogSubView_ == sub);
+            int pw = 104;
+            fillRect(renderer_, px, 157, pw, 30, active ? COL_TEXT : SDL_Color{22, 29, 44, 220});
+            if (!active) strokeRect(renderer_, px, 157, pw, 30, COL_BORDER);
+            text_.draw(text_.small(), catalogSubLabel(sub), px + pw / 2, 163,
+                       active ? SDL_Color{10, 13, 20, 255} : COL_TEXT_MUTED, 0, true);
+            px += pw + 8;
+        }
+
+        // Inline search pill inside sub-bar
+        fillRect(renderer_, 990, 157, 250, 30, searchQuery_.empty() ? COL_PANEL : accentSoft_);
+        strokeRect(renderer_, 990, 157, 250, 30, searchQuery_.empty() ? COL_BORDER : accentBright_);
+        text_.draw(text_.small(),
+                   searchQuery_.empty() ? tr("Buscar título... [X]", "Search title... [X]") : searchQuery_,
+                   1002, 163, searchQuery_.empty() ? COL_TEXT_DIM : COL_TEXT, 226);
+
+        bool inHub = (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty());
+        if (inHub) {
+            // ROW 0: 6 Colorful Category Cards ("Categorias" — identical to On Demand screenshot!)
+            text_.draw(text_.body(), tr("Categorias", "Categories"), 28, 204, COL_TEXT);
+
+            struct CatCardSpec { const char* pt; const char* en; const char* icon; SDL_Color col; };
+            static const CatCardSpec specs[6] = {
+                {"Filmes",  "Movies",  "F", {  0, 210, 211, 255}},
+                {"Séries",  "Series",  "S", { 59, 130, 246, 255}},
+                {"Animes",  "Animes",  "A", {245, 158,  11, 255}},
+                {"Doramas", "Doramas", "D", {236,  72, 153, 255}},
+                {"Novelas", "Novelas", "N", {168,  85, 247, 255}},
+                {"Kids",    "Kids",    "K", { 34, 197,  94, 255}}
+            };
+
+            for (int i = 0; i < 6; ++i) {
+                int cx = 28 + i * 206;
+                int cy = 232;
+                int cw = 194;
+                int chH = 88;
+                bool sel = (catalogHubRow_ == 0 && catalogCatCardIdx_ == i);
+
+                if (sel) {
+                    cy -= 5;
+                    Uint8 glowA = static_cast<Uint8>(65 + pulse * 75);
+                    strokeRect(renderer_, cx - 3, cy - 3, cw + 6, chH + 6,
+                               SDL_Color{specs[i].col.r, specs[i].col.g, specs[i].col.b, glowA});
+                }
+
+                // Multi-panel stylized cinema backdrop inside each category card
+                fillRect(renderer_, cx, cy, cw, chH, sel ? COL_CARD_FOCUS : COL_SURFACE);
+                fillRect(renderer_, cx, cy, cw, 34,
+                         SDL_Color{specs[i].col.r, specs[i].col.g, specs[i].col.b, sel ? Uint8(65) : Uint8(32)});
+                strokeRect(renderer_, cx, cy, cw, chH, sel ? specs[i].col : COL_BORDER);
+                if (sel) fillRect(renderer_, cx, cy, cw, 3, specs[i].col);
+
+                // Round category badge icon
+                fillCircle(renderer_, cx + 28, cy + 54, 16, specs[i].col);
+                text_.draw(text_.body(), specs[i].icon, cx + 28, cy + 44, {10, 13, 20, 255}, 0, true);
+
+                text_.draw(text_.body(), isEn() ? specs[i].en : specs[i].pt, cx + 54, cy + 38, COL_TEXT, cw - 62);
+                std::string cnt = std::to_string(catCounts_[i]) + tr(" títulos", " titles");
+                text_.draw(text_.small(), cnt, cx + 54, cy + 61, COL_TEXT_MUTED, cw - 62);
+            }
+
+            // ROW 1: Continue Assistindo ("Continue watching" — vertical cards just like the screenshot!)
+            auto contList = getContinueWatchingIndices();
+            int nextRowY = 334;
+            if (!contList.empty()) {
+                text_.draw(text_.body(), tr("Continue assistindo", "Continue watching"), 28, nextRowY, COL_TEXT);
+                constexpr int visCont = 6;
+                int cardY = nextRowY + 26;
+                for (int i = 0; i < visCont; ++i) {
+                    int idx = catalogContScroll_ + i;
+                    if (idx >= static_cast<int>(contList.size())) break;
+                    const auto& e = history_[contList[idx]];
+                    bool sel = (catalogHubRow_ == 1 && catalogContIdx_ == idx);
+                    int cx = 28 + i * 206;
+                    int cy = cardY - (sel ? 6 : 0);
+                    int cw = 194;
+                    int chH = 136;
+
+                    if (sel) {
+                        strokeRect(renderer_, cx - 2, cy - 2, cw + 4, chH + 4, accentBright_);
+                    }
+                    fillRect(renderer_, cx, cy, cw, chH, sel ? COL_CARD_FOCUS : COL_CARD);
+                    strokeRect(renderer_, cx, cy, cw, chH, sel ? accent_ : COL_BORDER);
+
+                    // Top art + progress bar
+                    fillRect(renderer_, cx + 6, cy + 6, cw - 12, 74, sel ? accentSoft_ : COL_PANEL);
+                    if (sel) {
+                        fillCircle(renderer_, cx + cw / 2, cy + 43, 18, accent_);
+                        drawPlayIcon(renderer_, cx + cw / 2, cy + 43, 12, COL_TEXT);
+                    }
+                    if (e.durationSec > 0.0) {
+                        double frac = std::clamp(e.positionSec / e.durationSec, 0.0, 1.0);
+                        fillRect(renderer_, cx + 6, cy + 76, cw - 12, 4, {10, 13, 20, 220});
+                        fillRect(renderer_, cx + 6, cy + 76, static_cast<int>((cw - 12) * frac), 4, accent_);
+                    }
+
+                    std::string dispTitle = (!e.seriesName.empty()) ? e.seriesName : e.title;
+                    std::string dispSub = formatTimeSec(e.positionSec);
+                    if (e.category == hajin::MediaCategory::Series && e.episode > 0) {
+                        char epBuf[32];
+                        std::snprintf(epBuf, sizeof(epBuf), "%s%d E%02d • ",
+                                      tr("T", "S"), std::max(1, e.season), e.episode);
+                        dispSub = std::string(epBuf) + dispSub;
+                    }
+                    text_.draw(text_.small(), dispTitle, cx + 10, cy + 88, COL_TEXT, cw - 20);
+                    text_.draw(text_.small(), dispSub, cx + 10, cy + 109, accentBright_, cw - 20);
+                }
+                nextRowY = 504;
+            }
+
+            // ROW 2: Em alta ("Trending" — poster strip along bottom!)
+            text_.draw(text_.body(), tr("Em alta", "Trending"), 28, nextRowY, COL_TEXT);
+            if (catalogTrending_.empty()) {
+                text_.draw(text_.small(),
+                           tr("Carregue um catálogo na aba Config para ver os destaques aqui.",
+                              "Load a catalog in Config tab to see trending titles here."),
+                           28, nextRowY + 34, COL_TEXT_DIM);
+            } else {
+                constexpr int visTrend = 6;
+                int cardY = nextRowY + 26;
+                int cardH = std::min(168, SCREEN_H - 48 - cardY);
+                for (int i = 0; i < visTrend; ++i) {
+                    int idx = catalogTrendScroll_ + i;
+                    if (idx >= static_cast<int>(catalogTrending_.size())) break;
+                    const auto& it = catalogTrending_[idx];
+                    bool sel = (catalogHubRow_ == 2 && catalogTrendIdx_ == idx);
+                    int cx = 28 + i * 206;
+                    int cy = cardY - (sel ? 7 : 0);
+                    int cw = 194;
+
+                    if (sel) {
+                        Uint8 glowA = static_cast<Uint8>(60 + pulse * 70);
+                        strokeRect(renderer_, cx - 3, cy - 3, cw + 6, cardH + 6,
+                                   SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
+                    }
+                    fillRect(renderer_, cx, cy, cw, cardH, sel ? COL_CARD_FOCUS : COL_CARD);
+                    strokeRect(renderer_, cx, cy, cw, cardH, sel ? accentBright_ : COL_BORDER);
+
+                    int artH = std::max(54, cardH - 56);
+                    fillRect(renderer_, cx + 6, cy + 6, cw - 12, artH, sel ? accentSoft_ : COL_PANEL);
+                    if (sel) {
+                        fillCircle(renderer_, cx + cw / 2, cy + 6 + artH / 2, 18, accent_);
+                        drawPlayIcon(renderer_, cx + cw / 2, cy + 6 + artH / 2, 12, COL_TEXT);
+                    }
+
+                    std::string ttl = it.isSeries ? allSeries_[it.index].name : channels_[it.index].title;
+                    std::string grp = it.isSeries ? allSeries_[it.index].group : channels_[it.index].group;
+                    int bx = cx + 12;
+                    drawBadge(renderer_, text_,
+                              it.isSeries ? tr("SÉRIE", "SERIES") : tr("FILME", "MOVIE"),
+                              bx, cy + 12, it.isSeries ? accent_ : SDL_Color{0, 152, 168, 255}, COL_TEXT, bx);
+
+                    text_.draw(text_.small(), ttl, cx + 10, cy + artH + 12, COL_TEXT, cw - 20);
+                    text_.draw(text_.small(), grp, cx + 10, cy + artH + 32, sel ? accentBright_ : COL_TEXT_DIM, cw - 20);
+                }
+            }
+
+            renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
+                            "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
+                         "HajinTV v1.7.0");
+            return;
+        }
+
+        // SUB-CATEGORY / SEARCH RESULTS LIST VIEW
+        int listX = 28, listY = 204, listW = SCREEN_W - 56, listH = 466;
+        fillRect(renderer_, listX, listY, listW, listH, COL_SURFACE);
+        strokeRect(renderer_, listX, listY, listW, listH, accent_);
+
+        int totalItems = static_cast<int>(catalogSubItems_.size());
+        if (totalItems == 0) {
+            text_.draw(text_.heading(),
+                       tr("Nenhum título encontrado", "No titles found"),
+                       SCREEN_W / 2, listY + 190, COL_TEXT_MUTED, 0, true);
+            text_.draw(text_.small(),
+                       tr("Pressione [B] para voltar ao Catálogo ou [-] para limpar a busca.",
+                          "Press [B] to return to Catalog or [-] to clear search."),
+                       SCREEN_W / 2, listY + 226, COL_TEXT_DIM, 0, true);
+        } else {
+            constexpr int maxRows = 8;
+            int ry = listY + 10;
+            for (int i = 0; i < maxRows; ++i) {
+                int idx = catalogListScroll_ + i;
+                if (idx >= totalItems) break;
+                const auto& it = catalogSubItems_[idx];
+                bool sel = (idx == catalogListIdx_);
+
+                int rx = listX + 12, rw = listW - 32, rh = 50;
+                if (sel) {
+                    Uint8 glowA = static_cast<Uint8>(45 + pulse * 55);
+                    strokeRect(renderer_, rx - 2, ry - 2, rw + 4, rh + 4,
+                               SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
+                }
+                fillRect(renderer_, rx, ry, rw, rh, sel ? COL_CARD_FOCUS : COL_CARD);
+                strokeRect(renderer_, rx, ry, rw, rh, sel ? accentBright_ : COL_BORDER);
+                if (sel) {
+                    fillRect(renderer_, rx, ry, 5, rh, accent_);
+                    Uint32 fEl = now - seriesFocusTick_;
+                    if (fEl < 380) {
+                        double shT = static_cast<double>(fEl) / 380.0;
+                        int shX = rx + static_cast<int>(shT * (rw - 60));
+                        fillRect(renderer_, shX, ry, 60, rh,
+                                 SDL_Color{255, 255, 255, static_cast<Uint8>((1.0 - shT) * 70.0)});
+                    }
+                }
+
+                if (it.isSeries) {
+                    const auto& sg = allSeries_[it.index];
+                    int bx = rx + 16;
+                    drawBadge(renderer_, text_, tr("SÉRIE", "SERIES"), bx, ry + 14, accent_, COL_TEXT, bx);
+                    text_.draw(text_.body(), sg.name, bx + 4, ry + 6, COL_TEXT, rw - 340);
+                    std::string sub = sg.group + "  •  " +
+                                      std::to_string(sg.episodesLoaded ? sg.episodeIndices.size()
+                                                                       : static_cast<size_t>(sg.remoteEpisodeCount)) +
+                                      tr(" episódios", " episodes");
+                    text_.draw(text_.small(), sub, bx + 4, ry + 28, COL_TEXT_MUTED, rw - 340);
+
+                    int rbx = rx + rw - 210;
+                    if (isSeriesFavorite(sg)) {
+                        drawBadge(renderer_, text_, "★ FAV", rbx, ry + 14, {66, 52, 14, 255}, COL_GOLD, rbx);
+                    }
+                    drawBadge(renderer_, text_, tr("EPISÓDIOS", "EPISODES"), rbx, ry + 14, accentSoft_, COL_TEXT, rbx);
+                } else {
+                    const auto& ch = channels_[it.index];
+                    int bx = rx + 16;
+                    drawBadge(renderer_, text_, tr("FILME", "MOVIE"), bx, ry + 14, {0, 142, 158, 255}, COL_TEXT, bx);
+                    text_.draw(text_.body(), ch.title, bx + 4, ry + 6, COL_TEXT, rw - 340);
+                    text_.draw(text_.small(), ch.group, bx + 4, ry + 28, COL_TEXT_MUTED, rw - 340);
+
+                    int rbx = rx + rw - 220;
+                    const auto* hist = findHistoryByUrl(ch.url);
+                    if (hist) {
+                        if (hist->completed) {
+                            drawBadge(renderer_, text_, tr("✓ VISTO", "✓ SEEN"), rbx, ry + 14,
+                                      {20, 62, 42, 255}, COL_GREEN, rbx);
+                        } else if (hist->positionSec >= 5.0) {
+                            drawBadge(renderer_, text_, formatTimeSec(hist->positionSec), rbx, ry + 14,
+                                      accentSoft_, accentBright_, rbx);
+                            if (hist->durationSec > 0.0) {
+                                double frac = std::clamp(hist->positionSec / hist->durationSec, 0.0, 1.0);
+                                fillRect(renderer_, rx + 6, ry + rh - 3, rw - 12, 3, COL_PANEL);
+                                fillRect(renderer_, rx + 6, ry + rh - 3,
+                                         static_cast<int>((rw - 12) * frac), 3, accent_);
+                            }
+                        }
+                    }
+                    if (ch.isFavorite) {
+                        drawBadge(renderer_, text_, "★ FAV", rbx, ry + 14, {66, 52, 14, 255}, COL_GOLD, rbx);
+                    }
+                }
+
+                ry += 56;
+            }
+
+            if (totalItems > maxRows) {
+                int trackH = maxRows * 56 - 6;
+                int thumbH = std::max(28, (trackH * maxRows) / totalItems);
+                int maxScroll = totalItems - maxRows;
+                int thumbY = listY + 10 + ((trackH - thumbH) * catalogListScroll_) / std::max(1, maxScroll);
+                fillRect(renderer_, listX + listW - 12, listY + 10, 5, trackH, COL_PANEL);
+                fillRect(renderer_, listX + listW - 12, thumbY, 5, thumbH, accent_);
+            }
+        }
+
+        renderFooter(tr("[A] Abrir/Assistir   [Y] Favorito   [Esq/Dir] Página   [ZL/ZR] Categoria   [X] Buscar   [B] Voltar",
+                        "[A] Open/Watch   [Y] Favorite   [Left/Right] Page   [ZL/ZR] Category   [X] Search   [B] Back"),
+                     std::to_string(totalItems) + tr(" resultados", " results"));
     }
 
     // SaimoTV-inspired Live TV Tab: Live Video playing full-bleed behind translucent "Canais" drawer + bottom bar!
@@ -3796,7 +4481,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v1.6.0");
+                     "HajinTV v1.7.0");
     }
 
     void renderHistoryTab() {
@@ -3942,7 +4627,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.6.0");
+                     "HajinTV v1.7.0");
     }
 
     void renderVisualTab() {
@@ -4111,7 +4796,7 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.6.0");
+                     "HajinTV v1.7.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -4159,7 +4844,7 @@ private:
                    focusPane_ == FocusPane::Items ? accent_ : COL_BORDER);
 
         // Subtle luminous top sweep line when entering the Series tab!
-        if (currentTab_ == AppTab::Series && tabElapsed < 420) {
+        if ((currentTab_ == AppTab::Catalog && catalogSubView_ == CatalogSubView::Series) && tabElapsed < 420) {
             double st = easeOutCubic(static_cast<double>(tabElapsed) / 420.0);
             int lineW = static_cast<int>(mainW * st);
             fillRect(renderer_, mainX, mainY, lineW, 3, accent_);
@@ -4171,7 +4856,7 @@ private:
         }
         int itemCount = activeBrowserItemCount();
         std::string countInfo = std::to_string(itemCount) +
-                                (currentTab_ == AppTab::Series
+                                ((currentTab_ == AppTab::Catalog && catalogSubView_ == CatalogSubView::Series)
                                      ? tr(" séries", " series")
                                      : tr(" itens", " items"));
         if (!activePlaylistName_.empty()) {
@@ -4240,7 +4925,7 @@ private:
                     strokeRect(renderer_, cardX, cardY, cardW, cardH, COL_BORDER);
                 }
 
-                if (currentTab_ == AppTab::Series) {
+                if ((currentTab_ == AppTab::Catalog && catalogSubView_ == CatalogSubView::Series)) {
                     const auto& sg = allSeries_[filteredSeriesIndices_[idx]];
                     fillRect(renderer_, mainX + 26, iy + 22, 10, 10, accentBright_);
                     text_.draw(text_.body(), sg.name, mainX + 48, iy + 7, COL_TEXT, mainW - 280);
@@ -4313,7 +4998,7 @@ private:
             }
         }
 
-        std::string hints = (currentTab_ == AppTab::Series)
+        std::string hints = ((currentTab_ == AppTab::Catalog && catalogSubView_ == CatalogSubView::Series))
                                 ? tr("[A] Abrir Série   [Y] Favorito   [X] Pesquisar   [L/R] Abas   [+] Sair",
                                      "[A] Open Series   [Y] Favorite   [X] Search   [L/R] Tabs   [+] Exit")
                                 : tr("[A] Reproduzir   [Y] Favorito   [X] Pesquisar   [L/R] Abas   [+] Sair",
@@ -4683,7 +5368,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.6.0");
+                     "HajinTV v1.7.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -5067,8 +5752,23 @@ private:
 
     AppMode mode_ = AppMode::Browser;
     AppMode playerReturnMode_ = AppMode::Browser;
-    AppTab currentTab_ = AppTab::Movies;
+    AppTab currentTab_ = AppTab::Catalog;
     FocusPane focusPane_ = FocusPane::Groups;
+
+    // Unified Catalog ("Catálogo" / On Demand) state
+    CatalogSubView catalogSubView_ = CatalogSubView::Hub;
+    int catalogHubRow_ = 0; // 0 = Categories, 1 = Continue watching, 2 = Trending
+    int catalogCatCardIdx_ = 0;
+    int catCounts_[6] = {0, 0, 0, 0, 0, 0};
+    std::vector<CatalogItem> catalogTrending_;
+    int catalogTrendIdx_ = 0;
+    int catalogTrendScroll_ = 0;
+    int catalogContIdx_ = 0;
+    int catalogContScroll_ = 0;
+    std::vector<CatalogItem> catalogSubItems_;
+    int catalogListIdx_ = 0;
+    int catalogListScroll_ = 0;
+    Uint32 catalogFocusTick_ = 0;
 
     std::string searchQuery_;
     std::vector<std::pair<std::string, int>> groups_;
@@ -5134,7 +5834,7 @@ private:
     // UI Animation states (Splash intro, tab slide/sweep, series focus & cascade)
     bool splashActive_ = false;
     Uint32 splashStartTick_ = 0;
-    double tabIndicatorX_ = 172.0;
+    double tabIndicatorX_ = 178.0;
     Uint32 tabAnimStartTick_ = 0;
     int tabSlideDir_ = 1;
     Uint32 seriesFocusTick_ = 0;
