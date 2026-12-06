@@ -984,6 +984,7 @@ private:
             recountCategories();
             buildAllSeriesGroups();
             rebuildFavoritesView();
+            rebuildLiveView(true);
 
             if (currentTab_ == AppTab::Lists) {
                 if (movieCount_ > 0) currentTab_ = AppTab::Movies;
@@ -1181,7 +1182,121 @@ private:
         return false;
     }
 
+    void rebuildLiveView(bool resetCursor) {
+        std::string prevCat = (liveCatIdx_ >= 0 && liveCatIdx_ < static_cast<int>(liveCategories_.size()))
+                                  ? liveCategories_[liveCatIdx_]
+                                  : "";
+
+        std::map<std::string, int> grpMap;
+        for (const auto& ch : channels_) {
+            if (ch.category != hajin::MediaCategory::Live) continue;
+            grpMap[ch.group]++;
+        }
+
+        liveCategories_.clear();
+        liveCategories_.push_back(tr("Todos", "All"));
+        liveCategories_.push_back(tr("Favoritos", "Favorites"));
+        for (const auto& kv : grpMap) {
+            liveCategories_.push_back(kv.first);
+        }
+
+        if (resetCursor) {
+            liveCatIdx_ = 0;
+            liveCatScroll_ = 0;
+        } else {
+            liveCatIdx_ = 0;
+            for (size_t i = 0; i < liveCategories_.size(); ++i) {
+                if (liveCategories_[i] == prevCat) {
+                    liveCatIdx_ = static_cast<int>(i);
+                    break;
+                }
+            }
+        }
+        rebuildLiveFilteredChannels(resetCursor);
+    }
+
+    void rebuildLiveFilteredChannels(bool resetCursor) {
+        liveFilteredIndices_.clear();
+        std::string normQuery = hajin::normalizeSearch(searchQuery_);
+        bool onlyFavs = (liveCatIdx_ == 1);
+        std::string targetGrp = (liveCatIdx_ >= 2 && liveCatIdx_ < static_cast<int>(liveCategories_.size()))
+                                    ? liveCategories_[liveCatIdx_]
+                                    : "";
+
+        for (size_t i = 0; i < channels_.size(); ++i) {
+            const auto& ch = channels_[i];
+            if (ch.category != hajin::MediaCategory::Live) continue;
+            if (onlyFavs && !ch.isFavorite) continue;
+            if (!targetGrp.empty() && ch.group != targetGrp) continue;
+            if (!normQuery.empty() &&
+                hajin::normalizeSearch(ch.title).find(normQuery) == std::string::npos &&
+                hajin::normalizeSearch(ch.group).find(normQuery) == std::string::npos) {
+                continue;
+            }
+            liveFilteredIndices_.push_back(i);
+        }
+
+        if (resetCursor) {
+            liveSelectedIdx_ = 0;
+            liveScroll_ = 0;
+        } else if (liveSelectedIdx_ >= static_cast<int>(liveFilteredIndices_.size())) {
+            liveSelectedIdx_ = std::max(0, static_cast<int>(liveFilteredIndices_.size()) - 1);
+        }
+        clampLiveScroll();
+    }
+
+    void clampLiveScroll() {
+        constexpr int maxVisible = 9;
+        if (liveSelectedIdx_ < liveScroll_) liveScroll_ = liveSelectedIdx_;
+        if (liveSelectedIdx_ >= liveScroll_ + maxVisible) {
+            liveScroll_ = liveSelectedIdx_ - maxVisible + 1;
+        }
+        if (liveScroll_ < 0) liveScroll_ = 0;
+        if (liveCatIdx_ < liveCatScroll_) liveCatScroll_ = liveCatIdx_;
+        if (liveCatIdx_ >= liveCatScroll_ + 3) liveCatScroll_ = liveCatIdx_ - 2;
+        if (liveCatScroll_ < 0) liveCatScroll_ = 0;
+    }
+
+    void startLiveInlineChannel(int filteredPos, int sourceIndex) {
+        if (filteredPos < 0 || filteredPos >= static_cast<int>(liveFilteredIndices_.size())) return;
+        size_t chIdx = liveFilteredIndices_[filteredPos];
+        const auto& ch = channels_[chIdx];
+
+        liveSelectedIdx_ = filteredPos;
+        clampLiveScroll();
+        livePlayingChannelIdx_ = static_cast<int>(chIdx);
+        liveInlinePlaying_ = true;
+        playingChannelSnapshot_ = ch;
+        liveHudUntil_ = SDL_GetTicks() + 4500;
+
+        std::vector<std::string> allUrls;
+        allUrls.push_back(ch.url);
+        for (const auto& fb : ch.fallbackUrls) {
+            if (!fb.empty() && fb != ch.url) allUrls.push_back(fb);
+        }
+        int totalSrc = static_cast<int>(allUrls.size());
+        if (totalSrc <= 0) return;
+        liveActiveSourceIdx_ = ((sourceIndex % totalSrc) + totalSrc) % totalSrc;
+        liveTotalSources_ = totalSrc;
+
+        std::string primary = allUrls[liveActiveSourceIdx_];
+        std::vector<std::string> fallbacks;
+        for (int i = 1; i < totalSrc; ++i) {
+            fallbacks.push_back(allUrls[(liveActiveSourceIdx_ + i) % totalSrc]);
+        }
+
+        std::string effUa = !ch.userAgent.empty() ? ch.userAgent : config_.defaultUserAgent;
+        std::string effRef = !ch.referer.empty() ? ch.referer : config_.defaultReferer;
+        player_.open(primary, effUa, effRef, ch.title, ch.group, true, false, 0.0, fallbacks);
+        hajin::upsertWatchHistory(history_, ch, 0.0, 0.0);
+        rebuildHistoryLookup();
+    }
+
     void rebuildView(bool resetSelection) {
+        if (currentTab_ == AppTab::Live) {
+            rebuildLiveView(resetSelection);
+            return;
+        }
         if (currentTab_ == AppTab::History) {
             rebuildFilteredHistory();
             return;
@@ -1879,6 +1994,14 @@ private:
 
     void switchTab(AppTab newTab) {
         if (currentTab_ == newTab) return;
+        // Stop live inline background playback cleanly when leaving the Live tab
+        if (currentTab_ == AppTab::Live && liveInlinePlaying_) {
+            saveCurrentPlaybackProgress(false);
+            player_.stop();
+            liveInlinePlaying_ = false;
+            liveFullscreen_ = false;
+            liveSidebarOpen_ = true;
+        }
         tabSlideDir_ = (static_cast<int>(newTab) > static_cast<int>(currentTab_)) ? 1 : -1;
         currentTab_ = newTab;
         tabAnimStartTick_ = SDL_GetTicks();
@@ -1894,6 +2017,13 @@ private:
         } else if (currentTab_ == AppTab::Favorites) {
             rebuildFavoritesView();
             favFocusTick_ = tabAnimStartTick_;
+        } else if (currentTab_ == AppTab::Live) {
+            liveSidebarOpen_ = true;
+            liveFullscreen_ = false;
+            rebuildLiveView(false);
+            if (!liveFilteredIndices_.empty() && !liveInlinePlaying_) {
+                startLiveInlineChannel(liveSelectedIdx_, 0);
+            }
         } else {
             rebuildView(true);
             focusPane_ = (activeBrowserItemCount() == 0) ? FocusPane::Groups : FocusPane::Items;
@@ -1989,6 +2119,104 @@ private:
                     text_.clearCache();
                     setToast(tr("Idioma alterado para Português (Brasil)",
                                 "Language changed to English (US)"), 2500);
+                }
+            }
+            return true;
+        }
+
+        // SaimoTV-inspired Live TV Tab (live video playing behind translucent Canais sidebar + bottom bar!)
+        if (currentTab_ == AppTab::Live) {
+            if (kDown || kDir) liveHudUntil_ = SDL_GetTicks() + 4500;
+
+            if (liveFullscreen_) {
+                if (kDown & HidNpadButton_B) {
+                    liveFullscreen_ = false;
+                    liveSidebarOpen_ = true;
+                    return true;
+                }
+                if (kDir & HidNpadButton_AnyUp) {
+                    if (!liveFilteredIndices_.empty() && liveSelectedIdx_ > 0) {
+                        startLiveInlineChannel(liveSelectedIdx_ - 1, 0);
+                    }
+                    return true;
+                }
+                if (kDir & HidNpadButton_AnyDown) {
+                    if (!liveFilteredIndices_.empty() &&
+                        liveSelectedIdx_ + 1 < static_cast<int>(liveFilteredIndices_.size())) {
+                        startLiveInlineChannel(liveSelectedIdx_ + 1, 0);
+                    }
+                    return true;
+                }
+                if (kDown & HidNpadButton_A) {
+                    player_.togglePause();
+                    return true;
+                }
+                if (kDown & HidNpadButton_Y && livePlayingChannelIdx_ >= 0) {
+                    toggleFavoriteAt(static_cast<size_t>(livePlayingChannelIdx_));
+                    return true;
+                }
+                if (kDown & HidNpadButton_Minus && liveTotalSources_ > 1) {
+                    startLiveInlineChannel(liveSelectedIdx_, liveActiveSourceIdx_ + 1);
+                    setToast(std::string(tr("Fonte ", "Source ")) +
+                             std::to_string(liveActiveSourceIdx_ + 1) + "/" +
+                             std::to_string(liveTotalSources_), 1800);
+                    return true;
+                }
+                return true;
+            }
+
+            if ((kDown & HidNpadButton_ZL) || (kDir & HidNpadButton_AnyLeft)) {
+                if (!liveCategories_.empty()) {
+                    liveCatIdx_ = (liveCatIdx_ + static_cast<int>(liveCategories_.size()) - 1) %
+                                  static_cast<int>(liveCategories_.size());
+                    rebuildLiveFilteredChannels(true);
+                }
+                return true;
+            }
+            if ((kDown & HidNpadButton_ZR) || (kDir & HidNpadButton_AnyRight)) {
+                if (!liveCategories_.empty()) {
+                    liveCatIdx_ = (liveCatIdx_ + 1) % static_cast<int>(liveCategories_.size());
+                    rebuildLiveFilteredChannels(true);
+                }
+                return true;
+            }
+
+            int liveCnt = static_cast<int>(liveFilteredIndices_.size());
+            if (liveCnt > 0) {
+                if (kDir & HidNpadButton_AnyUp) {
+                    liveSelectedIdx_ = std::max(0, liveSelectedIdx_ - 1);
+                    clampLiveScroll();
+                } else if (kDir & HidNpadButton_AnyDown) {
+                    liveSelectedIdx_ = std::min(liveCnt - 1, liveSelectedIdx_ + 1);
+                    clampLiveScroll();
+                }
+
+                if (kDown & HidNpadButton_A) {
+                    size_t chosenIdx = liveFilteredIndices_[liveSelectedIdx_];
+                    if (liveInlinePlaying_ && static_cast<int>(chosenIdx) == livePlayingChannelIdx_) {
+                        liveFullscreen_ = true;
+                        liveSidebarOpen_ = false;
+                    } else {
+                        startLiveInlineChannel(liveSelectedIdx_, 0);
+                    }
+                } else if (kDown & HidNpadButton_Y) {
+                    toggleFavoriteAt(liveFilteredIndices_[liveSelectedIdx_]);
+                    if (liveCatIdx_ == 1) rebuildLiveFilteredChannels(false);
+                } else if (kDown & HidNpadButton_B) {
+                    if (liveInlinePlaying_) {
+                        liveFullscreen_ = true;
+                        liveSidebarOpen_ = false;
+                    }
+                } else if (kDown & HidNpadButton_Minus) {
+                    if (liveInlinePlaying_ && liveTotalSources_ > 1) {
+                        startLiveInlineChannel(liveSelectedIdx_, liveActiveSourceIdx_ + 1);
+                        setToast(std::string(tr("Fonte ", "Source ")) +
+                                 std::to_string(liveActiveSourceIdx_ + 1) + "/" +
+                                 std::to_string(liveTotalSources_), 1800);
+                    } else if (!searchQuery_.empty()) {
+                        searchQuery_.clear();
+                        rebuildLiveFilteredChannels(true);
+                    }
                 }
             }
             return true;
@@ -2754,6 +2982,90 @@ private:
             }
         }
 
+        if (currentTab_ == AppTab::Live) {
+            liveHudUntil_ = now + 4500;
+            if (liveFullscreen_) {
+                if (ty >= 664 && tx <= 96) {
+                    liveFullscreen_ = false;
+                    liveSidebarOpen_ = true;
+                } else if (ty >= 664 && tx >= 96 && tx <= 170) {
+                    player_.togglePause();
+                } else if (ty >= 664 && tx >= 170 && tx <= 235) {
+                    if (!liveFilteredIndices_.empty() &&
+                        liveSelectedIdx_ + 1 < static_cast<int>(liveFilteredIndices_.size())) {
+                        startLiveInlineChannel(liveSelectedIdx_ + 1, 0);
+                    }
+                } else if (ty >= 664 && tx >= 300 && tx <= 420 && liveTotalSources_ > 1) {
+                    startLiveInlineChannel(liveSelectedIdx_, liveActiveSourceIdx_ + 1);
+                } else if (ty > 74 && ty < 664) {
+                    liveFullscreen_ = false;
+                    liveSidebarOpen_ = true;
+                }
+                return;
+            }
+
+            if (tx >= 14 && tx <= 338 && ty >= 82 && ty <= 656) {
+                if (ty >= 118 && ty <= 156) {
+                    triggerSearchKeyboard();
+                    return;
+                }
+                if (ty >= 158 && ty <= 194) {
+                    int px = 26;
+                    for (int i = liveCatScroll_; i < static_cast<int>(liveCategories_.size()); ++i) {
+                        int pw = std::min(110, text_.measureWidth(text_.small(), liveCategories_[i]) + 22);
+                        if (px + pw > 330) break;
+                        if (tx >= px && tx <= px + pw) {
+                            liveCatIdx_ = i;
+                            rebuildLiveFilteredChannels(true);
+                            return;
+                        }
+                        px += pw + 6;
+                    }
+                    return;
+                }
+                if (ty >= 204 && ty <= 650) {
+                    int rel = (ty - 204) / 49;
+                    int idx = liveScroll_ + rel;
+                    if (idx >= 0 && idx < static_cast<int>(liveFilteredIndices_.size())) {
+                        size_t chIdx = liveFilteredIndices_[idx];
+                        if (liveInlinePlaying_ && static_cast<int>(chIdx) == livePlayingChannelIdx_) {
+                            liveFullscreen_ = true;
+                            liveSidebarOpen_ = false;
+                        } else {
+                            startLiveInlineChannel(idx, 0);
+                        }
+                    }
+                }
+                return;
+            }
+
+            if (ty >= 666) {
+                if (tx >= 18 && tx <= 74) {
+                    liveFullscreen_ = !liveFullscreen_;
+                    liveSidebarOpen_ = !liveFullscreen_;
+                } else if (tx >= 82 && tx <= 134) {
+                    player_.togglePause();
+                } else if (tx >= 140 && tx <= 192) {
+                    if (!liveFilteredIndices_.empty() &&
+                        liveSelectedIdx_ + 1 < static_cast<int>(liveFilteredIndices_.size())) {
+                        startLiveInlineChannel(liveSelectedIdx_ + 1, 0);
+                    }
+                } else if (tx >= 280 && tx <= 400 && liveTotalSources_ > 1) {
+                    startLiveInlineChannel(liveSelectedIdx_, liveActiveSourceIdx_ + 1);
+                } else if (tx >= 1110 && tx <= 1260 && liveInlinePlaying_) {
+                    liveFullscreen_ = true;
+                    liveSidebarOpen_ = false;
+                }
+                return;
+            }
+
+            if (tx > 350 && ty > 74 && ty < 664 && liveInlinePlaying_) {
+                liveFullscreen_ = true;
+                liveSidebarOpen_ = false;
+            }
+            return;
+        }
+
         if (currentTab_ == AppTab::Favorites) {
             if (!favoriteItems_.empty() && selectedFavIdx_ < static_cast<int>(favoriteItems_.size()) &&
                 ty >= 210 && ty <= 258) {
@@ -3058,6 +3370,10 @@ private:
     }
 
     void renderBrowser(Uint32 now) {
+        if (currentTab_ == AppTab::Live) {
+            renderLiveTvTab(now);
+            return;
+        }
         renderTopBar(now);
         if (currentTab_ == AppTab::Favorites) {
             renderFavoritesTab(now);
@@ -3069,6 +3385,209 @@ private:
             renderVisualTab();
         } else {
             renderMediaTab(now);
+        }
+    }
+
+    // SaimoTV-inspired Live TV Tab: Live Video playing full-bleed behind translucent "Canais" drawer + bottom bar!
+    void renderLiveTvTab(Uint32 now) {
+        SDL_Rect fullRect{0, 0, SCREEN_W, SCREEN_H};
+        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {5, 7, 12, 255});
+
+        bool renderedVideo = false;
+        hajin::PlayerState st = player_.state();
+        hajin::StreamInfo info = player_.getInfo();
+        if (liveInlinePlaying_) {
+            renderedVideo = player_.render(renderer_, fullRect, aspectMode_);
+        }
+
+        if (!renderedVideo) {
+            int centerAreaX = liveFullscreen_ ? (SCREEN_W / 2) : 810;
+            if (liveInlinePlaying_ && st == hajin::PlayerState::Opening) {
+                fillRect(renderer_, centerAreaX - 240, 290, 480, 140, {12, 16, 26, 225});
+                strokeRect(renderer_, centerAreaX - 240, 290, 480, 140, accent_);
+                int dots = (now / 320) % 4;
+                std::string ld = std::string(tr("Sintonizando canal", "Tuning channel")) +
+                                 std::string(static_cast<size_t>(dots), '.');
+                text_.draw(text_.heading(), ld, centerAreaX, 322, accentBright_, 0, true);
+                text_.draw(text_.body(), info.title, centerAreaX, 366, COL_TEXT, 440, true);
+            } else if (liveInlinePlaying_ && st == hajin::PlayerState::Error) {
+                fillRect(renderer_, centerAreaX - 260, 285, 520, 155, {24, 15, 22, 235});
+                strokeRect(renderer_, centerAreaX - 260, 285, 520, 155, COL_LIVE_RED);
+                text_.draw(text_.heading(), tr("Sinal indisponível", "Stream unavailable"),
+                           centerAreaX, 312, COL_LIVE_RED, 0, true);
+                text_.draw(text_.small(), info.errorMessage, centerAreaX, 354, COL_TEXT_MUTED, 480, true);
+                text_.draw(text_.small(),
+                           liveTotalSources_ > 1
+                               ? tr("Pressione [-] para tentar outra fonte ou escolha outro canal",
+                                    "Press [-] to try another source or select another channel")
+                               : tr("Escolha outro canal na lista à esquerda",
+                                    "Select another channel from the list on the left"),
+                           centerAreaX, 392, accentBright_, 480, true);
+            } else if (!liveInlinePlaying_) {
+                text_.draw(text_.heading(),
+                           liveFilteredIndices_.empty()
+                               ? tr("Nenhum canal ao vivo carregado", "No live channels loaded")
+                               : tr("Selecione um canal na lista ao lado", "Select a channel on the left"),
+                           centerAreaX, 336, COL_TEXT_MUTED, 0, true);
+            }
+        }
+
+        bool showFsHud = (now < liveHudUntil_) || (st == hajin::PlayerState::Paused);
+        if (!liveFullscreen_) {
+            renderTopBar(now);
+        } else if (showFsHud && livePlayingChannelIdx_ >= 0 &&
+                   livePlayingChannelIdx_ < static_cast<int>(channels_.size())) {
+            const auto& ch = channels_[livePlayingChannelIdx_];
+            fillRect(renderer_, 0, 0, SCREEN_W, 70, {8, 11, 18, 195});
+            int bx = 24;
+            drawBadge(renderer_, text_, tr("● AGORA", "● LIVE"), bx, 18, COL_LIVE_RED, COL_TEXT, bx);
+            text_.draw(text_.heading(), ch.title, bx + 4, 16, COL_TEXT, 660);
+            text_.draw(text_.small(), ch.group, 24, 46, COL_TEXT_MUTED, 600);
+            std::string fsHint = tr("[B] Mostrar Canais   [Cima/Baixo] Trocar Canal   [-] Trocar Fonte",
+                                    "[B] Show Channels   [Up/Down] Switch Channel   [-] Switch Source");
+            int fhw = text_.measureWidth(text_.small(), fsHint);
+            text_.draw(text_.small(), fsHint, SCREEN_W - 24 - fhw, 24, COL_TEXT_MUTED);
+        }
+
+        // Left Translucent "Canais" Drawer (EXACTLY like the SaimoTV screenshot!)
+        if (!liveFullscreen_ && liveSidebarOpen_) {
+            const int sx = 14, sy = 82, sw = 326, sh = 576;
+            fillRect(renderer_, sx, sy, sw, sh, {11, 14, 22, 232});
+            strokeRect(renderer_, sx, sy, sw, sh, {46, 58, 86, 210});
+
+            text_.draw(text_.title(), tr("Canais", "Channels"), sx + 16, sy + 12, COL_TEXT);
+            int totalCh = static_cast<int>(liveFilteredIndices_.size());
+            int curNum = (totalCh > 0) ? (liveSelectedIdx_ + 1) : 0;
+            std::string totStr = " / " + std::to_string(totalCh);
+            std::string curStr = std::to_string(curNum);
+            int totW = text_.measureWidth(text_.small(), totStr);
+            int curW = text_.measureWidth(text_.small(), curStr);
+            text_.draw(text_.small(), totStr, sx + sw - 16 - totW, sy + 20, COL_TEXT_DIM);
+            text_.draw(text_.small(), curStr, sx + sw - 16 - totW - curW, sy + 20, accentBright_);
+
+            fillRect(renderer_, sx + 12, sy + 46, sw - 24, 30, {22, 28, 42, 235});
+            strokeRect(renderer_, sx + 12, sy + 46, sw - 24, 30, COL_BORDER);
+            std::string sTxt = searchQuery_.empty()
+                                   ? tr("Buscar canal... [X]", "Search channel... [X]")
+                                   : searchQuery_;
+            text_.draw(text_.small(), sTxt, sx + 22, sy + 52,
+                       searchQuery_.empty() ? COL_TEXT_DIM : COL_TEXT, sw - 44);
+
+            int px = sx + 12;
+            int py = sy + 84;
+            for (int i = liveCatScroll_; i < static_cast<int>(liveCategories_.size()); ++i) {
+                bool active = (i == liveCatIdx_);
+                std::string lbl = liveCategories_[i];
+                int pw = std::min(112, text_.measureWidth(text_.small(), lbl) + 20);
+                if (px + pw > sx + sw - 10) break;
+                fillRect(renderer_, px, py, pw, 26, active ? COL_TEXT : SDL_Color{26, 33, 49, 230});
+                if (!active) strokeRect(renderer_, px, py, pw, 26, COL_BORDER);
+                text_.draw(text_.small(), lbl, px + pw / 2, py + 4,
+                           active ? SDL_Color{10, 13, 20, 255} : COL_TEXT_MUTED, pw - 8, true);
+                px += pw + 6;
+            }
+
+            constexpr int maxVisible = 9;
+            int rowY = sy + 120;
+            for (int i = 0; i < maxVisible; ++i) {
+                int idx = liveScroll_ + i;
+                if (idx >= totalCh) break;
+                size_t chIdx = liveFilteredIndices_[idx];
+                const auto& ch = channels_[chIdx];
+                bool sel = (idx == liveSelectedIdx_);
+                bool playingNow = liveInlinePlaying_ && (static_cast<int>(chIdx) == livePlayingChannelIdx_);
+
+                if (sel) {
+                    fillRect(renderer_, sx + 10, rowY, sw - 20, 46, {24, 36, 52, 235});
+                    strokeRect(renderer_, sx + 10, rowY, sw - 20, 46, accent_);
+                    fillRect(renderer_, sx + 10, rowY, 4, 46, accentBright_);
+                } else if (playingNow) {
+                    fillRect(renderer_, sx + 10, rowY, sw - 20, 46, {18, 26, 40, 210});
+                }
+
+                char numBuf[12];
+                std::snprintf(numBuf, sizeof(numBuf), "%d", idx + 1);
+                text_.draw(text_.small(), numBuf, sx + 18, rowY + 14,
+                           (sel || playingNow) ? accentBright_ : COL_TEXT_DIM);
+
+                int icx = sx + 64, icy = rowY + 23;
+                fillCircle(renderer_, icx, icy, 14, sel ? accentSoft_ : COL_PANEL);
+                strokeCircle(renderer_, icx, icy, 14, 1, (sel || playingNow) ? accent_ : COL_BORDER);
+                std::string initTxt = ch.title.size() >= 2 ? ch.title.substr(0, 2) : ch.title;
+                text_.draw(text_.small(), initTxt, icx, icy - 9, COL_TEXT, 0, true);
+
+                text_.draw(text_.small(), ch.title, sx + 86, rowY + 6, COL_TEXT, sw - 122);
+                text_.draw(text_.small(),
+                           playingNow ? tr("Ao vivo agora", "Live now") : ch.group,
+                           sx + 86, rowY + 23,
+                           playingNow ? accentBright_ : COL_TEXT_DIM, sw - 122);
+
+                fillRect(renderer_, sx + 86, rowY + 41, sw - 112, 2, {34, 44, 66, 200});
+                fillRect(renderer_, sx + 86, rowY + 41,
+                         playingNow ? (sw - 112) : ((sw - 112) / 3), 2,
+                         (sel || playingNow) ? accent_ : SDL_Color{70, 92, 128, 180});
+
+                if (ch.isFavorite) {
+                    text_.draw(text_.small(), "★", sx + sw - 28, rowY + 13, COL_GOLD);
+                }
+
+                rowY += 49;
+            }
+        }
+
+        // Bottom SaimoTV Live Control Bar
+        if (!liveFullscreen_ || showFsHud) {
+            fillRect(renderer_, 0, SCREEN_H - 54, SCREEN_W, 54, {9, 12, 19, 228});
+            fillRect(renderer_, 0, SCREEN_H - 54, SCREEN_W, 1, COL_BORDER);
+
+            fillRect(renderer_, 18, SCREEN_H - 42, 48, 30, !liveFullscreen_ ? accentSoft_ : COL_PANEL);
+            strokeRect(renderer_, 18, SCREEN_H - 42, 48, 30, !liveFullscreen_ ? accent_ : COL_BORDER);
+            fillRect(renderer_, 32, SCREEN_H - 34, 20, 2, COL_TEXT);
+            fillRect(renderer_, 32, SCREEN_H - 28, 20, 2, COL_TEXT);
+            fillRect(renderer_, 32, SCREEN_H - 22, 20, 2, COL_TEXT);
+
+            fillRect(renderer_, 76, SCREEN_H - 42, 46, 30, COL_PANEL);
+            strokeRect(renderer_, 76, SCREEN_H - 42, 46, 30, COL_BORDER);
+            if (st == hajin::PlayerState::Paused) drawPlayIcon(renderer_, 99, SCREEN_H - 27, 12, COL_TEXT);
+            else drawPauseIcon(renderer_, 99, SCREEN_H - 27, 12, COL_TEXT);
+
+            fillRect(renderer_, 130, SCREEN_H - 42, 46, 30, COL_PANEL);
+            strokeRect(renderer_, 130, SCREEN_H - 42, 46, 30, COL_BORDER);
+            text_.draw(text_.small(), ">>", 153, SCREEN_H - 36, COL_TEXT, 0, true);
+
+            int bx = 192;
+            std::string qual = (info.height > 0) ? (std::to_string(info.height) + "p") : "HD";
+            drawBadge(renderer_, text_, qual, bx, SCREEN_H - 38, COL_PANEL, COL_TEXT, bx);
+
+            std::string srcBadge = std::string(tr("Fonte ", "Src ")) +
+                                   std::to_string(liveActiveSourceIdx_ + 1) + "/" +
+                                   std::to_string(std::max(1, liveTotalSources_));
+            drawBadge(renderer_, text_, srcBadge, bx, SCREEN_H - 38, COL_PANEL, COL_TEXT_MUTED, bx);
+
+            drawBadge(renderer_, text_, tr("● AO VIVO", "● LIVE"), bx, SCREEN_H - 38,
+                      {18, 56, 40, 255}, COL_GREEN, bx);
+
+            std::string volTxt = player_.isMuted()
+                                     ? tr("Mudo", "Muted")
+                                     : (std::to_string(player_.volumePercent()) + "%");
+            text_.draw(text_.small(), volTxt, bx + 8, SCREEN_H - 35, COL_TEXT_MUTED);
+            int vbX = bx + 56, vbY = SCREEN_H - 28, vbW = 76;
+            fillRect(renderer_, vbX, vbY, vbW, 4, COL_PANEL);
+            fillRect(renderer_, vbX, vbY, (vbW * (player_.isMuted() ? 0 : player_.volumePercent())) / 100, 4, COL_TEXT);
+
+            std::string rHint = liveFullscreen_
+                                    ? tr("[B] Canais   [Cima/Baixo] Zapping   [-] Fonte",
+                                         "[B] Channels   [Up/Down] Zap   [-] Source")
+                                    : tr("[A] Assistir/Tela Cheia   [ZL/ZR] Categoria   [Y] Fav   [-] Fonte",
+                                         "[A] Watch/Fullscreen   [ZL/ZR] Category   [Y] Fav   [-] Source");
+            int rhw = text_.measureWidth(text_.small(), rHint);
+            text_.draw(text_.small(), rHint, SCREEN_W - 156 - rhw, SCREEN_H - 35, COL_TEXT_DIM);
+
+            fillRect(renderer_, SCREEN_W - 140, SCREEN_H - 42, 122, 30, accentSoft_);
+            strokeRect(renderer_, SCREEN_W - 140, SCREEN_H - 42, 122, 30, accent_);
+            text_.draw(text_.small(),
+                       liveFullscreen_ ? tr("Canais [B]", "List [B]") : tr("Tela Cheia", "Fullscreen"),
+                       SCREEN_W - 79, SCREEN_H - 35, COL_TEXT, 0, true);
         }
     }
 
@@ -3277,7 +3796,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v1.5.0");
+                     "HajinTV v1.6.0");
     }
 
     void renderHistoryTab() {
@@ -3423,7 +3942,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.5.0");
+                     "HajinTV v1.6.0");
     }
 
     void renderVisualTab() {
@@ -3592,7 +4111,7 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.5.0");
+                     "HajinTV v1.6.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -4164,7 +4683,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.5.0");
+                     "HajinTV v1.6.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -4564,6 +5083,21 @@ private:
     int selectedListAction_ = 0;
     int selectedListIdx_ = 0;
     int listScroll_ = 0;
+
+    // SaimoTV-style Live TV inline player + translucent Canais sidebar state
+    std::vector<std::string> liveCategories_;
+    std::vector<size_t> liveFilteredIndices_;
+    int liveCatIdx_ = 0;
+    int liveCatScroll_ = 0;
+    int liveSelectedIdx_ = 0;
+    int liveScroll_ = 0;
+    int livePlayingChannelIdx_ = -1;
+    int liveActiveSourceIdx_ = 0;
+    int liveTotalSources_ = 1;
+    bool liveInlinePlaying_ = false;
+    bool liveSidebarOpen_ = true;
+    bool liveFullscreen_ = false;
+    Uint32 liveHudUntil_ = 0;
 
     // Series detail & Prime Video episodes drawer state
     int activeSeriesIdx_ = -1;

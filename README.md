@@ -4,6 +4,9 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Aba Ao Vivo estilo SaimoTV (`Ao Vivo` / `Live TV`)**:
+  - Reprodução do canal ao vivo ao fundo em tempo real com **painel lateral translúcido `Canais`** sobreposto à esquerda (contador `atual / total`, busca rápida `[X]`, pílulas de categoria `Todos`, `Favoritos`, `TV Aberta`, `Filmes`, `Esportes`, etc., e lista numerada de canais).
+  - **Barra inferior clean** com alternância de lista/tela cheia, Play/Pause, próximo canal, qualidade (`720p`/`1080p`), seletor de **`Fonte 1/N`** (`[-]`), indicador **`● AO VIVO`** e volume.
 - **Aba Favoritos estilo Streaming (`Favoritos` / `Favorites`)**:
   - Banner Hero cinematográfico no topo com detalhes da série, filme ou canal focado + contador (`X canais • Y filmes e séries`) e filtros em pílulas (**Tudo**, **Canais**, **Filmes e séries**).
   - Grade/fileira de **pôsteres verticais** com elevação animada, barrinha de progresso e suporte completo a **favoritar séries inteiras** (`[Y]` na lista de Séries ou botão `★ Favoritar Série` na página da Série).
