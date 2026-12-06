@@ -3789,34 +3789,6 @@ private:
         }
 
         // Feedback / Rating Tab ("Avaliar")
-        if (currentTab_ == AppTab::Updates) {
-            if (tx >= 54 && tx <= 370 && ty >= 432 && ty <= 492) {
-                if (updatePhase_ == UpdatePhase::UpdateAvailable) {
-                    updateModalOpen_ = true;
-                    updateModalBtn_ = 1;
-                } else if (updatePhase_ != UpdatePhase::Checking && updatePhase_ != UpdatePhase::Downloading) {
-                    startUpdateCheck(true);
-                }
-                return;
-            }
-            if (tx >= 386 && tx <= 684 && ty >= 432 && ty <= 492) {
-                switchTab(AppTab::WhatsNew);
-                return;
-            }
-            return;
-        }
-
-        if (currentTab_ == AppTab::WhatsNew) {
-            if (tx >= 24 && tx <= 334 && ty >= 126 && ty <= 648) {
-                int rel = (ty - 130) / 72;
-                int idx = whatsNewScroll_ + rel;
-                if (idx >= 0 && idx < static_cast<int>(releaseHistory_.size())) {
-                    whatsNewSelectedIdx_ = idx;
-                }
-            }
-            return;
-        }
-
         if (currentTab_ == AppTab::Feedback) {
             if (kDown & HidNpadButton_Minus) {
                 openFeedbackWebhookKeyboard();
