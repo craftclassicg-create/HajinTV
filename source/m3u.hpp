@@ -65,10 +65,29 @@ struct SaimoSeriesRef {
     std::string group;
 };
 
+struct EpgProgram {
+    int64_t startUnix = 0;
+    int64_t endUnix = 0;
+    std::string title;
+    std::string desc;
+};
+
+struct LiveSportEvent {
+    std::string title;
+    std::string teamA;
+    std::string teamB;
+    std::string league;
+    std::string channelName;
+    size_t channelIndex = 0;
+    int64_t startUnix = 0;
+    int64_t endUnix = 0;
+};
+
 struct SaimoVodIndex {
     std::string baseUrl;
     std::unordered_map<int, std::string> baseUrls;
     std::vector<SaimoSeriesRef> seriesRefs;
+    std::unordered_map<std::string, std::vector<EpgProgram>> epgBySlug;
 };
 
 struct PlaylistSource {
@@ -1341,7 +1360,312 @@ inline void parseSaimoMovieSources(const std::string& col,
     }
 }
 
-// Loads configured Saimo/M3U Sources (Canais + Filmes e Séries) with live progress callback
+inline std::string slugifyChannelName(const std::string& name) {
+    std::string norm = normalizeSearch(name);
+    std::string out;
+    out.reserve(norm.size());
+    bool lastDash = true;
+    for (char c : norm) {
+        if (std::isalnum(static_cast<unsigned char>(c))) {
+            out.push_back(c);
+            lastDash = false;
+        } else if (!lastDash) {
+            out.push_back('-');
+            lastDash = true;
+        }
+    }
+    while (!out.empty() && out.back() == '-') out.pop_back();
+    return out;
+}
+
+inline std::string parseJsonStringAt(const std::string& s, size_t& pos) {
+    std::string out;
+    if (pos >= s.size() || s[pos] != '"') return out;
+    ++pos;
+    while (pos < s.size()) {
+        char c = s[pos++];
+        if (c == '"') break;
+        if (c == '\\' && pos < s.size()) {
+            char esc = s[pos++];
+            switch (esc) {
+                case '"':  out.push_back('"'); break;
+                case '\\': out.push_back('\\'); break;
+                case '/':  out.push_back('/'); break;
+                case 'n':  out.push_back(' '); break;
+                case 'r':  break;
+                case 't':  out.push_back(' '); break;
+                case 'u': {
+                    if (pos + 4 <= s.size()) {
+                        unsigned int cp = 0;
+                        bool ok = true;
+                        for (int k = 0; k < 4; ++k) {
+                            int d = hexDigitValue(s[pos + k]);
+                            if (d < 0) { ok = false; break; }
+                            cp = (cp << 4) | static_cast<unsigned int>(d);
+                        }
+                        if (ok) {
+                            pos += 4;
+                            if (cp < 0x80) {
+                                out.push_back(static_cast<char>(cp));
+                            } else if (cp < 0x800) {
+                                out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+                                out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+                            } else if (cp < 0xD800 || cp > 0xDFFF) {
+                                out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+                                out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                                out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+                            }
+                        }
+                    }
+                    break;
+                }
+                default:
+                    out.push_back(esc);
+                    break;
+            }
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+inline int64_t parseJsonInt64At(const std::string& s, size_t& pos) {
+    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\n' || s[pos] == '\r')) ++pos;
+    bool neg = false;
+    if (pos < s.size() && s[pos] == '-') { neg = true; ++pos; }
+    int64_t val = 0;
+    while (pos < s.size() && std::isdigit(static_cast<unsigned char>(s[pos]))) {
+        val = val * 10 + (s[pos] - '0');
+        ++pos;
+    }
+    return neg ? -val : val;
+}
+
+inline void skipJsonWs(const std::string& s, size_t& pos) {
+    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\n' || s[pos] == '\r')) ++pos;
+}
+
+// Fast zero-dependency parser for Saimo epg.json: {"v":1,"gerado":...,"g":{"slug":[[start,end,"title","desc"],...]}}
+inline void parseSaimoEpgJson(const std::string& json,
+                              std::unordered_map<std::string, std::vector<EpgProgram>>& outBySlug) {
+    outBySlug.clear();
+    size_t gPos = json.find("\"g\"");
+    if (gPos == std::string::npos) return;
+    size_t pos = json.find('{', gPos);
+    if (pos == std::string::npos) return;
+    ++pos;
+
+    int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+    int64_t minKeep = nowTs - 6 * 3600;
+    int64_t maxKeep = nowTs + 48 * 3600;
+
+    while (pos < json.size()) {
+        skipJsonWs(json, pos);
+        if (pos >= json.size() || json[pos] == '}') break;
+        if (json[pos] == ',') { ++pos; continue; }
+        if (json[pos] != '"') break;
+
+        std::string slug = parseJsonStringAt(json, pos);
+        skipJsonWs(json, pos);
+        if (pos >= json.size() || json[pos] != ':') break;
+        ++pos;
+        skipJsonWs(json, pos);
+        if (pos >= json.size() || json[pos] != '[') break;
+        ++pos;
+
+        std::vector<EpgProgram> progs;
+        while (pos < json.size()) {
+            skipJsonWs(json, pos);
+            if (pos >= json.size() || json[pos] == ']') {
+                if (pos < json.size()) ++pos;
+                break;
+            }
+            if (json[pos] == ',') { ++pos; continue; }
+            if (json[pos] != '[') { ++pos; continue; }
+            ++pos;
+
+            int64_t st = parseJsonInt64At(json, pos);
+            skipJsonWs(json, pos); if (pos < json.size() && json[pos] == ',') ++pos;
+            int64_t en = parseJsonInt64At(json, pos);
+            skipJsonWs(json, pos); if (pos < json.size() && json[pos] == ',') ++pos;
+            std::string ttl = parseJsonStringAt(json, pos);
+            skipJsonWs(json, pos);
+            std::string dsc;
+            if (pos < json.size() && json[pos] == ',') {
+                ++pos;
+                skipJsonWs(json, pos);
+                if (pos < json.size() && json[pos] == '"') {
+                    dsc = parseJsonStringAt(json, pos);
+                }
+            }
+            // Advance to closing ']' of this tuple
+            while (pos < json.size() && json[pos] != ']') {
+                if (json[pos] == '"') parseJsonStringAt(json, pos);
+                else ++pos;
+            }
+            if (pos < json.size() && json[pos] == ']') ++pos;
+
+            if (en >= minKeep && st <= maxKeep && !ttl.empty()) {
+                EpgProgram p;
+                p.startUnix = st;
+                p.endUnix = en;
+                p.title = std::move(ttl);
+                p.desc = std::move(dsc);
+                progs.push_back(std::move(p));
+            }
+        }
+        if (!slug.empty() && !progs.empty()) {
+            outBySlug[slug] = std::move(progs);
+        }
+    }
+}
+
+inline const std::vector<EpgProgram>* findChannelEpg(
+    const std::string& channelTitle,
+    const std::unordered_map<std::string, std::vector<EpgProgram>>& epgBySlug) {
+    if (epgBySlug.empty()) return nullptr;
+    std::string slug = slugifyChannelName(channelTitle);
+    auto it = epgBySlug.find(slug);
+    if (it != epgBySlug.end()) return &it->second;
+
+    // Try stripping spaces/dashes (e.g., "sportynet" vs "sporty-net")
+    std::string compact;
+    for (char c : slug) if (c != '-') compact.push_back(c);
+    it = epgBySlug.find(compact);
+    if (it != epgBySlug.end()) return &it->second;
+    return nullptr;
+}
+
+inline bool splitMatchupTeams(const std::string& rawTitle,
+                              std::string& outTeamA,
+                              std::string& outTeamB,
+                              std::string& outLeague) {
+    // Split optional " - League" suffix first
+    std::string mainPart = rawTitle;
+    size_t dashPos = rawTitle.find(" - ");
+    if (dashPos != std::string::npos) {
+        mainPart = trim(rawTitle.substr(0, dashPos));
+        outLeague = trim(rawTitle.substr(dashPos + 3));
+    } else {
+        outLeague.clear();
+    }
+
+    // Remove prefix like "UFC: " or "NBA: " into league if present
+    size_t colonPos = mainPart.find(": ");
+    if (colonPos != std::string::npos && colonPos < 28) {
+        if (outLeague.empty()) outLeague = trim(mainPart.substr(0, colonPos));
+        mainPart = trim(mainPart.substr(colonPos + 2));
+    }
+
+    static const char* seps[] = {" x ", " X ", " vs ", " VS ", " Vs ", " × "};
+    for (const char* sep : seps) {
+        size_t p = mainPart.find(sep);
+        if (p != std::string::npos && p > 0) {
+            outTeamA = trim(mainPart.substr(0, p));
+            outTeamB = trim(mainPart.substr(p + std::strlen(sep)));
+            // Trim trailing " - ..." inside teamB if another dash existed
+            size_t d2 = outTeamB.find(" - ");
+            if (d2 != std::string::npos) {
+                if (outLeague.empty()) outLeague = trim(outTeamB.substr(d2 + 3));
+                outTeamB = trim(outTeamB.substr(0, d2));
+            }
+            if (!outTeamA.empty() && !outTeamB.empty() &&
+                outTeamA.size() <= 42 && outTeamB.size() <= 42) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+inline std::vector<LiveSportEvent> extractSportEvents(
+    const std::vector<Channel>& channels,
+    const std::unordered_map<std::string, std::vector<EpgProgram>>& epgBySlug) {
+    std::vector<LiveSportEvent> events;
+    int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+    int64_t horizon = nowTs + 42 * 3600;
+
+    std::unordered_set<std::string> dedup;
+
+    for (size_t i = 0; i < channels.size(); ++i) {
+        const auto& ch = channels[i];
+        if (ch.category != MediaCategory::Live) continue;
+
+        const auto* progs = findChannelEpg(ch.title, epgBySlug);
+        if (!progs) continue;
+
+        std::string grpNorm = normalizeSearch(ch.group);
+        std::string chNorm = normalizeSearch(ch.title);
+        bool isSportsChannel = (grpNorm.find("esport") != std::string::npos ||
+                                grpNorm.find("sport") != std::string::npos ||
+                                grpNorm.find("futebol") != std::string::npos ||
+                                chNorm.find("espn") != std::string::npos ||
+                                chNorm.find("sport") != std::string::npos ||
+                                chNorm.find("premiere") != std::string::npos ||
+                                chNorm.find("caze") != std::string::npos ||
+                                chNorm.find("combate") != std::string::npos ||
+                                chNorm.find("tnt sports") != std::string::npos ||
+                                chNorm.find("prime video") != std::string::npos);
+
+        for (const auto& p : *progs) {
+            if (p.endUnix <= nowTs || p.startUnix > horizon) continue;
+
+            std::string teamA, teamB, league;
+            bool isMatchup = splitMatchupTeams(p.title, teamA, teamB, league);
+
+            // Also include major live sports events on sports channels (F1, UFC, Superliga, NBA, etc.)
+            bool isMajorSport = false;
+            if (!isMatchup && isSportsChannel) {
+                std::string tn = normalizeSearch(p.title);
+                if (tn.find("ao vivo") != std::string::npos ||
+                    tn.find("ufc") != std::string::npos ||
+                    tn.find("formula 1") != std::string::npos ||
+                    tn.find("f1 ") != std::string::npos ||
+                    tn.find("nba") != std::string::npos ||
+                    tn.find("nfl") != std::string::npos ||
+                    tn.find("champions") != std::string::npos ||
+                    tn.find("libertadores") != std::string::npos ||
+                    tn.find("brasileirao") != std::string::npos ||
+                    tn.find("copa ") != std::string::npos ||
+                    tn.find("superliga") != std::string::npos) {
+                    isMajorSport = true;
+                }
+            }
+
+            if (!isMatchup && !isMajorSport) continue;
+
+            // Avoid duplicate event on mirror channels (+1/+2) at same start time
+            std::string dKey = normalizeSearch(isMatchup ? (teamA + "x" + teamB) : p.title) +
+                               "|" + std::to_string(p.startUnix / 1800);
+            if (!dedup.insert(dKey).second) continue;
+
+            LiveSportEvent ev;
+            ev.channelName = ch.title;
+            ev.channelIndex = i;
+            ev.startUnix = p.startUnix;
+            ev.endUnix = p.endUnix;
+            if (isMatchup) {
+                ev.teamA = teamA;
+                ev.teamB = teamB;
+                ev.title = teamA + " x " + teamB;
+                ev.league = !league.empty() ? league : ch.group;
+            } else {
+                ev.title = p.title;
+                ev.league = ch.group;
+            }
+            events.push_back(std::move(ev));
+        }
+    }
+
+    std::sort(events.begin(), events.end(), [](const LiveSportEvent& a, const LiveSportEvent& b) {
+        if (a.startUnix != b.startUnix) return a.startUnix < b.startUnix;
+        return a.title < b.title;
+    });
+    return events;
+}
+
+// Loads configured Saimo/M3U Sources (Canais + EPG/Eventos + Filmes e Séries) with live progress callback
 inline bool loadConfiguredSources(const AppConfig& cfg,
                                   const std::unordered_set<std::string>& favorites,
                                   std::vector<Channel>& outChannels,
@@ -1385,6 +1709,15 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                 outChannels.insert(outChannels.end(),
                                    std::make_move_iterator(chs.begin()),
                                    std::make_move_iterator(chs.end()));
+            }
+            // Also fetch EPG / Sports Events guide (epg.json) from the same Channels base!
+            if (!endsWithIgnoreCase(cfg.channelsSourceUrl, ".txt")) {
+                if (progressCb) progressCb("Carregando guia de eventos e jogos ao vivo...");
+                std::string epgRaw;
+                if (fetchWithHandle(curl, ensureTrailingSlash(cfg.channelsSourceUrl) + "epg.json",
+                                    cfg.defaultUserAgent, cfg.defaultReferer, epgRaw, err)) {
+                    parseSaimoEpgJson(epgRaw, outVodIndex.epgBySlug);
+                }
             }
         }
     }

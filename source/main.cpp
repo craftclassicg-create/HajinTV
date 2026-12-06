@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <map>
 #include <mutex>
 #include <string>
@@ -66,12 +67,13 @@ constexpr int NUM_COLOR_PRESETS = static_cast<int>(sizeof(COLOR_PRESETS) / sizeo
 enum class AppTab {
     Catalog = 0,
     Live = 1,
-    History = 2,
-    Favorites = 3,
-    Lists = 4,
-    Visual = 5
+    Events = 2,
+    History = 3,
+    Favorites = 4,
+    Lists = 5,
+    Visual = 6
 };
-constexpr int NUM_TABS = 6;
+constexpr int NUM_TABS = 7;
 
 enum class CatalogSubView {
     Hub = 0,
@@ -714,7 +716,7 @@ private:
     static constexpr Uint32 SPLASH_DURATION_MS = 1950;
 
     static int tabPosX(int tabIdx) {
-        return 178 + tabIdx * (120 + 6);
+        return 172 + tabIdx * (108 + 5);
     }
 
     bool isEn() const { return config_.language == "en"; }
@@ -727,6 +729,7 @@ private:
         switch (tab) {
             case AppTab::Catalog:   return tr("Catálogo", "Catalog");
             case AppTab::Live:      return tr("Ao Vivo", "Live TV");
+            case AppTab::Events:    return tr("Eventos", "Events");
             case AppTab::History:   return tr("Histórico", "History");
             case AppTab::Favorites: return tr("Favoritos", "Favorites");
             case AppTab::Lists:     return tr("Config", "Config");
@@ -1013,6 +1016,7 @@ private:
             rebuildCatalogStatsAndTrending();
             rebuildFavoritesView();
             rebuildLiveView(true);
+            rebuildEventsView();
 
             if (currentTab_ == AppTab::Catalog) {
             rebuildCatalogStatsAndTrending();
@@ -1328,11 +1332,126 @@ private:
         return out;
     }
 
+    const hajin::EpgProgram* getCurrentEpgProgram(const std::string& channelTitle) const {
+        const auto* progs = hajin::findChannelEpg(channelTitle, vodIndex_.epgBySlug);
+        if (!progs) return nullptr;
+        int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+        for (const auto& p : *progs) {
+            if (p.startUnix <= nowTs && nowTs < p.endUnix) return &p;
+        }
+        return nullptr;
+    }
+
+    static std::string formatClockHHMM(int64_t unixSec) {
+        std::time_t tt = static_cast<std::time_t>(unixSec);
+        struct std::tm* lt = std::localtime(&tt);
+        if (!lt) return "--:--";
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "%02d:%02d", lt->tm_hour, lt->tm_min);
+        return buf;
+    }
+
+    void rebuildEventsView() {
+        allEvents_ = hajin::extractSportEvents(channels_, vodIndex_.epgBySlug);
+        eventsLive_.clear();
+        eventsToday_.clear();
+        eventsTomorrow_.clear();
+
+        int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+        std::time_t nowTt = static_cast<std::time_t>(nowTs);
+        struct std::tm nowTm{};
+        if (auto* lt = std::localtime(&nowTt)) nowTm = *lt;
+
+        std::string normQuery = hajin::normalizeSearch(searchQuery_);
+
+        for (size_t i = 0; i < allEvents_.size(); ++i) {
+            const auto& ev = allEvents_[i];
+            if (!normQuery.empty() &&
+                hajin::normalizeSearch(ev.title).find(normQuery) == std::string::npos &&
+                hajin::normalizeSearch(ev.league).find(normQuery) == std::string::npos &&
+                hajin::normalizeSearch(ev.channelName).find(normQuery) == std::string::npos) {
+                continue;
+            }
+            if (ev.startUnix <= nowTs && nowTs < ev.endUnix) {
+                eventsLive_.push_back(i);
+            } else if (ev.startUnix > nowTs) {
+                std::time_t stTt = static_cast<std::time_t>(ev.startUnix);
+                struct std::tm stTm{};
+                if (auto* lt = std::localtime(&stTt)) stTm = *lt;
+                if (stTm.tm_year == nowTm.tm_year && stTm.tm_yday == nowTm.tm_yday) {
+                    eventsToday_.push_back(i);
+                } else {
+                    eventsTomorrow_.push_back(i);
+                }
+            }
+        }
+
+        // Default row to first non-empty bucket
+        if (!eventsLive_.empty()) eventsRow_ = 0;
+        else if (!eventsToday_.empty()) eventsRow_ = 1;
+        else if (!eventsTomorrow_.empty()) eventsRow_ = 2;
+        else eventsRow_ = 0;
+
+        for (int r = 0; r < 3; ++r) {
+            eventsCursor_[r] = 0;
+            eventsScroll_[r] = 0;
+        }
+    }
+
+    const std::vector<size_t>& eventsBucket(int row) const {
+        if (row == 0) return eventsLive_;
+        if (row == 1) return eventsToday_;
+        return eventsTomorrow_;
+    }
+
+    void clampEventsScroll(int row) {
+        constexpr int visCards = 4;
+        const auto& b = eventsBucket(row);
+        int cnt = static_cast<int>(b.size());
+        if (eventsCursor_[row] >= cnt) eventsCursor_[row] = std::max(0, cnt - 1);
+        if (eventsCursor_[row] < eventsScroll_[row]) eventsScroll_[row] = eventsCursor_[row];
+        if (eventsCursor_[row] >= eventsScroll_[row] + visCards) {
+            eventsScroll_[row] = eventsCursor_[row] - visCards + 1;
+        }
+        if (eventsScroll_[row] < 0) eventsScroll_[row] = 0;
+    }
+
+    // Jump straight from an Event card into the EXACT Live TV channel (just like screenshot #2!)
+    void openLiveChannelFromEvent(size_t targetChannelIndex) {
+        if (targetChannelIndex >= channels_.size()) return;
+
+        searchQuery_.clear();
+        currentTab_ = AppTab::Live;
+        tabAnimStartTick_ = SDL_GetTicks();
+        liveSidebarOpen_ = true;
+        liveFullscreen_ = false;
+        liveCatIdx_ = 0; // "Todos" so channel is guaranteed visible
+        liveCatScroll_ = 0;
+        rebuildLiveView(false);
+
+        int foundPos = -1;
+        for (size_t i = 0; i < liveFilteredIndices_.size(); ++i) {
+            if (liveFilteredIndices_[i] == targetChannelIndex) {
+                foundPos = static_cast<int>(i);
+                break;
+            }
+        }
+
+        if (foundPos >= 0) {
+            liveSelectedIdx_ = foundPos;
+            // Center the selected channel nicely inside the Canais sidebar!
+            liveScroll_ = std::max(0, foundPos - 4);
+            startLiveInlineChannel(foundPos, 0);
+            setToast(std::string(tr("Sintonizando: ", "Tuning: ")) + channels_[targetChannelIndex].title, 2200);
+        }
+    }
+
     bool channelMatchesTab(const hajin::Channel& ch, AppTab tab) const {
         switch (tab) {
             case AppTab::Live:      return ch.category == hajin::MediaCategory::Live;
             case AppTab::Favorites: return ch.isFavorite;
             case AppTab::Catalog:
+            case AppTab::Events:
             case AppTab::History:
             case AppTab::Lists:
             case AppTab::Visual:    return false;
@@ -1453,6 +1572,10 @@ private:
     void rebuildView(bool resetSelection) {
         if (currentTab_ == AppTab::Catalog) {
             rebuildCatalogSubList(resetSelection);
+            return;
+        }
+        if (currentTab_ == AppTab::Events) {
+            rebuildEventsView();
             return;
         }
         if (currentTab_ == AppTab::Live) {
@@ -2189,6 +2312,9 @@ private:
         } else if (currentTab_ == AppTab::Favorites) {
             rebuildFavoritesView();
             favFocusTick_ = tabAnimStartTick_;
+        } else if (currentTab_ == AppTab::Events) {
+            rebuildEventsView();
+            eventsFocusTick_ = tabAnimStartTick_;
         } else if (currentTab_ == AppTab::Live) {
             liveSidebarOpen_ = true;
             liveFullscreen_ = false;
@@ -2428,6 +2554,55 @@ private:
                     rebuildCatalogSubList(true);
                 } else {
                     catalogSubView_ = CatalogSubView::Hub;
+                }
+            }
+            return true;
+        }
+
+        // SaimoTV-inspired Sports Events Tab ("Eventos": Ao vivo agora | Hoje mais tarde | Amanhã)
+        if (currentTab_ == AppTab::Events) {
+            if (kDown & HidNpadButton_Minus && !searchQuery_.empty()) {
+                searchQuery_.clear();
+                rebuildEventsView();
+                return true;
+            }
+
+            if (kDir & HidNpadButton_AnyUp) {
+                for (int r = eventsRow_ - 1; r >= 0; --r) {
+                    if (!eventsBucket(r).empty()) {
+                        eventsRow_ = r;
+                        eventsFocusTick_ = SDL_GetTicks();
+                        break;
+                    }
+                }
+            } else if (kDir & HidNpadButton_AnyDown) {
+                for (int r = eventsRow_ + 1; r < 3; ++r) {
+                    if (!eventsBucket(r).empty()) {
+                        eventsRow_ = r;
+                        eventsFocusTick_ = SDL_GetTicks();
+                        break;
+                    }
+                }
+            } else if (kDir & HidNpadButton_AnyLeft) {
+                if (eventsCursor_[eventsRow_] > 0) {
+                    --eventsCursor_[eventsRow_];
+                    clampEventsScroll(eventsRow_);
+                    eventsFocusTick_ = SDL_GetTicks();
+                }
+            } else if (kDir & HidNpadButton_AnyRight) {
+                int cnt = static_cast<int>(eventsBucket(eventsRow_).size());
+                if (eventsCursor_[eventsRow_] + 1 < cnt) {
+                    ++eventsCursor_[eventsRow_];
+                    clampEventsScroll(eventsRow_);
+                    eventsFocusTick_ = SDL_GetTicks();
+                }
+            }
+
+            if (kDown & HidNpadButton_A) {
+                const auto& b = eventsBucket(eventsRow_);
+                if (!b.empty() && eventsCursor_[eventsRow_] < static_cast<int>(b.size())) {
+                    const auto& ev = allEvents_[b[eventsCursor_[eventsRow_]]];
+                    openLiveChannelFromEvent(ev.channelIndex);
                 }
             }
             return true;
@@ -3277,20 +3452,39 @@ private:
 
         if (isMotion) return;
 
-        // Top bar tabs & search (6 wide tabs!)
+        // Top bar tabs & search (7 tabs!)
         if (ty >= 12 && ty <= 64) {
-            if (tx >= 964 && tx <= 1258) {
+            if (tx >= 970 && tx <= 1258) {
                 triggerSearchKeyboard();
                 return;
             }
             for (int i = 0; i < NUM_TABS; ++i) {
                 int tabX = tabPosX(i);
-                int tabW = 120;
+                int tabW = 108;
                 if (tx >= tabX && tx <= tabX + tabW) {
                     switchTab(static_cast<AppTab>(i));
                     return;
                 }
             }
+        }
+
+        if (currentTab_ == AppTab::Events) {
+            // 3 horizontal event rows at y = 216, 374, 532 (height ~126 each)
+            const int rowYs[3] = {216, 374, 532};
+            for (int r = 0; r < 3; ++r) {
+                if (ty >= rowYs[r] && ty <= rowYs[r] + 128) {
+                    const auto& b = eventsBucket(r);
+                    int col = (tx - 28) / 308;
+                    int idx = eventsScroll_[r] + col;
+                    if (col >= 0 && col < 4 && idx >= 0 && idx < static_cast<int>(b.size())) {
+                        eventsRow_ = r;
+                        eventsCursor_[r] = idx;
+                        openLiveChannelFromEvent(allEvents_[b[idx]].channelIndex);
+                    }
+                    return;
+                }
+            }
+            return;
         }
 
         if (currentTab_ == AppTab::Catalog) {
@@ -3709,7 +3903,7 @@ private:
         int tvX = 32 + text_.measureWidth(text_.title(), "HAJIN") + 2;
         text_.draw(text_.title(), "TV", tvX, 21, accent_);
 
-        // 6 Tabs with smooth sliding indicator + highlight sweep!
+        // 7 Tabs with smooth sliding indicator + highlight sweep!
         double tabPulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
         Uint32 tabElapsed = now - tabAnimStartTick_;
         double tabSweep = (tabElapsed < 360) ? (static_cast<double>(tabElapsed) / 360.0) : -1.0;
@@ -3718,7 +3912,7 @@ private:
             AppTab t = static_cast<AppTab>(i);
             bool active = (currentTab_ == t);
             int tabX = tabPosX(i);
-            int tabW = 120;
+            int tabW = 108;
 
             fillRect(renderer_, tabX, 16, tabW, 42, active ? accentSoft_ : COL_PANEL);
             if (active) {
@@ -3739,11 +3933,11 @@ private:
         }
 
         int indX = static_cast<int>(std::round(tabIndicatorX_));
-        fillRect(renderer_, indX, 55, 120, 4, accent_);
-        fillRect(renderer_, indX + 18, 54, 84, 2, accentBright_);
+        fillRect(renderer_, indX, 55, 108, 4, accent_);
+        fillRect(renderer_, indX + 16, 54, 76, 2, accentBright_);
 
         // Search box
-        int sx = 964, sy = 16, sw = 294, sh = 42;
+        int sx = 970, sy = 16, sw = 288, sh = 42;
         bool hasQuery = !searchQuery_.empty();
         fillRect(renderer_, sx, sy, sw, sh, hasQuery ? accentSoft_ : COL_PANEL);
         strokeRect(renderer_, sx, sy, sw, sh, hasQuery ? accentBright_ : COL_BORDER);
@@ -3770,6 +3964,8 @@ private:
         renderTopBar(now);
         if (currentTab_ == AppTab::Catalog) {
             renderCatalogTab(now);
+        } else if (currentTab_ == AppTab::Events) {
+            renderEventsTab(now);
         } else if (currentTab_ == AppTab::Favorites) {
             renderFavoritesTab(now);
         } else if (currentTab_ == AppTab::History) {
@@ -3779,6 +3975,184 @@ private:
         } else if (currentTab_ == AppTab::Visual) {
             renderVisualTab();
         }
+    }
+
+    // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
+    void renderEventsTab(Uint32 now) {
+        double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 240.0);
+
+        // 1. Top Focused Event Hero Header (y: 74..186 — identical to screenshot #1!)
+        fillRect(renderer_, 0, 74, SCREEN_W, 110, {12, 16, 26, 255});
+        fillCircle(renderer_, SCREEN_W - 220, 128, 140, SDL_Color{accent_.r, accent_.g, accent_.b, 22});
+        fillRect(renderer_, 0, 183, SCREEN_W, 1, COL_BORDER);
+
+        const hajin::LiveSportEvent* focusedEv = nullptr;
+        bool focusedIsLive = (eventsRow_ == 0);
+        const auto& curB = eventsBucket(eventsRow_);
+        if (!curB.empty() && eventsCursor_[eventsRow_] < static_cast<int>(curB.size())) {
+            focusedEv = &allEvents_[curB[eventsCursor_[eventsRow_]]];
+        }
+
+        if (focusedEv) {
+            int bx = 28;
+            drawBadge(renderer_, text_, focusedEv->league, bx, 90, COL_PANEL, COL_TEXT_MUTED, bx);
+            if (focusedIsLive) {
+                drawBadge(renderer_, text_, tr("● AO VIVO", "● LIVE"), bx, 90, COL_LIVE_RED, COL_TEXT, bx);
+            } else {
+                std::string tmLbl = (eventsRow_ == 2 ? std::string(tr("amanhã ", "tomorrow ")) : std::string("")) +
+                                    formatClockHHMM(focusedEv->startUnix);
+                drawBadge(renderer_, text_, tmLbl, bx, 90, accentSoft_, accentBright_, bx);
+            }
+            drawBadge(renderer_, text_, focusedEv->channelName, bx, 90, COL_PANEL, COL_TEXT, bx);
+
+            text_.draw(text_.hero(), focusedEv->title, 28, 122, COL_TEXT, 940);
+
+            // Right CTA indicator
+            fillRect(renderer_, SCREEN_W - 252, 114, 224, 44, focusedIsLive ? COL_LIVE_RED : accent_);
+            drawPlayIcon(renderer_, SCREEN_W - 226, 136, 15, COL_TEXT);
+            text_.draw(text_.body(), tr("Assistir no Canal", "Watch on Channel"),
+                       SCREEN_W - 204, 125, COL_TEXT);
+        } else {
+            text_.draw(text_.hero(), tr("Eventos ao Vivo", "Live Events"), 28, 102, COL_TEXT);
+            text_.draw(text_.small(),
+                       tr("Jogos e transmissões esportivas em tempo real dos canais configurados.",
+                          "Live sports matches and upcoming schedules from your configured channels."),
+                       28, 146, COL_TEXT_MUTED);
+        }
+
+        if (eventsLive_.empty() && eventsToday_.empty() && eventsTomorrow_.empty()) {
+            fillRect(renderer_, 28, 212, SCREEN_W - 56, 430, COL_SURFACE);
+            strokeRect(renderer_, 28, 212, SCREEN_W - 56, 430, COL_BORDER);
+            text_.draw(text_.heading(),
+                       tr("Nenhum evento esportivo encontrado no guia EPG agora",
+                          "No sports events found in the EPG guide right now"),
+                       SCREEN_W / 2, 390, COL_TEXT_MUTED, 0, true);
+            text_.draw(text_.small(),
+                       tr("Verifique o endereço de Canais na aba Config (ex: https://canais-saimo.pages.dev/) ou a data/hora do console.",
+                          "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
+                       SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
+            renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
+                         "HajinTV v1.8.0");
+            return;
+        }
+
+        // 2. Three Horizontal Rows: "Ao vivo agora" | "Hoje mais tarde" | "Amanhã"
+        const char* rowTitles[3] = {
+            tr("Ao vivo agora", "Live now"),
+            tr("Hoje mais tarde", "Later today"),
+            tr("Amanhã", "Tomorrow")
+        };
+        const int rowYs[3] = {216, 374, 532};
+
+        auto initialsOf = [](const std::string& s) -> std::string {
+            std::string res;
+            bool takeNext = true;
+            for (unsigned char c : s) {
+                if (std::isalnum(c)) {
+                    if (takeNext && res.size() < 3) {
+                        res.push_back(static_cast<char>(std::toupper(c)));
+                        takeNext = false;
+                    }
+                } else {
+                    takeNext = true;
+                }
+            }
+            if (res.empty() && !s.empty()) res = s.substr(0, std::min<size_t>(2, s.size()));
+            return res;
+        };
+
+        for (int r = 0; r < 3; ++r) {
+            const auto& bucket = eventsBucket(r);
+            int headerY = rowYs[r] - 24;
+            text_.draw(text_.body(), rowTitles[r], 28, headerY,
+                       (eventsRow_ == r) ? COL_TEXT : COL_TEXT_MUTED);
+
+            if (bucket.empty()) {
+                text_.draw(text_.small(), tr("Sem eventos neste período", "No events in this period"),
+                           28, rowYs[r] + 36, COL_TEXT_DIM);
+                continue;
+            }
+
+            constexpr int visCards = 4;
+            int cnt = static_cast<int>(bucket.size());
+            if (cnt > visCards) {
+                std::string pg = std::to_string(eventsCursor_[r] + 1) + " / " + std::to_string(cnt);
+                int pw = text_.measureWidth(text_.small(), pg);
+                text_.draw(text_.small(), pg, SCREEN_W - 28 - pw, headerY + 2, COL_TEXT_DIM);
+            }
+
+            for (int i = 0; i < visCards; ++i) {
+                int idx = eventsScroll_[r] + i;
+                if (idx >= cnt) break;
+
+                const auto& ev = allEvents_[bucket[idx]];
+                bool sel = (eventsRow_ == r && eventsCursor_[r] == idx);
+                bool isLiveRow = (r == 0);
+
+                int cx = 28 + i * 308;
+                int cy = rowYs[r] - (sel ? 5 : 0);
+                int cw = 296;
+                int chH = 122;
+
+                SDL_Color borderCol = isLiveRow
+                                          ? SDL_Color{170, 52, 62, 220}
+                                          : COL_BORDER;
+                if (sel) {
+                    SDL_Color gCol = isLiveRow ? COL_LIVE_RED : accent_;
+                    Uint8 glowA = static_cast<Uint8>(65 + pulse * 75);
+                    strokeRect(renderer_, cx - 3, cy - 3, cw + 6, chH + 6,
+                               SDL_Color{gCol.r, gCol.g, gCol.b, glowA});
+                    borderCol = isLiveRow ? COL_LIVE_RED : accentBright_;
+                }
+
+                fillRect(renderer_, cx, cy, cw, chH, sel ? COL_CARD_FOCUS : COL_SURFACE);
+                strokeRect(renderer_, cx, cy, cw, chH, borderCol);
+
+                // Top-left league + top-right LIVE / Time badge
+                text_.draw(text_.small(), ev.league, cx + 12, cy + 8, COL_TEXT_MUTED, cw - 116);
+                if (isLiveRow) {
+                    int bxx = cx + cw - 86;
+                    drawBadge(renderer_, text_, tr("● AO VIVO", "● LIVE"), bxx, cy + 6, COL_LIVE_RED, COL_TEXT, bxx);
+                } else {
+                    std::string tStr = (r == 2 ? std::string(tr("am ", "tm ")) : std::string("")) +
+                                       formatClockHHMM(ev.startUnix);
+                    int tw = text_.measureWidth(text_.small(), tStr) + 14;
+                    int bxx = cx + cw - tw - 8;
+                    drawBadge(renderer_, text_, tStr, bxx, cy + 6, COL_PANEL, COL_TEXT, bxx);
+                }
+
+                // Middle matchup area: Team A badge  x  Team B badge (just like screenshot #1!)
+                if (!ev.teamA.empty() && !ev.teamB.empty()) {
+                    // Team A emblem + name
+                    fillCircle(renderer_, cx + 68, cy + 54, 16, accentSoft_);
+                    strokeCircle(renderer_, cx + 68, cy + 54, 16, 1, accentBright_);
+                    text_.draw(text_.small(), initialsOf(ev.teamA), cx + 68, cy + 45, COL_TEXT, 0, true);
+                    text_.draw(text_.small(), ev.teamA, cx + 68, cy + 74, COL_TEXT, 118, true);
+
+                    // Center "x"
+                    text_.draw(text_.heading(), "x", cx + cw / 2, cy + 44,
+                               isLiveRow ? COL_LIVE_RED : accentBright_, 0, true);
+
+                    // Team B emblem + name
+                    fillCircle(renderer_, cx + cw - 68, cy + 54, 16, COL_PANEL);
+                    strokeCircle(renderer_, cx + cw - 68, cy + 54, 16, 1, COL_BORDER);
+                    text_.draw(text_.small(), initialsOf(ev.teamB), cx + cw - 68, cy + 45, COL_TEXT, 0, true);
+                    text_.draw(text_.small(), ev.teamB, cx + cw - 68, cy + 74, COL_TEXT, 118, true);
+                } else {
+                    text_.draw(text_.body(), ev.title, cx + cw / 2, cy + 50, COL_TEXT, cw - 24, true);
+                }
+
+                // Bottom channel footer strip (e.g. "SportyNet", "ESPN", "CazéTV")
+                fillRect(renderer_, cx + 1, cy + chH - 25, cw - 2, 24, {14, 19, 30, 235});
+                fillRect(renderer_, cx + 12, cy + chH - 16, 6, 6, isLiveRow ? COL_LIVE_RED : accent_);
+                text_.draw(text_.small(), ev.channelName, cx + 24, cy + chH - 22,
+                           sel ? COL_TEXT : COL_TEXT_MUTED, cw - 36);
+            }
+        }
+
+        renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
+                        "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
+                     "HajinTV v1.8.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -3964,7 +4338,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v1.7.0");
+                         "HajinTV v1.8.0");
             return;
         }
 
@@ -4123,11 +4497,17 @@ private:
         } else if (showFsHud && livePlayingChannelIdx_ >= 0 &&
                    livePlayingChannelIdx_ < static_cast<int>(channels_.size())) {
             const auto& ch = channels_[livePlayingChannelIdx_];
-            fillRect(renderer_, 0, 0, SCREEN_W, 70, {8, 11, 18, 195});
+            const auto* curProg = getCurrentEpgProgram(ch.title);
+            fillRect(renderer_, 0, 0, SCREEN_W, 74, {8, 11, 18, 200});
             int bx = 24;
-            drawBadge(renderer_, text_, tr("● AGORA", "● LIVE"), bx, 18, COL_LIVE_RED, COL_TEXT, bx);
-            text_.draw(text_.heading(), ch.title, bx + 4, 16, COL_TEXT, 660);
-            text_.draw(text_.small(), ch.group, 24, 46, COL_TEXT_MUTED, 600);
+            drawBadge(renderer_, text_, tr("● AGORA", "● LIVE"), bx, 16, COL_LIVE_RED, COL_TEXT, bx);
+            text_.draw(text_.heading(), curProg ? curProg->title : ch.title, bx + 4, 14, COL_TEXT, 660);
+            std::string subNow = ch.title + "  •  " + ch.group;
+            if (curProg) {
+                subNow = formatClockHHMM(curProg->startUnix) + " - " + formatClockHHMM(curProg->endUnix) +
+                         "  •  " + ch.title;
+            }
+            text_.draw(text_.small(), subNow, 24, 46, COL_TEXT_MUTED, 620);
             std::string fsHint = tr("[B] Mostrar Canais   [Cima/Baixo] Trocar Canal   [-] Trocar Fonte",
                                     "[B] Show Channels   [Up/Down] Switch Channel   [-] Switch Source");
             int fhw = text_.measureWidth(text_.small(), fsHint);
@@ -4201,15 +4581,24 @@ private:
                 std::string initTxt = ch.title.size() >= 2 ? ch.title.substr(0, 2) : ch.title;
                 text_.draw(text_.small(), initTxt, icx, icy - 9, COL_TEXT, 0, true);
 
+                const auto* curProg = getCurrentEpgProgram(ch.title);
                 text_.draw(text_.small(), ch.title, sx + 86, rowY + 6, COL_TEXT, sw - 122);
                 text_.draw(text_.small(),
-                           playingNow ? tr("Ao vivo agora", "Live now") : ch.group,
+                           curProg ? curProg->title : (playingNow ? tr("Ao vivo agora", "Live now") : ch.group),
                            sx + 86, rowY + 23,
                            playingNow ? accentBright_ : COL_TEXT_DIM, sw - 122);
 
+                double epgFrac = playingNow ? 1.0 : 0.33;
+                if (curProg && curProg->endUnix > curProg->startUnix) {
+                    int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
+                    epgFrac = std::clamp(
+                        static_cast<double>(nowTs - curProg->startUnix) /
+                            static_cast<double>(curProg->endUnix - curProg->startUnix),
+                        0.05, 1.0);
+                }
                 fillRect(renderer_, sx + 86, rowY + 41, sw - 112, 2, {34, 44, 66, 200});
                 fillRect(renderer_, sx + 86, rowY + 41,
-                         playingNow ? (sw - 112) : ((sw - 112) / 3), 2,
+                         static_cast<int>((sw - 112) * epgFrac), 2,
                          (sel || playingNow) ? accent_ : SDL_Color{70, 92, 128, 180});
 
                 if (ch.isFavorite) {
@@ -4481,7 +4870,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v1.7.0");
+                     "HajinTV v1.8.0");
     }
 
     void renderHistoryTab() {
@@ -4627,7 +5016,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.7.0");
+                     "HajinTV v1.8.0");
     }
 
     void renderVisualTab() {
@@ -4796,7 +5185,7 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.7.0");
+                     "HajinTV v1.8.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -5368,7 +5757,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.7.0");
+                     "HajinTV v1.8.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -5799,6 +6188,16 @@ private:
     bool liveFullscreen_ = false;
     Uint32 liveHudUntil_ = 0;
 
+    // SaimoTV-style Sports Events ("Eventos") state
+    std::vector<hajin::LiveSportEvent> allEvents_;
+    std::vector<size_t> eventsLive_;
+    std::vector<size_t> eventsToday_;
+    std::vector<size_t> eventsTomorrow_;
+    int eventsRow_ = 0;
+    int eventsCursor_[3] = {0, 0, 0};
+    int eventsScroll_[3] = {0, 0, 0};
+    Uint32 eventsFocusTick_ = 0;
+
     // Series detail & Prime Video episodes drawer state
     int activeSeriesIdx_ = -1;
     int selectedSeasonIdx_ = 0;
@@ -5834,7 +6233,7 @@ private:
     // UI Animation states (Splash intro, tab slide/sweep, series focus & cascade)
     bool splashActive_ = false;
     Uint32 splashStartTick_ = 0;
-    double tabIndicatorX_ = 178.0;
+    double tabIndicatorX_ = 172.0;
     Uint32 tabAnimStartTick_ = 0;
     int tabSlideDir_ = 1;
     Uint32 seriesFocusTick_ = 0;

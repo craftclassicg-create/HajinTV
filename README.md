@@ -8,8 +8,11 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
   - Hub unificado de **Filmes, Séries, Animes, Doramas, Novelas e Kids** com contagem total de títulos e barra de sub-navegação horizontal (`Catálogo`, `Filmes`, `Séries`, `Animes`, `Doramas`, `Novelas`, `Kids` + busca `[X]`).
   - **6 cards coloridos de Categorias**, fileira **Continue assistindo** (com barras de progresso e retomada automática) e fileira **Em alta** com pôsteres animados.
 - **Aba Ao Vivo estilo SaimoTV (`Ao Vivo` / `Live TV`)**:
-  - Reprodução do canal ao vivo ao fundo em tempo real com **painel lateral translúcido `Canais`** sobreposto à esquerda (contador `atual / total`, busca rápida `[X]`, pílulas de categoria `Todos`, `Favoritos`, `TV Aberta`, `Filmes`, `Esportes`, etc., e lista numerada de canais).
+  - Reprodução do canal ao vivo ao fundo em tempo real com **painel lateral translúcido `Canais`** sobreposto à esquerda (contador `atual / total`, busca rápida `[X]`, pílulas de categoria `Todos`, `Favoritos`, `TV Aberta`, `Filmes`, `Esportes`, etc., e lista numerada de canais com **programa atual e barra de progresso real do EPG `epg.json`**).
   - **Barra inferior clean** com alternância de lista/tela cheia, Play/Pause, próximo canal, qualidade (`720p`/`1080p`), seletor de **`Fonte 1/N`** (`[-]`), indicador **`● AO VIVO`** e volume.
+- **Aba Eventos estilo SaimoTV (`Eventos` / `Events`)**:
+  - Grade de jogos e eventos esportivos ao vivo alimentada automaticamente pelo guia `epg.json` dos canais de esportes, organizada em **Ao vivo agora**, **Hoje mais tarde** e **Amanhã** com cabeçalho **Hero** da partida em destaque (`Time A x Time B`, liga, horário/`● AO VIVO` e canal).
+  - Ao pressionar **`[A]`** ou tocar em qualquer card de jogo, o app vai direto para a aba **`Ao Vivo`**, seleciona o canal exato na lista `Canais` e inicia a transmissão ao vivo na hora.
 - **Aba Favoritos estilo Streaming (`Favoritos` / `Favorites`)**:
   - Banner Hero cinematográfico no topo com detalhes da série, filme ou canal focado + contador (`X canais • Y filmes e séries`) e filtros em pílulas (**Tudo**, **Canais**, **Filmes e séries**).
   - Grade/fileira de **pôsteres verticais** com elevação animada, barrinha de progresso e suporte completo a **favoritar séries inteiras** (`[Y]` na lista de Séries ou botão `★ Favoritar Série` na página da Série).
