@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -32,7 +33,12 @@ inline constexpr const char* RECENT_SEARCHES_FILE = "sdmc:/switch/HajinTV/recent
 inline constexpr const char* DEFAULT_USER_AGENT = "HajinTV/1.4 (Nintendo Switch; IPTV)";
 inline constexpr const char* DEFAULT_CHANNELS_SOURCE = "https://canais-saimo.pages.dev/";
 inline constexpr const char* DEFAULT_VOD_SOURCE = "https://filmes-saimo.pages.dev/";
-inline constexpr size_t MAX_M3U_DOWNLOAD_BYTES = 48 * 1024 * 1024; // 48 MB safety cap
+inline constexpr size_t MAX_M3U_DOWNLOAD_BYTES = 24 * 1024 * 1024; // 24 MB Switch Applet-safe cap
+
+inline constexpr uint8_t CAT_FLAG_ANIME  = 1 << 0;
+inline constexpr uint8_t CAT_FLAG_DORAMA = 1 << 1;
+inline constexpr uint8_t CAT_FLAG_NOVELA = 1 << 2;
+inline constexpr uint8_t CAT_FLAG_KIDS   = 1 << 3;
 
 enum class MediaCategory {
     Live = 0,
@@ -55,6 +61,12 @@ struct Channel {
     int episode = 0;
     MediaCategory category = MediaCategory::Live;
     bool isFavorite = false;
+    uint8_t specialCatFlags = 0;
+};
+
+struct SaimoVodRouting {
+    std::string baseUrl;
+    std::unordered_map<int, std::string> baseUrls;
 };
 
 struct SaimoSeriesRef {
@@ -196,6 +208,86 @@ inline std::string normalizeSearch(const std::string& s) {
         }
     }
     return out;
+}
+
+// Decodes one UTF-8 character from s[pos] into normalized lowercase ASCII (accent-stripped) without heap allocations.
+inline unsigned char nextNormalizedChar(const std::string& s, size_t& pos) {
+    unsigned char c = static_cast<unsigned char>(s[pos++]);
+    if (c < 0x80) {
+        return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c - 'A' + 'a') : c;
+    }
+    if (c == 0xC3 && pos < s.size()) {
+        unsigned char n = static_cast<unsigned char>(s[pos++]);
+        switch (n) {
+            case 0x80: case 0x81: case 0x82: case 0x83: case 0x84: case 0x85:
+            case 0xA0: case 0xA1: case 0xA2: case 0xA3: case 0xA4: case 0xA5: return 'a';
+            case 0x87: case 0xA7: return 'c';
+            case 0x88: case 0x89: case 0x8A: case 0x8B:
+            case 0xA8: case 0xA9: case 0xAA: case 0xAB: return 'e';
+            case 0x8C: case 0x8D: case 0x8E: case 0x8F:
+            case 0xAC: case 0xAD: case 0xAE: case 0xAF: return 'i';
+            case 0x91: case 0xB1: return 'n';
+            case 0x92: case 0x93: case 0x94: case 0x95: case 0x96:
+            case 0xB2: case 0xB3: case 0xB4: case 0xB5: case 0xB6: return 'o';
+            case 0x99: case 0x9A: case 0x9B: case 0x9C:
+            case 0xB9: case 0xBA: case 0xBB: case 0xBC: return 'u';
+            default: return n;
+        }
+    }
+    return c;
+}
+
+// Zero-allocation case/accent-insensitive relevance scorer against a pre-normalized needle.
+// Returns: 100 exact, 60 prefix, 38 word-boundary, 20 substring, 0 no match.
+inline int scoreSearchMatchNoAlloc(const std::string& haystack, const std::string& normNeedle) {
+    if (normNeedle.empty()) return 20;
+    if (haystack.empty()) return 0;
+
+    // Fast stack buffer for normalized haystack (covers 99.9% of titles with zero heap allocations!)
+    char stackBuf[256];
+    size_t len = 0;
+    size_t p = 0;
+    while (p < haystack.size() && len < sizeof(stackBuf) - 1) {
+        stackBuf[len++] = static_cast<char>(nextNormalizedChar(haystack, p));
+    }
+    stackBuf[len] = '\0';
+
+    if (len < normNeedle.size()) return 0;
+
+    const char* found = std::strstr(stackBuf, normNeedle.c_str());
+    if (!found) {
+        // Rare fallback for titles longer than 255 normalized bytes
+        if (p < haystack.size()) {
+            std::string full = normalizeSearch(haystack);
+            if (full == normNeedle) return 100;
+            size_t fp = full.find(normNeedle);
+            if (fp == std::string::npos) return 0;
+            if (fp == 0) return 60;
+            char prev = full[fp - 1];
+            return (prev == ' ' || prev == '-' || prev == ':') ? 38 : 20;
+        }
+        return 0;
+    }
+
+    size_t offset = static_cast<size_t>(found - stackBuf);
+    if (offset == 0 && len == normNeedle.size() && p == haystack.size()) return 100;
+    if (offset == 0) return 60;
+    char prev = stackBuf[offset - 1];
+    if (prev == ' ' || prev == '-' || prev == ':') return 38;
+    return 20;
+}
+
+inline bool containsNormalizedNoAlloc(const std::string& haystack, const std::string& normNeedle) {
+    return scoreSearchMatchNoAlloc(haystack, normNeedle) > 0;
+}
+
+inline uint8_t computeSpecialCatFlags(const std::string& group) {
+    uint8_t flags = 0;
+    if (containsNormalizedNoAlloc(group, "anime"))  flags |= CAT_FLAG_ANIME;
+    if (containsNormalizedNoAlloc(group, "dorama")) flags |= CAT_FLAG_DORAMA;
+    if (containsNormalizedNoAlloc(group, "novela")) flags |= CAT_FLAG_NOVELA;
+    if (containsNormalizedNoAlloc(group, "kid"))    flags |= CAT_FLAG_KIDS;
+    return flags;
 }
 
 inline int hexDigitValue(char c) {
@@ -729,6 +821,7 @@ inline std::vector<Channel> parseM3UContent(const std::string& content,
 
         ch.category = classifyCategory(ch.title, ch.group, ch.url);
         parseSeriesMetadata(ch);
+        ch.specialCatFlags = computeSpecialCatFlags(ch.group);
         ch.isFavorite = (favorites.find(ch.url) != favorites.end());
         channels.push_back(std::move(ch));
     }
@@ -750,7 +843,7 @@ inline bool readLocalFileToString(const std::string& path, std::string& out, std
         return false;
     }
     if (static_cast<size_t>(sz) > MAX_M3U_DOWNLOAD_BYTES) {
-        errorOut = "Ficheiro M3U excede o limite de 48 MB.";
+        errorOut = "Ficheiro M3U excede o limite de 24 MB.";
         return false;
     }
 
@@ -765,12 +858,14 @@ inline bool readLocalFileToString(const std::string& path, std::string& out, std
 struct CurlWriteCtx {
     std::string* buffer = nullptr;
     bool overflow = false;
+    const std::atomic<bool>* cancelFlag = nullptr;
 };
 
 inline size_t curlWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
     size_t total = size * nmemb;
     auto* ctx = static_cast<CurlWriteCtx*>(userp);
     if (!ctx || !ctx->buffer) return 0;
+    if (ctx->cancelFlag && ctx->cancelFlag->load()) return 0;
     if (ctx->buffer->size() + total > MAX_M3U_DOWNLOAD_BYTES) {
         ctx->overflow = true;
         return 0;
@@ -779,12 +874,22 @@ inline size_t curlWriteCallback(void* contents, size_t size, size_t nmemb, void*
     return total;
 }
 
+inline int curlProgressCallback(void* clientp, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    auto* cancelFlag = static_cast<const std::atomic<bool>*>(clientp);
+    return (cancelFlag && cancelFlag->load()) ? 1 : 0;
+}
+
 inline bool fetchUrlToString(const std::string& url,
                              const std::string& userAgent,
                              const std::string& referer,
                              std::string& out,
-                             std::string& errorOut) {
+                             std::string& errorOut,
+                             const std::atomic<bool>* cancelFlag = nullptr) {
     out.clear();
+    if (cancelFlag && cancelFlag->load()) {
+        errorOut = "Cancelado.";
+        return false;
+    }
     CURL* curl = curl_easy_init();
     if (!curl) {
         errorOut = "Falha ao inicializar libcurl.";
@@ -793,6 +898,7 @@ inline bool fetchUrlToString(const std::string& url,
 
     CurlWriteCtx ctx;
     ctx.buffer = &out;
+    ctx.cancelFlag = cancelFlag;
 
     std::string effectiveUa = userAgent.empty() ? DEFAULT_USER_AGENT : userAgent;
 
@@ -801,13 +907,21 @@ inline bool fetchUrlToString(const std::string& url,
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 8L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 45L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 35L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 15L);
+    curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(curl, CURLOPT_USERAGENT, effectiveUa.c_str());
+    if (cancelFlag) {
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, curlProgressCallback);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, const_cast<std::atomic<bool>*>(cancelFlag));
+    }
     if (!referer.empty()) {
         curl_easy_setopt(curl, CURLOPT_REFERER, referer.c_str());
     }
@@ -817,8 +931,12 @@ inline bool fetchUrlToString(const std::string& url,
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
     curl_easy_cleanup(curl);
 
+    if (cancelFlag && cancelFlag->load()) {
+        errorOut = "Cancelado.";
+        return false;
+    }
     if (ctx.overflow) {
-        errorOut = "Lista M3U remota excede o limite de 48 MB.";
+        errorOut = "Lista M3U remota excede o limite de 24 MB.";
         return false;
     }
     if (res != CURLE_OK) {
@@ -1258,8 +1376,13 @@ inline bool fetchWithHandle(CURL* curl,
                             const std::string& userAgent,
                             const std::string& referer,
                             std::string& out,
-                            std::string& errorOut) {
+                            std::string& errorOut,
+                            const std::atomic<bool>* cancelFlag = nullptr) {
     out.clear();
+    if (cancelFlag && cancelFlag->load()) {
+        errorOut = "Cancelado.";
+        return false;
+    }
     if (!curl) {
         errorOut = "Handle curl invalido.";
         return false;
@@ -1267,6 +1390,7 @@ inline bool fetchWithHandle(CURL* curl,
 
     CurlWriteCtx ctx;
     ctx.buffer = &out;
+    ctx.cancelFlag = cancelFlag;
     std::string effectiveUa = userAgent.empty() ? DEFAULT_USER_AGENT : userAgent;
 
     curl_easy_reset(curl);
@@ -1275,13 +1399,21 @@ inline bool fetchWithHandle(CURL* curl,
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 8L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 12L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 25L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 12L);
+    curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
     curl_easy_setopt(curl, CURLOPT_USERAGENT, effectiveUa.c_str());
+    if (cancelFlag) {
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, curlProgressCallback);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, const_cast<std::atomic<bool>*>(cancelFlag));
+    }
     if (!referer.empty()) {
         curl_easy_setopt(curl, CURLOPT_REFERER, referer.c_str());
     }
@@ -1289,6 +1421,11 @@ inline bool fetchWithHandle(CURL* curl,
     CURLcode res = curl_easy_perform(curl);
     long httpCode = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+
+    if (cancelFlag && cancelFlag->load()) {
+        errorOut = "Cancelado.";
+        return false;
+    }
 
     if (ctx.overflow) {
         errorOut = "Resposta excede o limite de memoria.";
@@ -1542,18 +1679,32 @@ inline void parseSaimoEpgJson(const std::string& json,
             skipJsonWs(json, pos); if (pos < json.size() && json[pos] == ',') ++pos;
             std::string ttl = parseJsonStringAt(json, pos);
             skipJsonWs(json, pos);
-            std::string dsc;
+            // Skip unused description string to save megabytes of Switch RAM!
             if (pos < json.size() && json[pos] == ',') {
                 ++pos;
                 skipJsonWs(json, pos);
                 if (pos < json.size() && json[pos] == '"') {
-                    dsc = parseJsonStringAt(json, pos);
+                    // Fast skip string without allocating
+                    ++pos;
+                    while (pos < json.size()) {
+                        char sc = json[pos++];
+                        if (sc == '"') break;
+                        if (sc == '\\' && pos < json.size()) ++pos;
+                    }
                 }
             }
             // Advance to closing ']' of this tuple
             while (pos < json.size() && json[pos] != ']') {
-                if (json[pos] == '"') parseJsonStringAt(json, pos);
-                else ++pos;
+                if (json[pos] == '"') {
+                    ++pos;
+                    while (pos < json.size()) {
+                        char sc = json[pos++];
+                        if (sc == '"') break;
+                        if (sc == '\\' && pos < json.size()) ++pos;
+                    }
+                } else {
+                    ++pos;
+                }
             }
             if (pos < json.size() && json[pos] == ']') ++pos;
 
@@ -1562,14 +1713,27 @@ inline void parseSaimoEpgJson(const std::string& json,
                 p.startUnix = st;
                 p.endUnix = en;
                 p.title = std::move(ttl);
-                p.desc = std::move(dsc);
                 progs.push_back(std::move(p));
             }
         }
         if (!slug.empty() && !progs.empty()) {
+            std::sort(progs.begin(), progs.end(), [](const EpgProgram& a, const EpgProgram& b) {
+                return a.startUnix < b.startUnix;
+            });
+            progs.shrink_to_fit();
             outBySlug[slug] = std::move(progs);
         }
     }
+}
+
+inline const EpgProgram* findCurrentEpgProgramBinary(const std::vector<EpgProgram>& progs, int64_t nowTs) {
+    if (progs.empty()) return nullptr;
+    auto it = std::upper_bound(progs.begin(), progs.end(), nowTs,
+                               [](int64_t ts, const EpgProgram& p) { return ts < p.startUnix; });
+    if (it == progs.begin()) return nullptr;
+    --it;
+    if (it->startUnix <= nowTs && nowTs < it->endUnix) return &(*it);
+    return nullptr;
 }
 
 inline const std::vector<EpgProgram>* findChannelEpg(
@@ -1722,7 +1886,8 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                                   std::vector<Channel>& outChannels,
                                   SaimoVodIndex& outVodIndex,
                                   std::string& errorOut,
-                                  const std::function<void(const std::string&)>& progressCb) {
+                                  const std::function<void(const std::string&)>& progressCb,
+                                  const std::atomic<bool>* cancelFlag = nullptr) {
     outChannels.clear();
     outVodIndex = SaimoVodIndex{};
 
@@ -1741,12 +1906,14 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
     std::string err;
 
     // 1. Load Channels Source (supports Saimo base URL -> canais.txt OR direct .m3u/.m3u8 link)
-    if (!cfg.channelsSourceUrl.empty() && isHttpUrl(cfg.channelsSourceUrl)) {
+    if (!cfg.channelsSourceUrl.empty() && isHttpUrl(cfg.channelsSourceUrl) &&
+        !(cancelFlag && cancelFlag->load())) {
         if (progressCb) progressCb("Carregando canais ao vivo...");
         if (endsWithIgnoreCase(cfg.channelsSourceUrl, ".m3u") ||
             endsWithIgnoreCase(cfg.channelsSourceUrl, ".m3u8")) {
-            if (fetchWithHandle(curl, cfg.channelsSourceUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err)) {
+            if (fetchWithHandle(curl, cfg.channelsSourceUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err, cancelFlag)) {
                 auto chs = parseM3UContent(raw, favorites);
+                outChannels.reserve(outChannels.size() + chs.size());
                 outChannels.insert(outChannels.end(),
                                    std::make_move_iterator(chs.begin()),
                                    std::make_move_iterator(chs.end()));
@@ -1755,43 +1922,54 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
             std::string chUrl = endsWithIgnoreCase(cfg.channelsSourceUrl, ".txt")
                                     ? cfg.channelsSourceUrl
                                     : (ensureTrailingSlash(cfg.channelsSourceUrl) + "canais.txt");
-            if (fetchWithHandle(curl, chUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err)) {
+            if (fetchWithHandle(curl, chUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err, cancelFlag)) {
                 auto chs = parseSaimoChannelsTxt(raw, favorites);
+                outChannels.reserve(outChannels.size() + chs.size());
                 outChannels.insert(outChannels.end(),
                                    std::make_move_iterator(chs.begin()),
                                    std::make_move_iterator(chs.end()));
             }
+            // Release canais.txt raw buffer before downloading epg.json
+            std::string().swap(raw);
+
             // Also fetch EPG / Sports Events guide (epg.json) from the same Channels base!
-            if (!endsWithIgnoreCase(cfg.channelsSourceUrl, ".txt")) {
+            if (!endsWithIgnoreCase(cfg.channelsSourceUrl, ".txt") && !(cancelFlag && cancelFlag->load())) {
                 if (progressCb) progressCb("Carregando guia de eventos e jogos ao vivo...");
                 std::string epgRaw;
                 if (fetchWithHandle(curl, ensureTrailingSlash(cfg.channelsSourceUrl) + "epg.json",
-                                    cfg.defaultUserAgent, cfg.defaultReferer, epgRaw, err)) {
+                                    cfg.defaultUserAgent, cfg.defaultReferer, epgRaw, err, cancelFlag)) {
                     parseSaimoEpgJson(epgRaw, outVodIndex.epgBySlug);
                 }
+                std::string().swap(epgRaw);
             }
         }
+        std::string().swap(raw);
     }
 
     // 2. Load Movies & Series Source (supports Saimo base URL -> indice.txt/filmes-*.txt/series-*.txt OR direct .m3u)
-    if (!cfg.vodSourceUrl.empty() && isHttpUrl(cfg.vodSourceUrl)) {
+    if (!cfg.vodSourceUrl.empty() && isHttpUrl(cfg.vodSourceUrl) &&
+        !(cancelFlag && cancelFlag->load())) {
         if (endsWithIgnoreCase(cfg.vodSourceUrl, ".m3u") ||
             endsWithIgnoreCase(cfg.vodSourceUrl, ".m3u8")) {
             if (progressCb) progressCb("Carregando lista de filmes e séries...");
-            if (fetchWithHandle(curl, cfg.vodSourceUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err)) {
+            if (fetchWithHandle(curl, cfg.vodSourceUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err, cancelFlag)) {
                 auto chs = parseM3UContent(raw, favorites);
+                outChannels.reserve(outChannels.size() + chs.size());
                 outChannels.insert(outChannels.end(),
                                    std::make_move_iterator(chs.begin()),
                                    std::make_move_iterator(chs.end()));
             }
+            std::string().swap(raw);
         } else {
             std::string vodBase = ensureTrailingSlash(cfg.vodSourceUrl);
             outVodIndex.baseUrl = vodBase;
 
             if (progressCb) progressCb("Baixando índice do catálogo VOD...");
             std::string indexRaw;
-            if (fetchWithHandle(curl, vodBase + "indice.txt", cfg.defaultUserAgent, cfg.defaultReferer, indexRaw, err)) {
+            if (fetchWithHandle(curl, vodBase + "indice.txt", cfg.defaultUserAgent, cfg.defaultReferer, indexRaw, err, cancelFlag)) {
                 std::vector<std::string> letters;
+                size_t estMovies = 0;
+                size_t estSeries = 0;
                 std::istringstream iss(indexRaw);
                 std::string line;
                 while (std::getline(iss, line)) {
@@ -1813,33 +1991,51 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                             std::string letter = trim(line.substr(0, tab));
                             if (!letter.empty() && letter.size() <= 2) {
                                 letters.push_back(letter);
+                                // Parse optional movie & series counts to pre-reserve vectors once!
+                                size_t tab2 = line.find('\t', tab + 1);
+                                if (tab2 != std::string::npos) {
+                                    estMovies += static_cast<size_t>(parseIntClamped(line.substr(tab + 1, tab2 - tab - 1), 0, 0, 200000));
+                                    estSeries += static_cast<size_t>(parseIntClamped(line.substr(tab2 + 1), 0, 0, 200000));
+                                }
                             }
                         }
                     }
                 }
+                std::string().swap(indexRaw);
+
+                // Pre-reserve exact capacity to avoid vector doubling RAM spikes!
+                if (estMovies > 0) outChannels.reserve(outChannels.size() + estMovies);
+                if (estSeries > 0) outVodIndex.seriesRefs.reserve(estSeries);
 
                 // Optional categories lookup (anime, dorama, novela, kids)
                 std::unordered_map<std::string, std::string> catLookup;
                 std::string catRaw;
-                if (progressCb) progressCb("Carregando categorias (Animes, Doramas, Kids)...");
-                if (fetchWithHandle(curl, vodBase + "categorias.txt", cfg.defaultUserAgent, cfg.defaultReferer, catRaw, err)) {
-                    std::istringstream css(catRaw);
-                    std::string cline;
-                    while (std::getline(css, cline)) {
-                        if (cline.empty() || cline[0] == '#') continue;
-                        size_t t1 = cline.find('\t');
-                        if (t1 == std::string::npos) continue;
-                        size_t t2 = cline.find('\t', t1 + 1);
-                        if (t2 == std::string::npos) continue;
-                        std::string typ = trim(cline.substr(0, t1));
-                        std::string ttl = trim(cline.substr(t1 + 1, t2 - t1 - 1));
-                        std::string cats = trim(cline.substr(t2 + 1));
-                        catLookup[typ + ":" + normalizeSearch(ttl)] = cats;
+                if (!(cancelFlag && cancelFlag->load())) {
+                    if (progressCb) progressCb("Carregando categorias (Animes, Doramas, Kids)...");
+                    if (fetchWithHandle(curl, vodBase + "categorias.txt", cfg.defaultUserAgent, cfg.defaultReferer, catRaw, err, cancelFlag)) {
+                        catLookup.reserve(16384);
+                        std::istringstream css(catRaw);
+                        std::string cline;
+                        while (std::getline(css, cline)) {
+                            if (cline.empty() || cline[0] == '#') continue;
+                            size_t t1 = cline.find('\t');
+                            if (t1 == std::string::npos) continue;
+                            size_t t2 = cline.find('\t', t1 + 1);
+                            if (t2 == std::string::npos) continue;
+                            std::string typ = trim(cline.substr(0, t1));
+                            std::string ttl = trim(cline.substr(t1 + 1, t2 - t1 - 1));
+                            std::string cats = trim(cline.substr(t2 + 1));
+                            catLookup[typ + ":" + normalizeSearch(ttl)] = std::move(cats);
+                        }
                     }
+                    std::string().swap(catRaw);
                 }
 
-                // Download all letter indexes for Series (very light: ~450 KB total) & Movies!
+                // Reusable buffers across all 27 letters to prevent heap fragmentation!
+                std::string sRaw;
+                std::string mRaw;
                 for (size_t li = 0; li < letters.size(); ++li) {
+                    if (cancelFlag && cancelFlag->load()) break;
                     const std::string& letter = letters[li];
                     std::string enc = encodeLetterShard(letter);
 
@@ -1849,15 +2045,15 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                     }
 
                     // 2a. Series index for this letter
-                    std::string sRaw;
                     if (fetchWithHandle(curl, vodBase + "series-" + enc + ".txt",
-                                        cfg.defaultUserAgent, cfg.defaultReferer, sRaw, err)) {
+                                        cfg.defaultUserAgent, cfg.defaultReferer, sRaw, err, cancelFlag)) {
                         std::istringstream sss(sRaw);
                         std::string sline;
                         while (std::getline(sss, sline)) {
                             sline = trim(sline);
                             if (sline.empty()) continue;
                             std::vector<std::string> cols;
+                            cols.reserve(4);
                             size_t pos = 0;
                             while (true) {
                                 size_t tb = sline.find('\t', pos);
@@ -1884,10 +2080,11 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                         }
                     }
 
+                    if (cancelFlag && cancelFlag->load()) break;
+
                     // 2b. Movies for this letter
-                    std::string mRaw;
                     if (fetchWithHandle(curl, vodBase + "filmes-" + enc + ".txt",
-                                        cfg.defaultUserAgent, cfg.defaultReferer, mRaw, err)) {
+                                        cfg.defaultUserAgent, cfg.defaultReferer, mRaw, err, cancelFlag)) {
                         std::istringstream mss(mRaw);
                         std::string mline;
                         while (std::getline(mss, mline)) {
@@ -1900,6 +2097,7 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                             if (title.empty()) continue;
 
                             std::vector<std::string> urls;
+                            urls.reserve(2);
                             size_t pos = t1 + 1;
                             while (pos < mline.size()) {
                                 size_t tb = mline.find('\t', pos);
@@ -1913,26 +2111,41 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                             if (urls.empty()) continue;
 
                             Channel ch;
-                            ch.title = title;
-                            ch.url = urls[0];
-                            for (size_t u = 1; u < urls.size(); ++u) {
-                                ch.fallbackUrls.push_back(urls[u]);
+                            ch.title = std::move(title);
+                            ch.url = std::move(urls[0]);
+                            if (urls.size() > 1) {
+                                ch.fallbackUrls.reserve(urls.size() - 1);
+                                for (size_t u = 1; u < urls.size(); ++u) {
+                                    ch.fallbackUrls.push_back(std::move(urls[u]));
+                                }
                             }
-                            auto cit = catLookup.find("f:" + normalizeSearch(title));
+                            auto cit = catLookup.find("f:" + normalizeSearch(ch.title));
                             ch.group = (cit != catLookup.end())
                                            ? mapSaimoCategoryLabel(cit->second, false)
                                            : "Filmes";
+                            ch.specialCatFlags = computeSpecialCatFlags(ch.group);
                             ch.category = MediaCategory::Movies;
                             ch.isFavorite = (favorites.find(ch.url) != favorites.end());
                             outChannels.push_back(std::move(ch));
                         }
                     }
                 }
+                std::string().swap(sRaw);
+                std::string().swap(mRaw);
+                catLookup.clear();
             }
         }
     }
 
     curl_easy_cleanup(curl);
+
+    if (cancelFlag && cancelFlag->load()) {
+        errorOut = "Cancelado.";
+        return false;
+    }
+
+    outChannels.shrink_to_fit();
+    outVodIndex.seriesRefs.shrink_to_fit();
 
     if (outChannels.empty() && outVodIndex.seriesRefs.empty()) {
         errorOut = err.empty() ? "Nenhum conteúdo encontrado nos endereços informados." : err;
@@ -1941,24 +2154,25 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
     return true;
 }
 
-// On-demand loader for a single Series shard (e.g. series-X-0.txt) -> returns episodes for the selected series!
-inline bool loadSaimoSeriesEpisodes(const SaimoVodIndex& vodIndex,
+// Lightweight on-demand loader for a single Series shard (avoids copying 15k series + EPG!)
+inline bool loadSaimoSeriesEpisodes(const SaimoVodRouting& routing,
                                     const SaimoSeriesRef& seriesRef,
                                     const AppConfig& cfg,
                                     const std::unordered_set<std::string>& favorites,
                                     std::vector<Channel>& outEpisodes,
-                                    std::string& errorOut) {
+                                    std::string& errorOut,
+                                    const std::atomic<bool>* cancelFlag = nullptr) {
     outEpisodes.clear();
-    if (vodIndex.baseUrl.empty()) {
+    if (routing.baseUrl.empty()) {
         errorOut = "Índice VOD não carregado.";
         return false;
     }
 
     std::string enc = encodeLetterShard(seriesRef.letter);
-    std::string shardUrl = vodIndex.baseUrl + "series-" + enc + "-" + std::to_string(seriesRef.shard) + ".txt";
+    std::string shardUrl = routing.baseUrl + "series-" + enc + "-" + std::to_string(seriesRef.shard) + ".txt";
 
     std::string raw;
-    if (!fetchUrlToString(shardUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, errorOut)) {
+    if (!fetchUrlToString(shardUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, errorOut, cancelFlag)) {
         return false;
     }
 
@@ -1966,6 +2180,7 @@ inline bool loadSaimoSeriesEpisodes(const SaimoVodIndex& vodIndex,
     std::istringstream ss(raw);
     std::string line;
     bool inTarget = false;
+    uint8_t sCatFlags = computeSpecialCatFlags(seriesRef.group);
 
     while (std::getline(ss, line)) {
         line = trim(line);
@@ -1984,6 +2199,7 @@ inline bool loadSaimoSeriesEpisodes(const SaimoVodIndex& vodIndex,
 
         // Format: <season>\t<episode>\t<dub|leg>\t<src1,src2,...>
         std::vector<std::string> cols;
+        cols.reserve(4);
         size_t pos = 0;
         while (true) {
             size_t tb = line.find('\t', pos);
@@ -2001,7 +2217,7 @@ inline bool loadSaimoSeriesEpisodes(const SaimoVodIndex& vodIndex,
         std::string langTag = toLowerAscii(trim(cols[2]));
 
         std::vector<std::string> urls;
-        parseSaimoMovieSources(cols[3], vodIndex.baseUrls, urls);
+        parseSaimoMovieSources(cols[3], routing.baseUrls, urls);
         if (urls.empty()) continue;
 
         Channel ep;
@@ -2009,10 +2225,11 @@ inline bool loadSaimoSeriesEpisodes(const SaimoVodIndex& vodIndex,
         ep.season = sNum;
         ep.episode = eNum;
         ep.group = seriesRef.group;
+        ep.specialCatFlags = sCatFlags;
         ep.category = MediaCategory::Series;
-        ep.url = urls[0];
+        ep.url = std::move(urls[0]);
         for (size_t u = 1; u < urls.size(); ++u) {
-            ep.fallbackUrls.push_back(urls[u]);
+            ep.fallbackUrls.push_back(std::move(urls[u]));
         }
 
         std::string audioSuffix = (langTag == "leg") ? " (Legendado)" : " (Dublado)";
@@ -2036,7 +2253,8 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
                                  const AppConfig& cfg,
                                  const std::unordered_set<std::string>& favorites,
                                  std::vector<Channel>& outChannels,
-                                 std::string& errorOut) {
+                                 std::string& errorOut,
+                                 const std::atomic<bool>* cancelFlag = nullptr) {
     std::string raw;
     if (src.isLocal || !isHttpUrl(src.location)) {
         if (!readLocalFileToString(src.location, raw, errorOut)) {
@@ -2045,7 +2263,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
     } else {
         std::string ua = !src.userAgent.empty() ? src.userAgent : cfg.defaultUserAgent;
         std::string ref = !src.referer.empty() ? src.referer : cfg.defaultReferer;
-        if (!fetchUrlToString(src.location, ua, ref, raw, errorOut)) {
+        if (!fetchUrlToString(src.location, ua, ref, raw, errorOut, cancelFlag)) {
             return false;
         }
     }

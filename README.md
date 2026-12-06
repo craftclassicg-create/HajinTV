@@ -4,6 +4,11 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Performance & Memória otimizadas para Nintendo Switch (`v2.0.0`)**:
+  - **Cache LRU de texturas de texto + busca binária em `ellipsize`**: elimina travamentos de quadro ao rolar listas longas e limita o uso de VRAM da GPU.
+  - **Busca sem alocação de memória (`scoreSearchMatchNoAlloc`) & índice EPG O(log N)**: pesquisar em **50.000+ títulos** e exibir o guia ao vivo sem engasgos.
+  - **Economia agressiva de RAM**: libera buffers de vídeo/textura (~6+ MB) ao sair do player, elimina cópia de 20 MB ao abrir séries, descarta sinopses EPG não exibidas e limpa índices temporários logo após o carregamento (seguro até no Applet Mode).
+  - **Cancelamento instantâneo de downloads (`CURLOPT_XFERINFOFUNCTION`)** ao sair do app e **suíte automatizada de testes de estresse com AddressSanitizer + UBSan** rodando no GitHub Actions.
 - **Aba Buscar estilo SaimoTV (`Buscar` / `Search`)**:
   - Tela dedicada de busca unificada para pesquisar **Filmes, Séries, Animes, Doramas, Canais ao vivo e Eventos esportivos** de uma só vez usando o teclado nativo do Nintendo Switch (`swkbdShow`).
   - Seção **Buscas recentes** salva automaticamente no cartão SD (`sdmc:/switch/HajinTV/recent_searches.txt`) com chips clicáveis/navegáveis e botão **`Limpar`**.

@@ -18,6 +18,7 @@ extern "C" {
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -167,6 +168,19 @@ public:
         }
         paused_.store(false);
         state_.store(PlayerState::Idle);
+    }
+
+    // Call on the main SDL thread after stop() when leaving playback to reclaim ~6+ MB RAM/VRAM!
+    void releaseBuffers() {
+        destroyTexture();
+        std::lock_guard<std::mutex> lock(videoMutex_);
+        std::vector<uint8_t>().swap(yPlane_);
+        std::vector<uint8_t>().swap(uPlane_);
+        std::vector<uint8_t>().swap(vPlane_);
+        frameWidth_ = 0;
+        frameHeight_ = 0;
+        hasFrame_ = false;
+        frameDirty_ = false;
     }
 
     void togglePause() {
@@ -353,28 +367,39 @@ private:
     }
 
     void storeYuvFrame(const AVFrame* yuvFrame, int w, int h) {
+        if (!yuvFrame || !yuvFrame->data[0] || !yuvFrame->data[1] || !yuvFrame->data[2]) return;
+        if (w < 2 || h < 2) return;
+
         std::lock_guard<std::mutex> lock(videoMutex_);
         size_t ySize = static_cast<size_t>(w) * static_cast<size_t>(h);
-        size_t uvSize = static_cast<size_t>(w / 2) * static_cast<size_t>(h / 2);
+        int uvW = w / 2;
+        int uvH = h / 2;
+        size_t uvSize = static_cast<size_t>(uvW) * static_cast<size_t>(uvH);
 
         if (yPlane_.size() != ySize) yPlane_.resize(ySize);
         if (uPlane_.size() != uvSize) uPlane_.resize(uvSize);
         if (vPlane_.size() != uvSize) vPlane_.resize(uvSize);
 
+        // Guard against unusual/negative linesize to prevent out-of-bounds reads
+        ptrdiff_t yStride = static_cast<ptrdiff_t>(yuvFrame->linesize[0]);
+        ptrdiff_t uStride = static_cast<ptrdiff_t>(yuvFrame->linesize[1]);
+        ptrdiff_t vStride = static_cast<ptrdiff_t>(yuvFrame->linesize[2]);
+        size_t yCopy = static_cast<size_t>(std::min<int>(w, std::abs(yuvFrame->linesize[0])));
+        size_t uCopy = static_cast<size_t>(std::min<int>(uvW, std::abs(yuvFrame->linesize[1])));
+        size_t vCopy = static_cast<size_t>(std::min<int>(uvW, std::abs(yuvFrame->linesize[2])));
+
         for (int row = 0; row < h; ++row) {
-            std::memcpy(yPlane_.data() + static_cast<size_t>(row) * w,
-                        yuvFrame->data[0] + static_cast<size_t>(row) * yuvFrame->linesize[0],
-                        static_cast<size_t>(w));
+            std::memcpy(yPlane_.data() + static_cast<size_t>(row) * static_cast<size_t>(w),
+                        yuvFrame->data[0] + static_cast<ptrdiff_t>(row) * yStride,
+                        yCopy);
         }
-        int uvH = h / 2;
-        int uvW = w / 2;
         for (int row = 0; row < uvH; ++row) {
-            std::memcpy(uPlane_.data() + static_cast<size_t>(row) * uvW,
-                        yuvFrame->data[1] + static_cast<size_t>(row) * yuvFrame->linesize[1],
-                        static_cast<size_t>(uvW));
-            std::memcpy(vPlane_.data() + static_cast<size_t>(row) * uvW,
-                        yuvFrame->data[2] + static_cast<size_t>(row) * yuvFrame->linesize[2],
-                        static_cast<size_t>(uvW));
+            std::memcpy(uPlane_.data() + static_cast<size_t>(row) * static_cast<size_t>(uvW),
+                        yuvFrame->data[1] + static_cast<ptrdiff_t>(row) * uStride,
+                        uCopy);
+            std::memcpy(vPlane_.data() + static_cast<size_t>(row) * static_cast<size_t>(uvW),
+                        yuvFrame->data[2] + static_cast<ptrdiff_t>(row) * vStride,
+                        vCopy);
         }
 
         frameWidth_ = w;
@@ -489,8 +514,12 @@ private:
             tryCtx->interrupt_callback.opaque = this;
 
             AVDictionary* opts = nullptr;
-            av_dict_set(&opts, "analyzeduration", "2500000", 0);
-            av_dict_set(&opts, "probesize", "2097152", 0);
+            av_dict_set(&opts, "analyzeduration", "2000000", 0);
+            av_dict_set(&opts, "probesize", "1572864", 0);
+            if (isLiveHint) {
+                av_dict_set(&opts, "fflags", "nobuffer", 0);
+                av_dict_set(&opts, "max_delay", "500000", 0);
+            }
 
             if (isHttpStream(candidate)) {
                 if (!userAgent.empty()) {
@@ -501,8 +530,9 @@ private:
                 }
                 av_dict_set(&opts, "reconnect", "1", 0);
                 av_dict_set(&opts, "reconnect_streamed", "1", 0);
-                av_dict_set(&opts, "reconnect_delay_max", "5", 0);
-                av_dict_set(&opts, "rw_timeout", "12000000", 0);
+                av_dict_set(&opts, "reconnect_delay_max", "4", 0);
+                av_dict_set(&opts, "rw_timeout", "8000000", 0);
+                av_dict_set(&opts, "timeout", "8000000", 0);
             }
 
             int ret = avformat_open_input(&tryCtx, candidate.c_str(), nullptr, &opts);
@@ -691,6 +721,18 @@ private:
         AVPacket* pkt = av_packet_alloc();
         AVFrame* frame = av_frame_alloc();
         AVFrame* yuvFrame = av_frame_alloc();
+        if (!pkt || !frame || !yuvFrame) {
+            av_frame_free(&yuvFrame);
+            av_frame_free(&frame);
+            av_packet_free(&pkt);
+            sws_freeContext(swsCtx);
+            swr_free(&swrCtx);
+            avcodec_free_context(&videoCtx);
+            avcodec_free_context(&audioCtx);
+            avformat_close_input(&fmtCtx);
+            setError("Memoria insuficiente ao alocar buffers de video.");
+            return;
+        }
         std::vector<uint8_t> yuvBuf;
         std::vector<int16_t> pcmBuf;
 
@@ -756,12 +798,19 @@ private:
                 }
             }
 
-            // Throttle reading if audio queue already has > 1.2s buffered (keeps memory bounded for audio-only or fast streams)
+            // Throttle reading if audio queue already has too much buffered (prevents unbounded RAM growth!)
             if (audioDev_ != 0 && audioIdx >= 0) {
-                Uint32 maxBytes = static_cast<Uint32>(audioSampleRate_ * audioChannels_ * 2 * 1.2);
-                if (SDL_GetQueuedAudioSize(audioDev_) > maxBytes && videoIdx < 0) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(15));
-                    continue;
+                double maxSec = (videoIdx < 0) ? 1.2 : 2.5;
+                Uint32 maxBytes = static_cast<Uint32>(audioSampleRate_ * audioChannels_ * 2 * maxSec);
+                if (SDL_GetQueuedAudioSize(audioDev_) > maxBytes) {
+                    if (videoIdx < 0) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+                        continue;
+                    } else {
+                        // Trim stale queued audio if an IPTV stream bursts way ahead of video
+                        std::lock_guard<std::mutex> lock(audioMutex_);
+                        SDL_ClearQueuedAudio(audioDev_);
+                    }
                 }
             }
 
@@ -940,7 +989,7 @@ private:
                                 swsCtx = sws_getContext(
                                     srcW, srcH, srcFmt,
                                     dstW, dstH, AV_PIX_FMT_YUV420P,
-                                    SWS_BILINEAR, nullptr, nullptr, nullptr);
+                                    SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
                                 swsSrcW = srcW;
                                 swsSrcH = srcH;
                                 swsDstW = dstW;

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -144,6 +145,7 @@ struct SeriesGroup {
     std::vector<size_t> episodeIndices; // Sorted by season, episode, title
     bool isRemoteSaimo = false;
     bool episodesLoaded = true;
+    uint8_t specialCatFlags = 0;
     int remoteEpisodeCount = 0;
     hajin::SaimoSeriesRef saimoRef;
 };
@@ -157,7 +159,18 @@ struct CachedText {
     SDL_Texture* tex = nullptr;
     int w = 0;
     int h = 0;
+    uint64_t lastUsedFrame = 0;
 };
+
+bool compareNormalizedNoAlloc(const std::string& a, const std::string& b) {
+    size_t pa = 0, pb = 0;
+    while (pa < a.size() && pb < b.size()) {
+        unsigned char ca = hajin::nextNormalizedChar(a, pa);
+        unsigned char cb = hajin::nextNormalizedChar(b, pb);
+        if (ca != cb) return ca < cb;
+    }
+    return (pa >= a.size()) && (pb < b.size());
+}
 
 // HSV <-> RGB helpers for the color wheel picker
 void hsvToRgb(double hDeg, double s, double v, uint8_t& outR, uint8_t& outG, uint8_t& outB) {
@@ -268,11 +281,16 @@ public:
     TTF_Font* body() const { return fontBody_; }
     TTF_Font* small() const { return fontSmall_; }
 
+    void beginFrame() {
+        ++frameCounter_;
+    }
+
     void clearCache() {
         for (auto& kv : cache_) {
             if (kv.second.tex) SDL_DestroyTexture(kv.second.tex);
         }
         cache_.clear();
+        ellipsizeCache_.clear();
     }
 
     int draw(TTF_Font* font,
@@ -284,17 +302,26 @@ public:
              bool centerX = false) {
         if (!font || !renderer_ || text.empty()) return 0;
 
-        std::string display = (maxWidth > 0) ? ellipsize(font, text, maxWidth) : text;
-        if (display.empty()) return 0;
+        const std::string* dispPtr = &text;
+        std::string ellipStorage;
+        if (maxWidth > 0) {
+            ellipStorage = ellipsizeCached(font, text, maxWidth);
+            if (ellipStorage.empty()) return 0;
+            dispPtr = &ellipStorage;
+        }
+        const std::string& display = *dispPtr;
 
-        if (cache_.size() > 420) {
-            clearCache();
+        if (cache_.size() > 320) {
+            evictOldestTextures(64);
         }
 
         char keyPrefix[64];
         std::snprintf(keyPrefix, sizeof(keyPrefix), "%p:%02x%02x%02x%02x:",
                       static_cast<void*>(font), color.r, color.g, color.b, color.a);
-        std::string key = std::string(keyPrefix) + display;
+        std::string key;
+        key.reserve(std::strlen(keyPrefix) + display.size());
+        key.append(keyPrefix);
+        key.append(display);
 
         auto it = cache_.find(key);
         CachedText entry;
@@ -305,10 +332,12 @@ public:
             entry.tex = tex;
             entry.w = surf->w;
             entry.h = surf->h;
+            entry.lastUsedFrame = frameCounter_;
             SDL_FreeSurface(surf);
             if (!tex) return 0;
             cache_.emplace(std::move(key), entry);
         } else {
+            it->second.lastUsedFrame = frameCounter_;
             entry = it->second;
         }
 
@@ -325,22 +354,71 @@ public:
     }
 
 private:
+    void evictOldestTextures(size_t count) {
+        if (cache_.empty()) return;
+        std::vector<std::pair<uint64_t, std::string>> items;
+        items.reserve(cache_.size());
+        for (const auto& kv : cache_) {
+            items.emplace_back(kv.second.lastUsedFrame, kv.first);
+        }
+        size_t toRemove = std::min(count, items.size());
+        std::nth_element(items.begin(), items.begin() + static_cast<ptrdiff_t>(toRemove), items.end(),
+                         [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (size_t i = 0; i < toRemove; ++i) {
+            auto it = cache_.find(items[i].second);
+            if (it != cache_.end()) {
+                if (it->second.tex) SDL_DestroyTexture(it->second.tex);
+                cache_.erase(it);
+            }
+        }
+    }
+
+    std::string ellipsizeCached(TTF_Font* font, const std::string& text, int maxWidth) {
+        if (ellipsizeCache_.size() > 512) {
+            ellipsizeCache_.clear();
+        }
+        char hdr[48];
+        std::snprintf(hdr, sizeof(hdr), "%p:%d:", static_cast<void*>(font), maxWidth);
+        std::string eKey;
+        eKey.reserve(std::strlen(hdr) + text.size());
+        eKey.append(hdr);
+        eKey.append(text);
+
+        auto it = ellipsizeCache_.find(eKey);
+        if (it != ellipsizeCache_.end()) return it->second;
+
+        std::string res = ellipsize(font, text, maxWidth);
+        ellipsizeCache_.emplace(std::move(eKey), res);
+        return res;
+    }
+
     static std::string ellipsize(TTF_Font* font, const std::string& text, int maxWidth) {
         int w = 0, h = 0;
         if (TTF_SizeUTF8(font, text.c_str(), &w, &h) == 0 && w <= maxWidth) {
             return text;
         }
-        std::string s = text;
-        while (s.size() > 3) {
-            do {
-                s.pop_back();
-            } while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80);
-            std::string candidate = s + "...";
-            if (TTF_SizeUTF8(font, candidate.c_str(), &w, &h) == 0 && w <= maxWidth) {
-                return candidate;
+        // Binary search UTF-8 character boundaries instead of linear pop_back()!
+        std::vector<size_t> cuts;
+        cuts.reserve(text.size() / 2 + 1);
+        for (size_t i = 0; i < text.size(); ++i) {
+            if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80) {
+                cuts.push_back(i);
             }
         }
-        return "...";
+        if (cuts.empty()) return "...";
+        size_t lo = 0, hi = cuts.size() - 1, best = 0;
+        while (lo <= hi) {
+            size_t mid = lo + (hi - lo) / 2;
+            std::string cand = text.substr(0, cuts[mid]) + "...";
+            if (TTF_SizeUTF8(font, cand.c_str(), &w, &h) == 0 && w <= maxWidth) {
+                best = mid;
+                lo = mid + 1;
+            } else {
+                if (mid == 0) break;
+                hi = mid - 1;
+            }
+        }
+        return text.substr(0, cuts[best]) + "...";
     }
 
     SDL_Renderer* renderer_ = nullptr;
@@ -349,7 +427,9 @@ private:
     TTF_Font* fontHeading_ = nullptr;
     TTF_Font* fontBody_ = nullptr;
     TTF_Font* fontSmall_ = nullptr;
+    uint64_t frameCounter_ = 0;
     std::unordered_map<std::string, CachedText> cache_;
+    std::unordered_map<std::string, std::string> ellipsizeCache_;
 };
 
 void fillRect(SDL_Renderer* r, int x, int y, int w, int h, SDL_Color c) {
@@ -536,6 +616,7 @@ bool openSwitchKeyboard(const std::string& header,
 struct AsyncPlaylistLoad {
     std::atomic<bool> active{false};
     std::atomic<bool> finished{false};
+    std::atomic<bool> cancelRequested{false};
     bool success = false;
     bool isConfiguredCatalog = false;
     bool isSeriesEpisodeLoad = false;
@@ -548,6 +629,12 @@ struct AsyncPlaylistLoad {
     hajin::SaimoVodIndex vodIndex;
     std::mutex mtx;
     std::thread worker;
+
+    void cancelAndJoin() {
+        cancelRequested.store(true);
+        if (worker.joinable()) worker.join();
+        cancelRequested.store(false);
+    }
 
     void joinIfNeeded() {
         if (worker.joinable()) worker.join();
@@ -650,6 +737,7 @@ public:
         bool running = true;
         while (appletMainLoop() && running) {
             Uint32 now = SDL_GetTicks();
+            text_.beginFrame();
             pollPlaylistLoader();
             if (mode_ == AppMode::Player) {
                 tickWatchHistoryAutoSave(now);
@@ -722,10 +810,10 @@ public:
     }
 
     void shutdown() {
-        if (mode_ == AppMode::Player) {
+        if (mode_ == AppMode::Player || liveInlinePlaying_) {
             saveCurrentPlaybackProgress(false);
         }
-        loader_.joinIfNeeded();
+        loader_.cancelAndJoin();
         player_.shutdown();
         if (colorWheelTex_) { SDL_DestroyTexture(colorWheelTex_); colorWheelTex_ = nullptr; }
         text_.shutdown();
@@ -872,10 +960,11 @@ private:
         hajin::AppConfig cfgCopy = config_;
         std::unordered_set<std::string> favCopy = favorites_;
 
+        loader_.cancelRequested.store(false);
         loader_.worker = std::thread([this, src, cfgCopy, favCopy]() {
             std::vector<hajin::Channel> loaded;
             std::string err;
-            bool ok = hajin::loadPlaylistChannels(src, cfgCopy, favCopy, loaded, err);
+            bool ok = hajin::loadPlaylistChannels(src, cfgCopy, favCopy, loaded, err, &loader_.cancelRequested);
             {
                 std::lock_guard<std::mutex> lock(loader_.mtx);
                 loader_.success = ok;
@@ -891,6 +980,7 @@ private:
         if (loader_.active.load()) return;
         loader_.joinIfNeeded();
 
+        loader_.cancelRequested.store(false);
         loader_.active.store(true);
         loader_.finished.store(false);
         loader_.success = false;
@@ -919,7 +1009,7 @@ private:
                 std::lock_guard<std::mutex> lock(loader_.mtx);
                 loader_.progressText = msg;
             };
-            bool ok = hajin::loadConfiguredSources(cfgCopy, favCopy, loaded, idx, err, prog);
+            bool ok = hajin::loadConfiguredSources(cfgCopy, favCopy, loaded, idx, err, prog, &loader_.cancelRequested);
             {
                 std::lock_guard<std::mutex> lock(loader_.mtx);
                 loader_.success = ok;
@@ -940,6 +1030,7 @@ private:
         loader_.joinIfNeeded();
 
         const auto& sg = allSeries_[seriesIdx];
+        loader_.cancelRequested.store(false);
         loader_.active.store(true);
         loader_.finished.store(false);
         loader_.success = false;
@@ -954,15 +1045,16 @@ private:
             loader_.channels.clear();
         }
 
-        hajin::SaimoVodIndex vodCopy = vodIndex_;
+        // Copy ONLY lightweight URL routing (~500 bytes) instead of the entire 20 MB vodIndex_!
+        hajin::SaimoVodRouting routingCopy{vodIndex_.baseUrl, vodIndex_.baseUrls};
         hajin::SaimoSeriesRef refCopy = sg.saimoRef;
         hajin::AppConfig cfgCopy = config_;
         std::unordered_set<std::string> favCopy = favorites_;
 
-        loader_.worker = std::thread([this, vodCopy, refCopy, cfgCopy, favCopy]() {
+        loader_.worker = std::thread([this, routingCopy, refCopy, cfgCopy, favCopy]() {
             std::vector<hajin::Channel> eps;
             std::string err;
-            bool ok = hajin::loadSaimoSeriesEpisodes(vodCopy, refCopy, cfgCopy, favCopy, eps, err);
+            bool ok = hajin::loadSaimoSeriesEpisodes(routingCopy, refCopy, cfgCopy, favCopy, eps, err, &loader_.cancelRequested);
             {
                 std::lock_guard<std::mutex> lock(loader_.mtx);
                 loader_.success = ok;
@@ -1001,6 +1093,7 @@ private:
                     size_t newIdx = channels_.size();
                     sMap[std::max(1, ep.season)] = true;
                     channels_.push_back(std::move(ep));
+                    channelEpgPtr_.push_back(nullptr);
                     sg.episodeIndices.push_back(newIdx);
                 }
                 std::sort(sg.episodeIndices.begin(), sg.episodeIndices.end(), [&](size_t a, size_t b) {
@@ -1042,6 +1135,8 @@ private:
             }
             recountCategories();
             buildAllSeriesGroups();
+            rebuildChannelEpgIndex();
+            catalogStatsDirty_ = true;
             rebuildCatalogStatsAndTrending();
             rebuildFavoritesView();
             rebuildLiveView(true);
@@ -1049,9 +1144,8 @@ private:
             rebuildGlobalSearch(false);
 
             if (currentTab_ == AppTab::Catalog) {
-            rebuildCatalogStatsAndTrending();
-            catalogFocusTick_ = tabAnimStartTick_;
-        } else if (currentTab_ == AppTab::Lists) {
+                catalogFocusTick_ = tabAnimStartTick_;
+            } else if (currentTab_ == AppTab::Lists) {
                 if (movieCount_ > 0 || !allSeries_.empty()) currentTab_ = AppTab::Catalog;
                 else currentTab_ = AppTab::Live;
             }
@@ -1077,7 +1171,9 @@ private:
 
     void buildAllSeriesGroups() {
         allSeries_.clear();
+        allSeries_.reserve(vodIndex_.seriesRefs.size() + 64);
         std::unordered_map<std::string, size_t> keyToIndex;
+        keyToIndex.reserve(vodIndex_.seriesRefs.size() + 64);
 
         for (size_t i = 0; i < channels_.size(); ++i) {
             const auto& ch = channels_[i];
@@ -1090,8 +1186,9 @@ private:
                 size_t idx = allSeries_.size();
                 keyToIndex[key] = idx;
                 SeriesGroup sg;
-                sg.name = sName;
+                sg.name = std::move(sName);
                 sg.group = ch.group;
+                sg.specialCatFlags = ch.specialCatFlags ? ch.specialCatFlags : hajin::computeSpecialCatFlags(sg.group);
                 sg.episodeIndices.push_back(i);
                 allSeries_.push_back(std::move(sg));
             } else {
@@ -1105,7 +1202,7 @@ private:
                 const auto& cb = channels_[b];
                 if (ca.season != cb.season) return ca.season < cb.season;
                 if (ca.episode != cb.episode) return ca.episode < cb.episode;
-                return hajin::normalizeSearch(ca.title) < hajin::normalizeSearch(cb.title);
+                return compareNormalizedNoAlloc(ca.title, cb.title);
             });
 
             std::map<int, bool> seasonSet;
@@ -1118,8 +1215,8 @@ private:
             }
         }
 
-        // Append on-demand remote Series from Saimo VOD catalog (filmes-saimo.pages.dev)
-        for (const auto& ref : vodIndex_.seriesRefs) {
+        // Move on-demand remote Series from Saimo VOD catalog into allSeries_ (avoids duplicate RAM!)
+        for (auto& ref : vodIndex_.seriesRefs) {
             std::string key = hajin::normalizeSearch(ref.name) + "|" + ref.year;
             if (keyToIndex.find(key) != keyToIndex.end()) continue;
             keyToIndex[key] = allSeries_.size();
@@ -1128,22 +1225,42 @@ private:
             sg.name = ref.year.empty() ? ref.name : (ref.name + " (" + ref.year + ")");
             sg.year = ref.year;
             sg.group = ref.group.empty() ? "Séries" : ref.group;
+            sg.specialCatFlags = hajin::computeSpecialCatFlags(sg.group);
             sg.isRemoteSaimo = true;
             sg.episodesLoaded = false;
             sg.remoteEpisodeCount = ref.episodeCount;
-            sg.saimoRef = ref;
+            sg.saimoRef = std::move(ref);
             allSeries_.push_back(std::move(sg));
         }
+        // Release vodIndex_.seriesRefs immediately — no longer needed once moved to allSeries_!
+        std::vector<hajin::SaimoSeriesRef>().swap(vodIndex_.seriesRefs);
+        allSeries_.shrink_to_fit();
 
         std::sort(allSeries_.begin(), allSeries_.end(), [](const SeriesGroup& a, const SeriesGroup& b) {
-            return hajin::normalizeSearch(a.name) < hajin::normalizeSearch(b.name);
+            return compareNormalizedNoAlloc(a.name, b.name);
         });
+    }
+
+    void rebuildChannelEpgIndex() {
+        channelEpgPtr_.assign(channels_.size(), nullptr);
+        if (vodIndex_.epgBySlug.empty()) return;
+        for (size_t i = 0; i < channels_.size(); ++i) {
+            if (channels_[i].category == hajin::MediaCategory::Live) {
+                channelEpgPtr_[i] = hajin::findChannelEpg(channels_[i].title, vodIndex_.epgBySlug);
+            }
+        }
     }
 
     void rebuildHistoryLookup() {
         historyByUrl_.clear();
+        continueWatchingCache_.clear();
         for (size_t i = 0; i < history_.size(); ++i) {
-            historyByUrl_[history_[i].url] = i;
+            const auto& e = history_[i];
+            historyByUrl_[e.url] = i;
+            if (continueWatchingCache_.size() < 12 &&
+                e.category != hajin::MediaCategory::Live && !e.completed && e.positionSec >= 5.0) {
+                continueWatchingCache_.push_back(i);
+            }
         }
         rebuildFilteredHistory();
     }
@@ -1241,19 +1358,18 @@ private:
         catCounts_[4] = 0; // Novelas
         catCounts_[5] = 0; // Kids
 
-        auto bumpSpecial = [&](const std::string& grp) {
-            std::string n = hajin::normalizeSearch(grp);
-            if (n.find("anime") != std::string::npos) ++catCounts_[2];
-            else if (n.find("dorama") != std::string::npos) ++catCounts_[3];
-            else if (n.find("novela") != std::string::npos) ++catCounts_[4];
-            else if (n.find("kid") != std::string::npos) ++catCounts_[5];
+        auto bumpFlags = [&](uint8_t fl) {
+            if (fl & hajin::CAT_FLAG_ANIME)  ++catCounts_[2];
+            else if (fl & hajin::CAT_FLAG_DORAMA) ++catCounts_[3];
+            else if (fl & hajin::CAT_FLAG_NOVELA) ++catCounts_[4];
+            else if (fl & hajin::CAT_FLAG_KIDS)   ++catCounts_[5];
         };
 
         for (const auto& ch : channels_) {
-            if (ch.category == hajin::MediaCategory::Movies) bumpSpecial(ch.group);
+            if (ch.category == hajin::MediaCategory::Movies) bumpFlags(ch.specialCatFlags);
         }
         for (const auto& sg : allSeries_) {
-            bumpSpecial(sg.group);
+            bumpFlags(sg.specialCatFlags);
         }
 
         // Build "Em alta" (Trending) mix of recent/notable Movies & Series
@@ -1272,6 +1388,7 @@ private:
             catalogTrendIdx_ = 0;
             catalogTrendScroll_ = 0;
         }
+        catalogStatsDirty_ = false;
         rebuildCatalogSubList(false);
     }
 
@@ -1280,16 +1397,14 @@ private:
         if (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty()) return;
 
         std::string normQuery = hajin::normalizeSearch(searchQuery_);
-        auto matchesGroupKeyword = [&](const std::string& grp) -> bool {
-            std::string n = hajin::normalizeSearch(grp);
-            switch (catalogSubView_) {
-                case CatalogSubView::Animes:  return n.find("anime") != std::string::npos;
-                case CatalogSubView::Doramas: return n.find("dorama") != std::string::npos;
-                case CatalogSubView::Novelas: return n.find("novela") != std::string::npos;
-                case CatalogSubView::Kids:    return n.find("kid") != std::string::npos;
-                default: return true;
-            }
-        };
+        uint8_t reqFlag = 0;
+        switch (catalogSubView_) {
+            case CatalogSubView::Animes:  reqFlag = hajin::CAT_FLAG_ANIME; break;
+            case CatalogSubView::Doramas: reqFlag = hajin::CAT_FLAG_DORAMA; break;
+            case CatalogSubView::Novelas: reqFlag = hajin::CAT_FLAG_NOVELA; break;
+            case CatalogSubView::Kids:    reqFlag = hajin::CAT_FLAG_KIDS; break;
+            default: break;
+        }
 
         bool includeSeries = (catalogSubView_ != CatalogSubView::Movies);
         bool includeMovies = (catalogSubView_ != CatalogSubView::Series);
@@ -1297,10 +1412,10 @@ private:
         if (includeSeries) {
             for (size_t i = 0; i < allSeries_.size(); ++i) {
                 const auto& sg = allSeries_[i];
-                if (!matchesGroupKeyword(sg.group)) continue;
+                if (reqFlag && (sg.specialCatFlags & reqFlag) == 0) continue;
                 if (!normQuery.empty() &&
-                    hajin::normalizeSearch(sg.name).find(normQuery) == std::string::npos &&
-                    hajin::normalizeSearch(sg.group).find(normQuery) == std::string::npos) {
+                    !hajin::containsNormalizedNoAlloc(sg.name, normQuery) &&
+                    !hajin::containsNormalizedNoAlloc(sg.group, normQuery)) {
                     continue;
                 }
                 catalogSubItems_.push_back(CatalogItem{true, i});
@@ -1310,10 +1425,10 @@ private:
             for (size_t i = 0; i < channels_.size(); ++i) {
                 const auto& ch = channels_[i];
                 if (ch.category != hajin::MediaCategory::Movies) continue;
-                if (!matchesGroupKeyword(ch.group)) continue;
+                if (reqFlag && (ch.specialCatFlags & reqFlag) == 0) continue;
                 if (!normQuery.empty() &&
-                    hajin::normalizeSearch(ch.title).find(normQuery) == std::string::npos &&
-                    hajin::normalizeSearch(ch.group).find(normQuery) == std::string::npos) {
+                    !hajin::containsNormalizedNoAlloc(ch.title, normQuery) &&
+                    !hajin::containsNormalizedNoAlloc(ch.group, normQuery)) {
                     continue;
                 }
                 catalogSubItems_.push_back(CatalogItem{false, i});
@@ -1351,33 +1466,31 @@ private:
         if (catalogContScroll_ < 0) catalogContScroll_ = 0;
     }
 
-    std::vector<size_t> getContinueWatchingIndices() const {
-        std::vector<size_t> out;
-        for (size_t i = 0; i < history_.size() && out.size() < 12; ++i) {
-            const auto& e = history_[i];
-            if (e.category != hajin::MediaCategory::Live && !e.completed && e.positionSec >= 5.0) {
-                out.push_back(i);
-            }
-        }
-        return out;
+    const std::vector<size_t>& getContinueWatchingIndices() const {
+        return continueWatchingCache_;
+    }
+
+    const hajin::EpgProgram* getCurrentEpgProgramForChannel(size_t chIdx, int64_t nowTs) const {
+        if (chIdx >= channelEpgPtr_.size() || !channelEpgPtr_[chIdx]) return nullptr;
+        return hajin::findCurrentEpgProgramBinary(*channelEpgPtr_[chIdx], nowTs);
     }
 
     const hajin::EpgProgram* getCurrentEpgProgram(const std::string& channelTitle) const {
         const auto* progs = hajin::findChannelEpg(channelTitle, vodIndex_.epgBySlug);
         if (!progs) return nullptr;
-        int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
-        for (const auto& p : *progs) {
-            if (p.startUnix <= nowTs && nowTs < p.endUnix) return &p;
-        }
-        return nullptr;
+        return hajin::findCurrentEpgProgramBinary(*progs, static_cast<int64_t>(std::time(nullptr)));
     }
 
     static std::string formatClockHHMM(int64_t unixSec) {
         std::time_t tt = static_cast<std::time_t>(unixSec);
-        struct std::tm* lt = std::localtime(&tt);
-        if (!lt) return "--:--";
+        struct std::tm lt{};
+#ifdef _WIN32
+        if (localtime_s(&lt, &tt) != 0) return "--:--";
+#else
+        if (!localtime_r(&tt, &lt)) return "--:--";
+#endif
         char buf[16];
-        std::snprintf(buf, sizeof(buf), "%02d:%02d", lt->tm_hour, lt->tm_min);
+        std::snprintf(buf, sizeof(buf), "%02d:%02d", lt.tm_hour, lt.tm_min);
         return buf;
     }
 
@@ -1390,16 +1503,20 @@ private:
         int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
         std::time_t nowTt = static_cast<std::time_t>(nowTs);
         struct std::tm nowTm{};
-        if (auto* lt = std::localtime(&nowTt)) nowTm = *lt;
+#ifdef _WIN32
+        localtime_s(&nowTm, &nowTt);
+#else
+        localtime_r(&nowTt, &nowTm);
+#endif
 
         std::string normQuery = hajin::normalizeSearch(searchQuery_);
 
         for (size_t i = 0; i < allEvents_.size(); ++i) {
             const auto& ev = allEvents_[i];
             if (!normQuery.empty() &&
-                hajin::normalizeSearch(ev.title).find(normQuery) == std::string::npos &&
-                hajin::normalizeSearch(ev.league).find(normQuery) == std::string::npos &&
-                hajin::normalizeSearch(ev.channelName).find(normQuery) == std::string::npos) {
+                !hajin::containsNormalizedNoAlloc(ev.title, normQuery) &&
+                !hajin::containsNormalizedNoAlloc(ev.league, normQuery) &&
+                !hajin::containsNormalizedNoAlloc(ev.channelName, normQuery)) {
                 continue;
             }
             if (ev.startUnix <= nowTs && nowTs < ev.endUnix) {
@@ -1407,7 +1524,11 @@ private:
             } else if (ev.startUnix > nowTs) {
                 std::time_t stTt = static_cast<std::time_t>(ev.startUnix);
                 struct std::tm stTm{};
-                if (auto* lt = std::localtime(&stTt)) stTm = *lt;
+#ifdef _WIN32
+                localtime_s(&stTm, &stTt);
+#else
+                localtime_r(&stTt, &stTm);
+#endif
                 if (stTm.tm_year == nowTm.tm_year && stTm.tm_yday == nowTm.tm_yday) {
                     eventsToday_.push_back(i);
                 } else {
@@ -1476,16 +1597,6 @@ private:
         }
     }
 
-    static int computeSearchScore(const std::string& normText, const std::string& normQuery) {
-        if (normText.empty() || normQuery.empty()) return 0;
-        if (normText == normQuery) return 100;
-        size_t pos = normText.find(normQuery);
-        if (pos == std::string::npos) return 0;
-        if (pos == 0) return 60;
-        if (normText[pos - 1] == ' ' || normText[pos - 1] == '-' || normText[pos - 1] == ':') return 38;
-        return 20;
-    }
-
     void rebuildGlobalSearch(bool resetCursor) {
         searchAllResults_.clear();
         searchFilteredResults_.clear();
@@ -1501,15 +1612,12 @@ private:
         std::string nq = hajin::normalizeSearch(trimmed);
         if (nq.empty()) return;
 
-        // 1. Movies
+        // 1. Movies (zero-allocation match across 32,000+ titles!)
         for (size_t i = 0; i < channels_.size(); ++i) {
             const auto& ch = channels_[i];
             if (ch.category != hajin::MediaCategory::Movies) continue;
-            int sc = computeSearchScore(hajin::normalizeSearch(ch.title), nq);
-            if (sc == 0) {
-                int gs = computeSearchScore(hajin::normalizeSearch(ch.group), nq);
-                if (gs > 0) sc = 10;
-            }
+            int sc = hajin::scoreSearchMatchNoAlloc(ch.title, nq);
+            if (sc == 0 && hajin::containsNormalizedNoAlloc(ch.group, nq)) sc = 10;
             if (sc > 0) {
                 searchAllResults_.push_back({SearchResultKind::Movie, i, sc});
             }
@@ -1518,29 +1626,23 @@ private:
         // 2. Series (includes Animes, Doramas, Novelas, Kids)
         for (size_t i = 0; i < allSeries_.size(); ++i) {
             const auto& sg = allSeries_[i];
-            int sc = computeSearchScore(hajin::normalizeSearch(sg.name), nq);
-            if (sc == 0) {
-                int gs = computeSearchScore(hajin::normalizeSearch(sg.group), nq);
-                if (gs > 0) sc = 10;
-            }
+            int sc = hajin::scoreSearchMatchNoAlloc(sg.name, nq);
+            if (sc == 0 && hajin::containsNormalizedNoAlloc(sg.group, nq)) sc = 10;
             if (sc > 0) {
                 searchAllResults_.push_back({SearchResultKind::Series, i, sc + 2});
             }
         }
 
-        // 3. Live TV channels (also matches currently airing EPG title!)
+        // 3. Live TV channels (also matches currently airing EPG title via O(1)+O(logN) lookup!)
         int64_t nowUnix = static_cast<int64_t>(std::time(nullptr));
         for (size_t i = 0; i < channels_.size(); ++i) {
             const auto& ch = channels_[i];
             if (ch.category != hajin::MediaCategory::Live) continue;
-            int sc = computeSearchScore(hajin::normalizeSearch(ch.title), nq);
+            int sc = hajin::scoreSearchMatchNoAlloc(ch.title, nq);
+            if (sc == 0 && hajin::containsNormalizedNoAlloc(ch.group, nq)) sc = 10;
             if (sc == 0) {
-                int gs = computeSearchScore(hajin::normalizeSearch(ch.group), nq);
-                if (gs > 0) sc = 10;
-            }
-            if (sc == 0) {
-                const auto* curProg = getCurrentEpgProgram(ch.title);
-                if (curProg && computeSearchScore(hajin::normalizeSearch(curProg->title), nq) > 0) {
+                const auto* curProg = getCurrentEpgProgramForChannel(i, nowUnix);
+                if (curProg && hajin::containsNormalizedNoAlloc(curProg->title, nq)) {
                     sc = 18;
                 }
             }
@@ -1553,11 +1655,11 @@ private:
         for (size_t i = 0; i < allEvents_.size(); ++i) {
             const auto& ev = allEvents_[i];
             int sc = std::max({
-                computeSearchScore(hajin::normalizeSearch(ev.title), nq),
-                computeSearchScore(hajin::normalizeSearch(ev.teamA), nq),
-                computeSearchScore(hajin::normalizeSearch(ev.teamB), nq),
-                computeSearchScore(hajin::normalizeSearch(ev.league), nq) / 2,
-                computeSearchScore(hajin::normalizeSearch(ev.channelName), nq) / 2
+                hajin::scoreSearchMatchNoAlloc(ev.title, nq),
+                hajin::scoreSearchMatchNoAlloc(ev.teamA, nq),
+                hajin::scoreSearchMatchNoAlloc(ev.teamB, nq),
+                hajin::scoreSearchMatchNoAlloc(ev.league, nq) / 2,
+                hajin::scoreSearchMatchNoAlloc(ev.channelName, nq) / 2
             });
             if (sc > 0) {
                 if (nowUnix >= ev.startUnix && nowUnix < ev.endUnix) sc += 15;
@@ -2553,10 +2655,11 @@ private:
 
     void switchTab(AppTab newTab) {
         if (currentTab_ == newTab) return;
-        // Stop live inline background playback cleanly when leaving the Live tab
+        // Stop live inline background playback & release ~6 MB video RAM/VRAM when leaving the Live tab
         if (currentTab_ == AppTab::Live && liveInlinePlaying_) {
             saveCurrentPlaybackProgress(false);
             player_.stop();
+            player_.releaseBuffers();
             liveInlinePlaying_ = false;
             liveFullscreen_ = false;
             liveSidebarOpen_ = true;
@@ -2570,7 +2673,7 @@ private:
             searchFocusTick_ = tabAnimStartTick_;
             if (globalSearchQuery_.empty()) searchFocusZone_ = 0;
         } else if (currentTab_ == AppTab::Catalog) {
-            rebuildCatalogStatsAndTrending();
+            if (catalogStatsDirty_) rebuildCatalogStatsAndTrending();
             catalogFocusTick_ = tabAnimStartTick_;
         } else if (currentTab_ == AppTab::Lists) {
             focusPane_ = FocusPane::Groups;
@@ -2831,7 +2934,7 @@ private:
 
             bool inHub = (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty());
             if (inHub) {
-                auto contList = getContinueWatchingIndices();
+                const auto& contList = getContinueWatchingIndices();
                 bool hasCont = !contList.empty();
 
                 if (kDir & HidNpadButton_AnyUp) {
@@ -3480,6 +3583,7 @@ private:
             case PlayerControlBtn::Back:
                 saveCurrentPlaybackProgress(false);
                 player_.stop();
+                player_.releaseBuffers();
                 mode_ = playerReturnMode_;
                 break;
         }
@@ -3565,6 +3669,7 @@ private:
         if (kDown & HidNpadButton_B) {
             saveCurrentPlaybackProgress(false);
             player_.stop();
+            player_.releaseBuffers();
             mode_ = playerReturnMode_;
             return;
         }
@@ -3987,7 +4092,7 @@ private:
                     return;
                 }
                 // Row 1: Continue watching posters (y: 360..498)
-                auto contList = getContinueWatchingIndices();
+                const auto& contList = getContinueWatchingIndices();
                 if (!contList.empty() && ty >= 358 && ty <= 502) {
                     int col = (tx - 28) / 206;
                     int idx = catalogContScroll_ + col;
@@ -4629,7 +4734,7 @@ private:
                             badgeTxt = tr("● AO VIVO", "● LIVE");
                             titleTxt = ch.title;
                             isFav = ch.isFavorite;
-                            const auto* prog = getCurrentEpgProgram(ch.title);
+                            const auto* prog = getCurrentEpgProgramForChannel(item.index, nowUnix);
                             if (prog) {
                                 sub1Txt = prog->title;
                                 if (prog->endUnix > prog->startUnix) {
@@ -4704,7 +4809,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v1.9.0");
+            "HajinTV v2.0.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -4762,7 +4867,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v1.9.0");
+                         "HajinTV v2.0.0");
             return;
         }
 
@@ -4882,7 +4987,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.9.0");
+                     "HajinTV v2.0.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -4971,7 +5076,7 @@ private:
             }
 
             // ROW 1: Continue Assistindo ("Continue watching" — vertical cards just like the screenshot!)
-            auto contList = getContinueWatchingIndices();
+            const auto& contList = getContinueWatchingIndices();
             int nextRowY = 334;
             if (!contList.empty()) {
                 text_.draw(text_.body(), tr("Continue assistindo", "Continue watching"), 28, nextRowY, COL_TEXT);
@@ -5068,7 +5173,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v1.9.0");
+                         "HajinTV v2.0.0");
             return;
         }
 
@@ -5221,13 +5326,14 @@ private:
             }
         }
 
+        int64_t liveNowTs = static_cast<int64_t>(std::time(nullptr));
         bool showFsHud = (now < liveHudUntil_) || (st == hajin::PlayerState::Paused);
         if (!liveFullscreen_) {
             renderTopBar(now);
         } else if (showFsHud && livePlayingChannelIdx_ >= 0 &&
                    livePlayingChannelIdx_ < static_cast<int>(channels_.size())) {
             const auto& ch = channels_[livePlayingChannelIdx_];
-            const auto* curProg = getCurrentEpgProgram(ch.title);
+            const auto* curProg = getCurrentEpgProgramForChannel(static_cast<size_t>(livePlayingChannelIdx_), liveNowTs);
             fillRect(renderer_, 0, 0, SCREEN_W, 74, {8, 11, 18, 200});
             int bx = 24;
             drawBadge(renderer_, text_, tr("● AGORA", "● LIVE"), bx, 16, COL_LIVE_RED, COL_TEXT, bx);
@@ -5311,7 +5417,7 @@ private:
                 std::string initTxt = ch.title.size() >= 2 ? ch.title.substr(0, 2) : ch.title;
                 text_.draw(text_.small(), initTxt, icx, icy - 9, COL_TEXT, 0, true);
 
-                const auto* curProg = getCurrentEpgProgram(ch.title);
+                const auto* curProg = getCurrentEpgProgramForChannel(chIdx, liveNowTs);
                 text_.draw(text_.small(), ch.title, sx + 86, rowY + 6, COL_TEXT, sw - 122);
                 text_.draw(text_.small(),
                            curProg ? curProg->title : (playingNow ? tr("Ao vivo agora", "Live now") : ch.group),
@@ -5320,9 +5426,8 @@ private:
 
                 double epgFrac = playingNow ? 1.0 : 0.33;
                 if (curProg && curProg->endUnix > curProg->startUnix) {
-                    int64_t nowTs = static_cast<int64_t>(std::time(nullptr));
                     epgFrac = std::clamp(
-                        static_cast<double>(nowTs - curProg->startUnix) /
+                        static_cast<double>(liveNowTs - curProg->startUnix) /
                             static_cast<double>(curProg->endUnix - curProg->startUnix),
                         0.05, 1.0);
                 }
@@ -5600,7 +5705,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v1.9.0");
+                     "HajinTV v2.0.0");
     }
 
     void renderHistoryTab() {
@@ -5746,7 +5851,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.9.0");
+                     "HajinTV v2.0.0");
     }
 
     void renderVisualTab() {
@@ -5915,7 +6020,7 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.9.0");
+                     "HajinTV v2.0.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -6487,7 +6592,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.9.0");
+                     "HajinTV v2.0.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -6875,6 +6980,9 @@ private:
     FocusPane focusPane_ = FocusPane::Groups;
 
     // Unified Catalog ("Catálogo" / On Demand) state
+    bool catalogStatsDirty_ = true;
+    std::vector<const std::vector<hajin::EpgProgram>*> channelEpgPtr_;
+    std::vector<size_t> continueWatchingCache_;
     CatalogSubView catalogSubView_ = CatalogSubView::Hub;
     int catalogHubRow_ = 0; // 0 = Categories, 1 = Continue watching, 2 = Trending
     int catalogCatCardIdx_ = 0;

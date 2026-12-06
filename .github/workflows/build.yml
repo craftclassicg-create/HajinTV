@@ -8,6 +8,24 @@ on:
   workflow_dispatch:
 
 jobs:
+  host-tests:
+    name: Run ASan/UBSan 50k-Title Stress Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install libcurl dev headers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev
+
+      - name: Compile and run stress tests (ASan + UBSan)
+        run: |
+          g++ -std=c++17 -O2 -g -Wall -Wextra -Werror \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Isource tests/stress_test.cpp -lcurl -o stress_test
+          ./stress_test
+
   build:
     name: Build HajinTV.nro
     runs-on: ubuntu-latest
