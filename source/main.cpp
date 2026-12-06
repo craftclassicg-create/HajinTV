@@ -1539,7 +1539,7 @@ private:
                 if (gs > 0) sc = 10;
             }
             if (sc == 0) {
-                const auto* curProg = getCurrentEpgProgram(ch.title, nowUnix);
+                const auto* curProg = getCurrentEpgProgram(ch.title);
                 if (curProg && computeSearchScore(hajin::normalizeSearch(curProg->title), nq) > 0) {
                     sc = 18;
                 }
@@ -4629,7 +4629,7 @@ private:
                             badgeTxt = tr("● AO VIVO", "● LIVE");
                             titleTxt = ch.title;
                             isFav = ch.isFavorite;
-                            const auto* prog = getCurrentEpgProgram(ch.title, nowUnix);
+                            const auto* prog = getCurrentEpgProgram(ch.title);
                             if (prog) {
                                 sub1Txt = prog->title;
                                 if (prog->endUnix > prog->startUnix) {
