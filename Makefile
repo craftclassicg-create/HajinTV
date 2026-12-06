@@ -64,7 +64,7 @@ CFLAGS		=	-g -Wall -O2 -ffunction-sections \
 CXXFLAGS	=	$(CFLAGS) -std=gnu++17
 
 ASFLAGS		:=	-g $(ARCH)
-LDFLAGS		=	-specs=$(LIBNX)/specs/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) -Wl,--gc-sections
+LDFLAGS		=	-specs=$(LIBNX)/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map) -Wl,--gc-sections
 
 # Wrap static portlibs in --start-group/--end-group to resolve transitive/cyclic deps
 LIBS		:=	-Wl,--start-group $(PORT_LIBS) -lnx -lm -Wl,--end-group
