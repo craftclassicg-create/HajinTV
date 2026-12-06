@@ -927,6 +927,10 @@ inline bool saveRemotePlaylists(const std::vector<PlaylistSource>& remotes) {
     return true;
 }
 
+inline std::string makeSeriesFavoriteKey(const std::string& seriesName) {
+    return "series:" + normalizeSearch(seriesName);
+}
+
 inline std::unordered_set<std::string> loadFavorites() {
     ensureDirectories();
     std::unordered_set<std::string> favs;

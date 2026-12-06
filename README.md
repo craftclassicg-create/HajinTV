@@ -4,6 +4,9 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Aba Favoritos estilo Streaming (`Favoritos` / `Favorites`)**:
+  - Banner Hero cinematográfico no topo com detalhes da série, filme ou canal focado + contador (`X canais • Y filmes e séries`) e filtros em pílulas (**Tudo**, **Canais**, **Filmes e séries**).
+  - Grade/fileira de **pôsteres verticais** com elevação animada, barrinha de progresso e suporte completo a **favoritar séries inteiras** (`[Y]` na lista de Séries ou botão `★ Favoritar Série` na página da Série).
 - **Configurações — Listas e Conteúdo (`Config`)**:
   - Tela dedicada inspirada no **SaimoTV** para configurar os endereços de **Canais** (ex.: `https://canais-saimo.pages.dev/`) e **Filmes e séries** (ex.: `https://filmes-saimo.pages.dev/`), com botões **Apagar `[Y]`**, **Salvar e Carregar** e **Restaurar Padrão**.
   - Leitura nativa do formato de catálogo Saimo (`canais.txt`, `indice.txt`, `categorias.txt`, `filmes-*.txt`, `series-*.txt` e carga sob demanda de `series-*-*.txt`) **além** de listas `.m3u` / `.m3u8` por link ou cartão SD (`sdmc:/switch/HajinTV/`).

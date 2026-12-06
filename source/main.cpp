@@ -117,6 +117,11 @@ struct SeriesGroup {
     hajin::SaimoSeriesRef saimoRef;
 };
 
+struct FavoriteItem {
+    bool isSeries = false;
+    size_t index = 0; // Index into allSeries_ (if isSeries) or channels_ (otherwise)
+};
+
 struct CachedText {
     SDL_Texture* tex = nullptr;
     int w = 0;
@@ -978,6 +983,7 @@ private:
             }
             recountCategories();
             buildAllSeriesGroups();
+            rebuildFavoritesView();
 
             if (currentTab_ == AppTab::Lists) {
                 if (movieCount_ > 0) currentTab_ = AppTab::Movies;
@@ -1178,6 +1184,10 @@ private:
     void rebuildView(bool resetSelection) {
         if (currentTab_ == AppTab::History) {
             rebuildFilteredHistory();
+            return;
+        }
+        if (currentTab_ == AppTab::Favorites) {
+            rebuildFavoritesView();
             return;
         }
         if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual) return;
@@ -1395,6 +1405,87 @@ private:
         if (epScroll_ > selectedEpIdx_) epScroll_ = selectedEpIdx_;
     }
 
+    bool isSeriesFavorite(const SeriesGroup& sg) const {
+        if (favorites_.find(hajin::makeSeriesFavoriteKey(sg.name)) != favorites_.end()) return true;
+        if (sg.isRemoteSaimo && !sg.saimoRef.name.empty() &&
+            favorites_.find(hajin::makeSeriesFavoriteKey(sg.saimoRef.name)) != favorites_.end()) {
+            return true;
+        }
+        return false;
+    }
+
+    void toggleSeriesFavorite(const SeriesGroup& sg) {
+        std::string key = hajin::makeSeriesFavoriteKey(sg.name);
+        std::string altKey = (sg.isRemoteSaimo && !sg.saimoRef.name.empty())
+                                 ? hajin::makeSeriesFavoriteKey(sg.saimoRef.name)
+                                 : "";
+        bool wasFav = isSeriesFavorite(sg);
+        if (wasFav) {
+            favorites_.erase(key);
+            if (!altKey.empty()) favorites_.erase(altKey);
+            setToast(std::string(tr("Série removida dos Favoritos: ", "Series removed from Favorites: ")) + sg.name, 2400);
+        } else {
+            favorites_.insert(key);
+            setToast(std::string(tr("Série adicionada aos Favoritos: ", "Series added to Favorites: ")) + sg.name, 2400);
+        }
+        hajin::saveFavorites(favorites_);
+        rebuildFavoritesView();
+    }
+
+    void rebuildFavoritesView() {
+        favoriteItems_.clear();
+        favChannelCount_ = 0;
+        favVodCount_ = 0;
+
+        std::string normQuery = hajin::normalizeSearch(searchQuery_);
+
+        // 1. Favorite Series (always first, like Prime Video / SaimoTV!)
+        for (size_t i = 0; i < allSeries_.size(); ++i) {
+            const auto& sg = allSeries_[i];
+            if (!isSeriesFavorite(sg)) continue;
+            ++favVodCount_;
+            if (selectedFavFilter_ == 1) continue; // Only Live Channels
+            if (!normQuery.empty() &&
+                hajin::normalizeSearch(sg.name).find(normQuery) == std::string::npos &&
+                hajin::normalizeSearch(sg.group).find(normQuery) == std::string::npos) {
+                continue;
+            }
+            favoriteItems_.push_back(FavoriteItem{true, i});
+        }
+
+        // 2. Favorite Movies & Live Channels
+        for (size_t i = 0; i < channels_.size(); ++i) {
+            const auto& ch = channels_[i];
+            if (!ch.isFavorite) continue;
+            bool isLive = (ch.category == hajin::MediaCategory::Live);
+            if (isLive) ++favChannelCount_;
+            else ++favVodCount_;
+
+            if (selectedFavFilter_ == 1 && !isLive) continue;
+            if (selectedFavFilter_ == 2 && isLive) continue;
+            if (!normQuery.empty() &&
+                hajin::normalizeSearch(ch.title).find(normQuery) == std::string::npos &&
+                hajin::normalizeSearch(ch.group).find(normQuery) == std::string::npos) {
+                continue;
+            }
+            favoriteItems_.push_back(FavoriteItem{false, i});
+        }
+
+        if (selectedFavIdx_ >= static_cast<int>(favoriteItems_.size())) {
+            selectedFavIdx_ = std::max(0, static_cast<int>(favoriteItems_.size()) - 1);
+        }
+        clampFavScroll();
+    }
+
+    void clampFavScroll() {
+        constexpr int visiblePosters = 5;
+        if (selectedFavIdx_ < favScroll_) favScroll_ = selectedFavIdx_;
+        if (selectedFavIdx_ >= favScroll_ + visiblePosters) {
+            favScroll_ = selectedFavIdx_ - visiblePosters + 1;
+        }
+        if (favScroll_ < 0) favScroll_ = 0;
+    }
+
     void toggleFavoriteAt(size_t channelIndex) {
         if (channelIndex >= channels_.size()) return;
         auto& ch = channels_[channelIndex];
@@ -1408,9 +1499,7 @@ private:
         }
         hajin::saveFavorites(favorites_);
         recountCategories();
-        if (currentTab_ == AppTab::Favorites) {
-            rebuildView(false);
-        }
+        rebuildFavoritesView();
     }
 
     void startPlayback(size_t channelIndex,
@@ -1802,6 +1891,9 @@ private:
         } else if (currentTab_ == AppTab::History) {
             rebuildFilteredHistory();
             focusPane_ = filteredHistoryIndices_.empty() ? FocusPane::Groups : FocusPane::Items;
+        } else if (currentTab_ == AppTab::Favorites) {
+            rebuildFavoritesView();
+            favFocusTick_ = tabAnimStartTick_;
         } else {
             rebuildView(true);
             focusPane_ = (activeBrowserItemCount() == 0) ? FocusPane::Groups : FocusPane::Items;
@@ -1897,6 +1989,63 @@ private:
                     text_.clearCache();
                     setToast(tr("Idioma alterado para Português (Brasil)",
                                 "Language changed to English (US)"), 2500);
+                }
+            }
+            return true;
+        }
+
+        // Favorites Tab (SaimoTV-inspired Hero Banner + Filter Pills + Poster Cards!)
+        if (currentTab_ == AppTab::Favorites) {
+            if (kDown & HidNpadButton_ZL) {
+                selectedFavFilter_ = (selectedFavFilter_ + 2) % 3;
+                selectedFavIdx_ = 0;
+                favScroll_ = 0;
+                rebuildFavoritesView();
+                favFocusTick_ = SDL_GetTicks();
+                return true;
+            }
+            if (kDown & HidNpadButton_ZR) {
+                selectedFavFilter_ = (selectedFavFilter_ + 1) % 3;
+                selectedFavIdx_ = 0;
+                favScroll_ = 0;
+                rebuildFavoritesView();
+                favFocusTick_ = SDL_GetTicks();
+                return true;
+            }
+            if (kDown & HidNpadButton_Minus && !searchQuery_.empty()) {
+                searchQuery_.clear();
+                rebuildFavoritesView();
+                return true;
+            }
+
+            int favCnt = static_cast<int>(favoriteItems_.size());
+            if (favCnt > 0) {
+                int prev = selectedFavIdx_;
+                if ((kDir & HidNpadButton_AnyLeft) || (kDir & HidNpadButton_AnyUp)) {
+                    selectedFavIdx_ = std::max(0, selectedFavIdx_ - 1);
+                } else if ((kDir & HidNpadButton_AnyRight) || (kDir & HidNpadButton_AnyDown)) {
+                    selectedFavIdx_ = std::min(favCnt - 1, selectedFavIdx_ + 1);
+                }
+                if (selectedFavIdx_ != prev) {
+                    favFocusTick_ = SDL_GetTicks();
+                    clampFavScroll();
+                }
+
+                if (kDown & HidNpadButton_A) {
+                    const auto& item = favoriteItems_[selectedFavIdx_];
+                    if (item.isSeries) {
+                        openSeriesDetail(item.index);
+                    } else {
+                        std::vector<size_t> q = {item.index};
+                        startPlayback(item.index, q, 0, -1, AppMode::Browser);
+                    }
+                } else if (kDown & HidNpadButton_Y) {
+                    const auto& item = favoriteItems_[selectedFavIdx_];
+                    if (item.isSeries) {
+                        toggleSeriesFavorite(allSeries_[item.index]);
+                    } else {
+                        toggleFavoriteAt(item.index);
+                    }
                 }
             }
             return true;
@@ -2083,10 +2232,7 @@ private:
         } else if (kDown & HidNpadButton_Y) {
             if (focusPane_ == FocusPane::Items && selectedItemIdx_ >= 0 && selectedItemIdx_ < itemCount) {
                 if (currentTab_ == AppTab::Series) {
-                    const auto& sg = allSeries_[filteredSeriesIndices_[selectedItemIdx_]];
-                    if (!sg.episodeIndices.empty()) {
-                        toggleFavoriteAt(sg.episodeIndices[0]);
-                    }
+                    toggleSeriesFavorite(allSeries_[filteredSeriesIndices_[selectedItemIdx_]]);
                 } else {
                     toggleFavoriteAt(filteredIndices_[selectedItemIdx_]);
                 }
@@ -2153,7 +2299,7 @@ private:
                               activeSeriesIdx_,
                               AppMode::SeriesDetail);
             } else if (kDown & HidNpadButton_Y) {
-                toggleFavoriteAt(seasonEpisodeChannels_[selectedEpIdx_]);
+                toggleSeriesFavorite(sg);
             }
         }
     }
@@ -2501,9 +2647,15 @@ private:
                 return;
             }
             // Play first/selected button
-            if (tx >= 28 && tx <= 248 && ty >= 238 && ty <= 288 && !seasonEpisodeChannels_.empty()) {
+            if (tx >= 28 && tx <= 290 && ty >= 234 && ty <= 288 && !seasonEpisodeChannels_.empty()) {
                 startPlayback(seasonEpisodeChannels_[selectedEpIdx_], seasonEpisodeChannels_,
                               selectedEpIdx_, activeSeriesIdx_, AppMode::SeriesDetail);
+                return;
+            }
+            // Favorite Series button next to Play button
+            if (tx >= 302 && tx <= 536 && ty >= 234 && ty <= 288 && activeSeriesIdx_ >= 0 &&
+                activeSeriesIdx_ < static_cast<int>(allSeries_.size())) {
+                toggleSeriesFavorite(allSeries_[activeSeriesIdx_]);
                 return;
             }
             // Season pills (y: 326..364)
@@ -2600,6 +2752,55 @@ private:
                 }
                 tabX += tabW + 5;
             }
+        }
+
+        if (currentTab_ == AppTab::Favorites) {
+            if (!favoriteItems_.empty() && selectedFavIdx_ < static_cast<int>(favoriteItems_.size()) &&
+                ty >= 210 && ty <= 258) {
+                const auto& item = favoriteItems_[selectedFavIdx_];
+                if (tx >= 36 && tx <= 250) {
+                    if (item.isSeries) openSeriesDetail(item.index);
+                    else {
+                        std::vector<size_t> q = {item.index};
+                        startPlayback(item.index, q, 0, -1, AppMode::Browser);
+                    }
+                    return;
+                }
+                if (tx >= 264 && tx <= 478) {
+                    if (item.isSeries) toggleSeriesFavorite(allSeries_[item.index]);
+                    else toggleFavoriteAt(item.index);
+                    return;
+                }
+            }
+            if (ty >= 330 && ty <= 374) {
+                int px = 36;
+                const int pillW[3] = {96, 114, 174};
+                for (int i = 0; i < 3; ++i) {
+                    if (tx >= px && tx <= px + pillW[i]) {
+                        selectedFavFilter_ = i;
+                        selectedFavIdx_ = 0;
+                        favScroll_ = 0;
+                        rebuildFavoritesView();
+                        favFocusTick_ = now;
+                        return;
+                    }
+                    px += pillW[i] + 10;
+                }
+            }
+            if (ty >= 400 && ty <= 668) {
+                int col = (tx - 36) / 244;
+                int idx = favScroll_ + col;
+                if (col >= 0 && col < 5 && idx >= 0 && idx < static_cast<int>(favoriteItems_.size())) {
+                    selectedFavIdx_ = idx;
+                    const auto& item = favoriteItems_[idx];
+                    if (item.isSeries) openSeriesDetail(item.index);
+                    else {
+                        std::vector<size_t> q = {item.index};
+                        startPlayback(item.index, q, 0, -1, AppMode::Browser);
+                    }
+                }
+            }
+            return;
         }
 
         if (currentTab_ == AppTab::History) {
@@ -2858,7 +3059,9 @@ private:
 
     void renderBrowser(Uint32 now) {
         renderTopBar(now);
-        if (currentTab_ == AppTab::History) {
+        if (currentTab_ == AppTab::Favorites) {
+            renderFavoritesTab(now);
+        } else if (currentTab_ == AppTab::History) {
             renderHistoryTab();
         } else if (currentTab_ == AppTab::Lists) {
             renderListsTab();
@@ -2867,6 +3070,214 @@ private:
         } else {
             renderMediaTab(now);
         }
+    }
+
+    // SaimoTV-inspired Favorites Tab: Cinematic Hero Banner + Filter Pills + Vertical Poster Row!
+    void renderFavoritesTab(Uint32 now) {
+        fillRect(renderer_, 0, 74, SCREEN_W, 202, {12, 16, 26, 255});
+        fillRect(renderer_, 0, 74, 6, 202, accent_);
+        fillCircle(renderer_, SCREEN_W - 180, 175, 190, SDL_Color{accent_.r, accent_.g, accent_.b, 26});
+        fillCircle(renderer_, SCREEN_W - 180, 175, 115, SDL_Color{accentBright_.r, accentBright_.g, accentBright_.b, 22});
+        fillRect(renderer_, 0, 275, SCREEN_W, 1, COL_BORDER);
+
+        if (!favoriteItems_.empty() && selectedFavIdx_ >= 0 &&
+            selectedFavIdx_ < static_cast<int>(favoriteItems_.size())) {
+            const auto& selItem = favoriteItems_[selectedFavIdx_];
+            int bx = 36;
+            std::string heroTitle;
+            std::string heroDesc;
+
+            if (selItem.isSeries) {
+                const auto& sg = allSeries_[selItem.index];
+                drawBadge(renderer_, text_, tr("Série", "Series"), bx, 96, accent_, COL_TEXT, bx);
+                drawBadge(renderer_, text_, "★ FAV", bx, 96, {66, 52, 14, 255}, COL_GOLD, bx);
+                if (!sg.year.empty()) {
+                    drawBadge(renderer_, text_, sg.year, bx, 96, COL_PANEL, COL_TEXT_MUTED, bx);
+                }
+                std::string epBadge = sg.episodesLoaded
+                                          ? (std::to_string(sg.seasons.size()) +
+                                             (sg.seasons.size() == 1 ? tr(" temporada", " season") : tr(" temporadas", " seasons")))
+                                          : (std::to_string(sg.remoteEpisodeCount) + tr(" episódios", " episodes"));
+                drawBadge(renderer_, text_, epBadge, bx, 96, COL_PANEL, COL_TEXT_MUTED, bx);
+                drawBadge(renderer_, text_, sg.group, bx, 96, COL_PANEL, accentBright_, bx);
+
+                heroTitle = sg.name;
+                heroDesc = tr("Série salva nos seus Favoritos. Pressione [A] para ver temporadas e episódios.",
+                              "Saved in your Favorites. Press [A] to browse seasons and episodes.");
+            } else {
+                const auto& ch = channels_[selItem.index];
+                bool isLive = (ch.category == hajin::MediaCategory::Live);
+                drawBadge(renderer_, text_,
+                          isLive ? tr("Ao Vivo", "Live TV") : tr("Filme", "Movie"),
+                          bx, 96, isLive ? COL_LIVE_RED : accent_, COL_TEXT, bx);
+                drawBadge(renderer_, text_, "★ FAV", bx, 96, {66, 52, 14, 255}, COL_GOLD, bx);
+                drawBadge(renderer_, text_, ch.group, bx, 96, COL_PANEL, accentBright_, bx);
+
+                heroTitle = ch.title;
+                const auto* hist = findHistoryByUrl(ch.url);
+                if (hist && !hist->completed && hist->positionSec >= 5.0) {
+                    heroDesc = std::string(tr("Continuar exatamente de onde parou em ",
+                                              "Resume right where you left off at ")) +
+                               formatTimeSec(hist->positionSec) + ".";
+                } else {
+                    heroDesc = tr("Salvo nos seus Favoritos. Pressione [A] para assistir agora.",
+                                  "Saved in your Favorites. Press [A] to watch now.");
+                }
+            }
+
+            text_.draw(text_.hero(), heroTitle, 36, 128, COL_TEXT, 960);
+            text_.draw(text_.body(), heroDesc, 36, 174, COL_TEXT_MUTED, 920);
+
+            fillRect(renderer_, 36, 212, 214, 42, accent_);
+            drawPlayIcon(renderer_, 62, 233, 15, COL_TEXT);
+            text_.draw(text_.body(),
+                       selItem.isSeries ? tr("Abrir Série", "Open Series") : tr("Assistir Agora", "Watch Now"),
+                       82, 222, COL_TEXT);
+
+            fillRect(renderer_, 264, 212, 216, 42, COL_PANEL);
+            strokeRect(renderer_, 264, 212, 216, 42, COL_BORDER);
+            text_.draw(text_.small(), tr("[Y] Remover dos Favoritos", "[Y] Remove Favorite"),
+                       372, 224, COL_TEXT_MUTED, 0, true);
+        } else {
+            text_.draw(text_.hero(), tr("Seus Favoritos", "Your Favorites"), 36, 118, COL_TEXT);
+            text_.draw(text_.body(),
+                       tr("Pressione [Y] em qualquer série, filme ou canal para guardar aqui igual ao SaimoTV.",
+                          "Press [Y] on any series, movie or channel to save it here just like SaimoTV."),
+                       36, 168, COL_TEXT_MUTED, 980);
+        }
+
+        text_.draw(text_.title(), tr("Favoritos", "Favorites"), 36, 286, COL_TEXT);
+        std::string countsStr = std::to_string(favChannelCount_) +
+                                tr(" canais • ", " channels • ") +
+                                std::to_string(favVodCount_) +
+                                tr(" filmes e séries", " movies & series");
+        text_.draw(text_.small(), countsStr, 174, 296, COL_TEXT_MUTED);
+
+        const char* pillLabels[3] = {
+            tr("Tudo", "All"),
+            tr("Canais", "Channels"),
+            tr("Filmes e séries", "Movies & Series")
+        };
+        const int pillW[3] = {96, 114, 174};
+        int px = 36;
+        for (int i = 0; i < 3; ++i) {
+            bool active = (selectedFavFilter_ == i);
+            fillRect(renderer_, px, 334, pillW[i], 34, active ? accentSoft_ : COL_PANEL);
+            strokeRect(renderer_, px, 334, pillW[i], 34, active ? accentBright_ : COL_BORDER);
+            text_.draw(text_.small(), pillLabels[i], px + pillW[i] / 2, 342,
+                       active ? COL_TEXT : COL_TEXT_MUTED, 0, true);
+            px += pillW[i] + 10;
+        }
+        text_.draw(text_.small(), tr("[ZL/ZR] Filtrar", "[ZL/ZR] Filter"), px + 12, 342, COL_TEXT_DIM);
+
+        if (favoriteItems_.empty()) {
+            fillRect(renderer_, 36, 396, SCREEN_W - 72, 240, COL_SURFACE);
+            strokeRect(renderer_, 36, 396, SCREEN_W - 72, 240, COL_BORDER);
+            text_.draw(text_.heading(),
+                       tr("Nenhum favorito neste filtro ainda", "No favorites in this filter yet"),
+                       SCREEN_W / 2, 480, COL_TEXT_MUTED, 0, true);
+            text_.draw(text_.small(),
+                       tr("Vá até Séries ou Filmes e aperte [Y] para adicionar sua série favorita aqui!",
+                          "Go to Series or Movies and press [Y] to add your favorite series here!"),
+                       SCREEN_W / 2, 520, COL_TEXT_DIM, 0, true);
+        } else {
+            text_.draw(text_.small(),
+                       selectedFavFilter_ == 1 ? tr("Canais favoritos", "Favorite channels")
+                                               : tr("Filmes e séries", "Movies & series"),
+                       36, 380, COL_TEXT_DIM);
+
+            constexpr int visiblePosters = 5;
+            int favCnt = static_cast<int>(favoriteItems_.size());
+            int cardW = 228;
+            int cardH = 248;
+            int baseY = 408;
+            double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 240.0);
+
+            for (int i = 0; i < visiblePosters; ++i) {
+                int idx = favScroll_ + i;
+                if (idx >= favCnt) break;
+
+                const auto& item = favoriteItems_[idx];
+                bool sel = (idx == selectedFavIdx_);
+                int cx = 36 + i * (cardW + 16);
+
+                int liftY = 0;
+                if (sel) {
+                    Uint32 fEl = now - favFocusTick_;
+                    double lt = (fEl < 180) ? easeOutBack(static_cast<double>(fEl) / 180.0) : 1.0;
+                    liftY = -static_cast<int>(lt * 9.0);
+                }
+                int cy = baseY + liftY;
+
+                if (sel) {
+                    Uint8 glowA = static_cast<Uint8>(60 + pulse * 75);
+                    strokeRect(renderer_, cx - 3, cy - 3, cardW + 6, cardH + 6,
+                               SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
+                }
+
+                fillRect(renderer_, cx, cy, cardW, cardH, sel ? COL_CARD_FOCUS : COL_CARD);
+                strokeRect(renderer_, cx, cy, cardW, cardH, sel ? accentBright_ : COL_BORDER);
+
+                SDL_Color artBg = sel ? accentSoft_ : COL_PANEL;
+                fillRect(renderer_, cx + 8, cy + 8, cardW - 16, 166, artBg);
+                fillCircle(renderer_, cx + cardW / 2, cy + 92, 46,
+                           SDL_Color{accent_.r, accent_.g, accent_.b, sel ? Uint8(75) : Uint8(36)});
+                if (sel) {
+                    fillCircle(renderer_, cx + cardW / 2, cy + 92, 24, accent_);
+                    drawPlayIcon(renderer_, cx + cardW / 2, cy + 92, 16, COL_TEXT);
+                }
+
+                std::string pTitle;
+                std::string pType;
+                std::string pBadge;
+                SDL_Color badgeCol = accent_;
+
+                if (item.isSeries) {
+                    const auto& sg = allSeries_[item.index];
+                    pTitle = sg.name;
+                    pType = tr("Série", "Series");
+                    pBadge = tr("SÉRIE", "SERIES");
+                    badgeCol = accent_;
+                } else {
+                    const auto& ch = channels_[item.index];
+                    bool isLive = (ch.category == hajin::MediaCategory::Live);
+                    pTitle = ch.title;
+                    pType = isLive ? tr("Ao Vivo", "Live TV") : tr("Filme", "Movie");
+                    pBadge = isLive ? tr("AO VIVO", "LIVE") : tr("FILME", "MOVIE");
+                    badgeCol = isLive ? COL_LIVE_RED : accent_;
+
+                    const auto* hist = findHistoryByUrl(ch.url);
+                    if (hist && hist->durationSec > 0.0) {
+                        double frac = hist->completed ? 1.0 : std::clamp(hist->positionSec / hist->durationSec, 0.0, 1.0);
+                        fillRect(renderer_, cx + 8, cy + 169, cardW - 16, 5, {10, 13, 20, 220});
+                        fillRect(renderer_, cx + 8, cy + 169,
+                                 static_cast<int>((cardW - 16) * frac), 5,
+                                 hist->completed ? COL_GREEN : accent_);
+                    }
+                }
+
+                int bx = cx + 16;
+                drawBadge(renderer_, text_, pBadge, bx, cy + 16, badgeCol, COL_TEXT, bx);
+                drawBadge(renderer_, text_, "★", cx + cardW - 40, cy + 16, {66, 52, 14, 235}, COL_GOLD, bx);
+
+                if (!sel && !pTitle.empty()) {
+                    text_.draw(text_.body(), pTitle, cx + cardW / 2, cy + 80, COL_TEXT, cardW - 36, true);
+                }
+
+                text_.draw(text_.body(), pTitle, cx + 12, cy + 186, COL_TEXT, cardW - 24);
+                text_.draw(text_.small(), pType, cx + 12, cy + 214, sel ? accentBright_ : COL_TEXT_MUTED, cardW - 24);
+            }
+
+            if (favCnt > visiblePosters) {
+                std::string posStr = std::to_string(selectedFavIdx_ + 1) + " / " + std::to_string(favCnt);
+                int pw = text_.measureWidth(text_.small(), posStr);
+                text_.draw(text_.small(), posStr, SCREEN_W - 36 - pw, 380, COL_TEXT_MUTED);
+            }
+        }
+
+        renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
+                        "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
+                     "HajinTV v1.5.0");
     }
 
     void renderHistoryTab() {
@@ -3012,7 +3423,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.4.0");
+                     "HajinTV v1.5.0");
     }
 
     void renderVisualTab() {
@@ -3181,7 +3592,7 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.4.0");
+                     "HajinTV v1.5.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -3327,7 +3738,10 @@ private:
                     }
                     text_.draw(text_.small(), meta, mainX + 48, iy + 30, COL_TEXT_MUTED, mainW - 290);
 
-                    int bx = mainX + mainW - 170;
+                    int bx = mainX + mainW - 225;
+                    if (isSeriesFavorite(sg)) {
+                        drawBadge(renderer_, text_, "★ FAV", bx, iy + 16, {66, 52, 14, 255}, COL_GOLD, bx);
+                    }
                     drawBadge(renderer_, text_, tr("EPISÓDIOS", "EPISODES"), bx, iy + 16, accentSoft_, COL_TEXT, bx);
                 } else {
                     const auto& ch = channels_[filteredIndices_[idx]];
@@ -3452,6 +3866,15 @@ private:
         fillRect(renderer_, 36 + heroSlideX, 236, 252, 48, accent_);
         drawPlayIcon(renderer_, 66 + heroSlideX, 260, 18, COL_TEXT);
         text_.draw(text_.body(), playBtnText, 90 + heroSlideX, 249, COL_TEXT);
+
+        // Favorite Series button right next to Play button (Prime Video / SaimoTV style!)
+        bool seriesFav = isSeriesFavorite(sg);
+        fillRect(renderer_, 302 + heroSlideX, 236, 234, 48, seriesFav ? SDL_Color{66, 52, 14, 255} : COL_PANEL);
+        strokeRect(renderer_, 302 + heroSlideX, 236, 234, 48, seriesFav ? COL_GOLD : COL_BORDER);
+        text_.draw(text_.body(),
+                   seriesFav ? tr("★ Nos Favoritos [Y]", "★ Favorited [Y]")
+                             : tr("☆ Favoritar Série [Y]", "☆ Favorite Series [Y]"),
+                   419 + heroSlideX, 249, seriesFav ? COL_GOLD : COL_TEXT, 0, true);
 
         // Season Selector Pills
         fillRect(renderer_, 0, 304, SCREEN_W, 74, COL_BG);
@@ -3741,7 +4164,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v1.4.0");
+                     "HajinTV v1.5.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -4095,6 +4518,13 @@ private:
     int selectedPresetIdx_ = 0;
 
     std::unordered_set<std::string> favorites_;
+    std::vector<FavoriteItem> favoriteItems_;
+    int selectedFavFilter_ = 0; // 0 = All, 1 = Live Channels, 2 = Movies & Series
+    int selectedFavIdx_ = 0;
+    int favScroll_ = 0;
+    int favChannelCount_ = 0;
+    int favVodCount_ = 0;
+    Uint32 favFocusTick_ = 0;
     std::vector<hajin::WatchHistoryEntry> history_;
     std::unordered_map<std::string, size_t> historyByUrl_;
     std::vector<size_t> filteredHistoryIndices_;
