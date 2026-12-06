@@ -1,0 +1,861 @@
+#pragma once
+
+#include <curl/curl.h>
+#include <dirent.h>
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+namespace hajin {
+
+inline constexpr const char* BASE_DIR = "sdmc:/switch/HajinTV";
+inline constexpr const char* LISTS_DIR = "sdmc:/switch/HajinTV/lists";
+inline constexpr const char* PLAYLISTS_FILE = "sdmc:/switch/HajinTV/playlists.tsv";
+inline constexpr const char* LINKS_TXT_FILE = "sdmc:/switch/HajinTV/lists.txt";
+inline constexpr const char* FAVORITES_FILE = "sdmc:/switch/HajinTV/favorites.txt";
+inline constexpr const char* CONFIG_FILE = "sdmc:/switch/HajinTV/config.ini";
+inline constexpr const char* DEFAULT_USER_AGENT = "HajinTV/1.0 (Nintendo Switch; IPTV)";
+inline constexpr size_t MAX_M3U_DOWNLOAD_BYTES = 48 * 1024 * 1024; // 48 MB safety cap
+
+enum class MediaCategory {
+    Live = 0,
+    Movies = 1,
+    Series = 2
+};
+
+struct Channel {
+    std::string title;
+    std::string url;
+    std::string group;
+    std::string logo;
+    std::string tvgId;
+    std::string userAgent;
+    std::string referer;
+    MediaCategory category = MediaCategory::Live;
+    bool isFavorite = false;
+};
+
+struct PlaylistSource {
+    std::string name;
+    std::string location; // http(s)://... or sdmc:/switch/HajinTV/...
+    bool isLocal = false;
+    std::string userAgent;
+    std::string referer;
+};
+
+struct AppConfig {
+    std::string defaultUserAgent = DEFAULT_USER_AGENT;
+    std::string defaultReferer;
+    std::string lastPlaylist;
+};
+
+inline std::string trim(const std::string& s) {
+    size_t start = 0;
+    while (start < s.size() &&
+           (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n')) {
+        ++start;
+    }
+    size_t end = s.size();
+    while (end > start &&
+           (s[end - 1] == ' ' || s[end - 1] == '\t' || s[end - 1] == '\r' || s[end - 1] == '\n')) {
+        --end;
+    }
+    return s.substr(start, end - start);
+}
+
+inline std::string toLowerAscii(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (unsigned char c : s) {
+        out.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return out;
+}
+
+// Lowercases ASCII and folds common Latin-1 UTF-8 accented chars (Portuguese/Spanish) for search and classification.
+inline std::string normalizeSearch(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c < 0x80) {
+            out.push_back(static_cast<char>(std::tolower(c)));
+        } else if (c == 0xC3 && i + 1 < s.size()) {
+            unsigned char n = static_cast<unsigned char>(s[i + 1]);
+            ++i;
+            switch (n) {
+                case 0x80: case 0x81: case 0x82: case 0x83: case 0x84: case 0x85:
+                case 0xA0: case 0xA1: case 0xA2: case 0xA3: case 0xA4: case 0xA5:
+                    out.push_back('a');
+                    break;
+                case 0x87: case 0xA7:
+                    out.push_back('c');
+                    break;
+                case 0x88: case 0x89: case 0x8A: case 0x8B:
+                case 0xA8: case 0xA9: case 0xAA: case 0xAB:
+                    out.push_back('e');
+                    break;
+                case 0x8C: case 0x8D: case 0x8E: case 0x8F:
+                case 0xAC: case 0xAD: case 0xAE: case 0xAF:
+                    out.push_back('i');
+                    break;
+                case 0x91: case 0xB1:
+                    out.push_back('n');
+                    break;
+                case 0x92: case 0x93: case 0x94: case 0x95: case 0x96:
+                case 0xB2: case 0xB3: case 0xB4: case 0xB5: case 0xB6:
+                    out.push_back('o');
+                    break;
+                case 0x99: case 0x9A: case 0x9B: case 0x9C:
+                case 0xB9: case 0xBA: case 0xBB: case 0xBC:
+                    out.push_back('u');
+                    break;
+                default:
+                    out.push_back(static_cast<char>(c));
+                    out.push_back(static_cast<char>(n));
+                    break;
+            }
+        } else {
+            out.push_back(static_cast<char>(c));
+        }
+    }
+    return out;
+}
+
+inline int hexDigitValue(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+    return -1;
+}
+
+inline std::string urlDecode(const std::string& input) {
+    std::string out;
+    out.reserve(input.size());
+    for (size_t i = 0; i < input.size(); ++i) {
+        if (input[i] == '%' && i + 2 < input.size()) {
+            int hi = hexDigitValue(input[i + 1]);
+            int lo = hexDigitValue(input[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                out.push_back(static_cast<char>((hi << 4) | lo));
+                i += 2;
+                continue;
+            }
+        } else if (input[i] == '+') {
+            out.push_back(' ');
+            continue;
+        }
+        out.push_back(input[i]);
+    }
+    return out;
+}
+
+inline bool startsWithIgnoreCase(const std::string& str, const char* prefix) {
+    size_t len = std::strlen(prefix);
+    if (str.size() < len) return false;
+    for (size_t i = 0; i < len; ++i) {
+        if (std::tolower(static_cast<unsigned char>(str[i])) !=
+            std::tolower(static_cast<unsigned char>(prefix[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool endsWithIgnoreCase(const std::string& str, const char* suffix) {
+    size_t len = std::strlen(suffix);
+    if (str.size() < len) return false;
+    size_t off = str.size() - len;
+    for (size_t i = 0; i < len; ++i) {
+        if (std::tolower(static_cast<unsigned char>(str[off + i])) !=
+            std::tolower(static_cast<unsigned char>(suffix[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool isHttpUrl(const std::string& loc) {
+    return startsWithIgnoreCase(loc, "http://") || startsWithIgnoreCase(loc, "https://");
+}
+
+inline void ensureDirectories() {
+    mkdir("sdmc:/switch", 0777);
+    mkdir(BASE_DIR, 0777);
+    mkdir(LISTS_DIR, 0777);
+}
+
+inline std::string sanitizeTsvField(const std::string& in) {
+    std::string out = in;
+    for (char& c : out) {
+        if (c == '\t' || c == '\r' || c == '\n') c = ' ';
+    }
+    return trim(out);
+}
+
+inline std::string extractFilename(const std::string& path) {
+    size_t pos = path.find_last_of("/\\");
+    std::string base = (pos == std::string::npos) ? path : path.substr(pos + 1);
+    size_t q = base.find('?');
+    if (q != std::string::npos) base = base.substr(0, q);
+    return base.empty() ? path : base;
+}
+
+inline std::string derivePlaylistName(const std::string& location) {
+    std::string base = extractFilename(location);
+    if (endsWithIgnoreCase(base, ".m3u8")) {
+        base = base.substr(0, base.size() - 5);
+    } else if (endsWithIgnoreCase(base, ".m3u")) {
+        base = base.substr(0, base.size() - 4);
+    }
+    if (base.empty() || base == "get.php" || base == "playlist") {
+        // Use host part for URLs like http://host/get.php
+        size_t scheme = location.find("://");
+        if (scheme != std::string::npos) {
+            size_t hostStart = scheme + 3;
+            size_t hostEnd = location.find('/', hostStart);
+            std::string host = (hostEnd == std::string::npos)
+                                   ? location.substr(hostStart)
+                                   : location.substr(hostStart, hostEnd - hostStart);
+            if (!host.empty()) return host;
+        }
+    }
+    return base.empty() ? "Lista M3U" : base;
+}
+
+inline std::string extractAttr(const std::string& line, const char* attrName) {
+    std::string lowerLine = toLowerAscii(line);
+    std::string key = toLowerAscii(attrName);
+
+    size_t pos = 0;
+    while ((pos = lowerLine.find(key, pos)) != std::string::npos) {
+        // Ensure boundary before key
+        if (pos > 0) {
+            char prev = lowerLine[pos - 1];
+            if (std::isalnum(static_cast<unsigned char>(prev)) || prev == '-' || prev == '_') {
+                pos += key.size();
+                continue;
+            }
+        }
+        size_t after = pos + key.size();
+        while (after < line.size() && (line[after] == ' ' || line[after] == '\t')) ++after;
+        if (after >= line.size() || line[after] != '=') {
+            pos = after;
+            continue;
+        }
+        ++after;
+        while (after < line.size() && (line[after] == ' ' || line[after] == '\t')) ++after;
+        if (after >= line.size()) return "";
+
+        if (line[after] == '"' || line[after] == '\'') {
+            char quote = line[after++];
+            size_t end = line.find(quote, after);
+            if (end == std::string::npos) return trim(line.substr(after));
+            return trim(line.substr(after, end - after));
+        } else {
+            size_t end = after;
+            while (end < line.size() && line[end] != ' ' && line[end] != '\t' && line[end] != ',') {
+                ++end;
+            }
+            return trim(line.substr(after, end - after));
+        }
+    }
+    return "";
+}
+
+inline std::string extractExtinfTitle(const std::string& line) {
+    bool inQuote = false;
+    char quoteChar = 0;
+    size_t lastComma = std::string::npos;
+    for (size_t i = 0; i < line.size(); ++i) {
+        char c = line[i];
+        if (inQuote) {
+            if (c == quoteChar) inQuote = false;
+        } else {
+            if (c == '"' || c == '\'') {
+                inQuote = true;
+                quoteChar = c;
+            } else if (c == ',') {
+                lastComma = i;
+            }
+        }
+    }
+    if (lastComma == std::string::npos || lastComma + 1 >= line.size()) {
+        return "";
+    }
+    return trim(line.substr(lastComma + 1));
+}
+
+inline void parseHeaderPairs(const std::string& rawHeaders, std::string& userAgent, std::string& referer) {
+    size_t start = 0;
+    while (start < rawHeaders.size()) {
+        size_t sep = rawHeaders.find_first_of("&|", start);
+        std::string token = (sep == std::string::npos)
+                                ? rawHeaders.substr(start)
+                                : rawHeaders.substr(start, sep - start);
+        size_t eq = token.find('=');
+        if (eq != std::string::npos) {
+            std::string k = toLowerAscii(trim(token.substr(0, eq)));
+            std::string v = trim(urlDecode(token.substr(eq + 1)));
+            if (!v.empty()) {
+                if (k == "user-agent" || k == "http-user-agent" || k == "useragent") {
+                    userAgent = v;
+                } else if (k == "referer" || k == "referrer" || k == "http-referer" || k == "http-referrer") {
+                    referer = v;
+                }
+            }
+        }
+        if (sep == std::string::npos) break;
+        start = sep + 1;
+    }
+}
+
+inline bool hasSeriesEpisodePattern(const std::string& normalizedText) {
+    const size_t n = normalizedText.size();
+    for (size_t i = 0; i < n; ++i) {
+        char c = normalizedText[i];
+        // Patterns: s01e01, s01 e01, t01e01, t01 e01
+        if ((c == 's' || c == 't') && i + 3 < n &&
+            (i == 0 || !std::isalnum(static_cast<unsigned char>(normalizedText[i - 1])))) {
+            size_t j = i + 1;
+            int seasonDigits = 0;
+            while (j < n && std::isdigit(static_cast<unsigned char>(normalizedText[j])) && seasonDigits < 3) {
+                ++j;
+                ++seasonDigits;
+            }
+            if (seasonDigits > 0 && j < n) {
+                while (j < n && (normalizedText[j] == ' ' || normalizedText[j] == '-' || normalizedText[j] == '_')) {
+                    ++j;
+                }
+                if (j + 1 < n && normalizedText[j] == 'e' &&
+                    std::isdigit(static_cast<unsigned char>(normalizedText[j + 1]))) {
+                    return true;
+                }
+            }
+        }
+        // Pattern: 1x01 or 01x02
+        if (std::isdigit(static_cast<unsigned char>(c)) &&
+            (i == 0 || !std::isalnum(static_cast<unsigned char>(normalizedText[i - 1])))) {
+            size_t j = i;
+            int d1 = 0;
+            while (j < n && std::isdigit(static_cast<unsigned char>(normalizedText[j])) && d1 < 2) {
+                ++j;
+                ++d1;
+            }
+            if (d1 > 0 && j + 2 < n && normalizedText[j] == 'x' &&
+                std::isdigit(static_cast<unsigned char>(normalizedText[j + 1]))) {
+                size_t k = j + 1;
+                int d2 = 0;
+                while (k < n && std::isdigit(static_cast<unsigned char>(normalizedText[k])) && d2 < 3) {
+                    ++k;
+                    ++d2;
+                }
+                if (d2 >= 2 && (k == n || !std::isalnum(static_cast<unsigned char>(normalizedText[k])))) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+inline bool containsAnyKeyword(const std::string& text, const char* const* keywords, size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        if (text.find(keywords[i]) != std::string::npos) return true;
+    }
+    return false;
+}
+
+inline bool hasVodFileExtension(const std::string& url) {
+    std::string clean = url;
+    size_t q = clean.find('?');
+    if (q != std::string::npos) clean = clean.substr(0, q);
+    size_t h = clean.find('#');
+    if (h != std::string::npos) clean = clean.substr(0, h);
+
+    static const char* exts[] = {
+        ".mp4", ".mkv", ".avi", ".mov", ".m4v", ".wmv", ".flv", ".webm"
+    };
+    for (const char* ext : exts) {
+        if (endsWithIgnoreCase(clean, ext)) return true;
+    }
+    return false;
+}
+
+inline MediaCategory classifyCategory(const std::string& title,
+                                      const std::string& group,
+                                      const std::string& url) {
+    std::string nTitle = normalizeSearch(title);
+    std::string nGroup = normalizeSearch(group);
+    std::string nUrl = toLowerAscii(url);
+
+    // 1. Explicit URL hints (common in M3U playlists)
+    if (nUrl.find("/series/") != std::string::npos) return MediaCategory::Series;
+    if (nUrl.find("/movie/") != std::string::npos || nUrl.find("/movies/") != std::string::npos) {
+        return MediaCategory::Movies;
+    }
+
+    // 2. Series detection by episode pattern or group keywords
+    if (hasSeriesEpisodePattern(nTitle)) {
+        return MediaCategory::Series;
+    }
+
+    static const char* seriesKeywords[] = {
+        "serie", "series", "temporada", "episodio", "novela", "novelas",
+        "dorama", "doramas", "anime", "animes", "minisserie", "sitcom", "tv show"
+    };
+    if (containsAnyKeyword(nGroup, seriesKeywords, sizeof(seriesKeywords) / sizeof(seriesKeywords[0]))) {
+        return MediaCategory::Series;
+    }
+
+    // 3. Movies / VOD detection by group keywords or video file extension
+    static const char* movieKeywords[] = {
+        "filme", "filmes", "movie", "movies", "vod", "cinema",
+        "lancamento", "lancamentos", "on demand", "ondemand",
+        "dublado", "legendado", "colecao", "coletanea", "documentario"
+    };
+    if (containsAnyKeyword(nGroup, movieKeywords, sizeof(movieKeywords) / sizeof(movieKeywords[0]))) {
+        return MediaCategory::Movies;
+    }
+
+    if (hasVodFileExtension(url)) {
+        return MediaCategory::Movies;
+    }
+
+    return MediaCategory::Live;
+}
+
+inline std::vector<Channel> parseM3UContent(const std::string& content,
+                                            const std::unordered_set<std::string>& favorites) {
+    std::vector<Channel> channels;
+    std::istringstream stream(content);
+    std::string line;
+
+    bool firstLine = true;
+    bool hasPendingMeta = false;
+    Channel pending;
+
+    while (std::getline(stream, line)) {
+        if (firstLine) {
+            firstLine = false;
+            if (line.size() >= 3 &&
+                static_cast<unsigned char>(line[0]) == 0xEF &&
+                static_cast<unsigned char>(line[1]) == 0xBB &&
+                static_cast<unsigned char>(line[2]) == 0xBF) {
+                line.erase(0, 3);
+            }
+        }
+
+        line = trim(line);
+        if (line.empty()) continue;
+
+        if (startsWithIgnoreCase(line, "#EXTM3U")) {
+            continue;
+        }
+
+        if (startsWithIgnoreCase(line, "#EXTINF:")) {
+            pending = Channel{};
+            hasPendingMeta = true;
+
+            pending.tvgId = extractAttr(line, "tvg-id");
+            pending.logo = extractAttr(line, "tvg-logo");
+            pending.group = extractAttr(line, "group-title");
+
+            std::string ua = extractAttr(line, "user-agent");
+            if (ua.empty()) ua = extractAttr(line, "http-user-agent");
+            pending.userAgent = ua;
+
+            std::string ref = extractAttr(line, "referer");
+            if (ref.empty()) ref = extractAttr(line, "referrer");
+            if (ref.empty()) ref = extractAttr(line, "http-referer");
+            if (ref.empty()) ref = extractAttr(line, "http-referrer");
+            pending.referer = ref;
+
+            pending.title = extractExtinfTitle(line);
+            if (pending.title.empty()) {
+                pending.title = extractAttr(line, "tvg-name");
+            }
+            continue;
+        }
+
+        if (startsWithIgnoreCase(line, "#EXTGRP:")) {
+            if (!hasPendingMeta) {
+                pending = Channel{};
+                hasPendingMeta = true;
+            }
+            if (pending.group.empty()) {
+                pending.group = trim(line.substr(8));
+            }
+            continue;
+        }
+
+        if (startsWithIgnoreCase(line, "#EXTVLCOPT:")) {
+            if (!hasPendingMeta) {
+                pending = Channel{};
+                hasPendingMeta = true;
+            }
+            std::string opt = trim(line.substr(11));
+            if (startsWithIgnoreCase(opt, "http-user-agent=")) {
+                pending.userAgent = trim(opt.substr(16));
+            } else if (startsWithIgnoreCase(opt, "http-referrer=")) {
+                pending.referer = trim(opt.substr(14));
+            } else if (startsWithIgnoreCase(opt, "http-referer=")) {
+                pending.referer = trim(opt.substr(13));
+            }
+            continue;
+        }
+
+        if (startsWithIgnoreCase(line, "#KODIPROP:")) {
+            if (!hasPendingMeta) {
+                pending = Channel{};
+                hasPendingMeta = true;
+            }
+            std::string prop = trim(line.substr(10));
+            const char* hdrKey = "inputstream.adaptive.stream_headers=";
+            if (startsWithIgnoreCase(prop, hdrKey)) {
+                parseHeaderPairs(prop.substr(std::strlen(hdrKey)), pending.userAgent, pending.referer);
+            }
+            continue;
+        }
+
+        if (line[0] == '#') {
+            continue;
+        }
+
+        // URL line (supports optional Kodi/IPTV pipe headers: url|User-Agent=...&Referer=...)
+        Channel ch = hasPendingMeta ? pending : Channel{};
+        hasPendingMeta = false;
+        pending = Channel{};
+
+        size_t pipePos = line.find('|');
+        if (pipePos != std::string::npos) {
+            ch.url = trim(line.substr(0, pipePos));
+            parseHeaderPairs(line.substr(pipePos + 1), ch.userAgent, ch.referer);
+        } else {
+            ch.url = line;
+        }
+
+        if (ch.url.empty()) continue;
+        if (ch.title.empty()) ch.title = extractFilename(ch.url);
+        if (ch.group.empty()) ch.group = "Geral";
+
+        ch.category = classifyCategory(ch.title, ch.group, ch.url);
+        ch.isFavorite = (favorites.find(ch.url) != favorites.end());
+        channels.push_back(std::move(ch));
+    }
+
+    return channels;
+}
+
+inline bool readLocalFileToString(const std::string& path, std::string& out, std::string& errorOut) {
+    std::ifstream file(path, std::ios::in | std::ios::binary);
+    if (!file.is_open()) {
+        errorOut = "Nao foi possivel abrir o ficheiro local.";
+        return false;
+    }
+
+    file.seekg(0, std::ios::end);
+    std::streamoff sz = file.tellg();
+    if (sz < 0) {
+        errorOut = "Erro ao ler tamanho do ficheiro.";
+        return false;
+    }
+    if (static_cast<size_t>(sz) > MAX_M3U_DOWNLOAD_BYTES) {
+        errorOut = "Ficheiro M3U excede o limite de 48 MB.";
+        return false;
+    }
+
+    file.seekg(0, std::ios::beg);
+    out.resize(static_cast<size_t>(sz));
+    if (sz > 0) {
+        file.read(&out[0], sz);
+    }
+    return true;
+}
+
+struct CurlWriteCtx {
+    std::string* buffer = nullptr;
+    bool overflow = false;
+};
+
+inline size_t curlWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
+    size_t total = size * nmemb;
+    auto* ctx = static_cast<CurlWriteCtx*>(userp);
+    if (!ctx || !ctx->buffer) return 0;
+    if (ctx->buffer->size() + total > MAX_M3U_DOWNLOAD_BYTES) {
+        ctx->overflow = true;
+        return 0;
+    }
+    ctx->buffer->append(static_cast<const char*>(contents), total);
+    return total;
+}
+
+inline bool fetchUrlToString(const std::string& url,
+                             const std::string& userAgent,
+                             const std::string& referer,
+                             std::string& out,
+                             std::string& errorOut) {
+    out.clear();
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        errorOut = "Falha ao inicializar libcurl.";
+        return false;
+    }
+
+    CurlWriteCtx ctx;
+    ctx.buffer = &out;
+
+    std::string effectiveUa = userAgent.empty() ? DEFAULT_USER_AGENT : userAgent;
+
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteCallback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 8L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 45L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, effectiveUa.c_str());
+    if (!referer.empty()) {
+        curl_easy_setopt(curl, CURLOPT_REFERER, referer.c_str());
+    }
+
+    CURLcode res = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_easy_cleanup(curl);
+
+    if (ctx.overflow) {
+        errorOut = "Lista M3U remota excede o limite de 48 MB.";
+        return false;
+    }
+    if (res != CURLE_OK) {
+        errorOut = std::string("Erro de rede: ") + curl_easy_strerror(res);
+        return false;
+    }
+    if (httpCode >= 400) {
+        errorOut = "Servidor retornou HTTP " + std::to_string(httpCode) + ".";
+        return false;
+    }
+    if (out.empty()) {
+        errorOut = "A lista remota retornou vazia.";
+        return false;
+    }
+    return true;
+}
+
+inline void scanDirectoryForM3U(const std::string& dirPath, std::vector<PlaylistSource>& out) {
+    DIR* dir = opendir(dirPath.c_str());
+    if (!dir) return;
+
+    struct dirent* ent = nullptr;
+    while ((ent = readdir(dir)) != nullptr) {
+        std::string fname = ent->d_name;
+        if (fname == "." || fname == "..") continue;
+        if (endsWithIgnoreCase(fname, ".m3u") || endsWithIgnoreCase(fname, ".m3u8")) {
+            PlaylistSource src;
+            src.location = dirPath + "/" + fname;
+            src.name = derivePlaylistName(fname);
+            src.isLocal = true;
+            out.push_back(std::move(src));
+        }
+    }
+    closedir(dir);
+}
+
+inline std::vector<PlaylistSource> scanLocalPlaylists() {
+    ensureDirectories();
+    std::vector<PlaylistSource> result;
+    scanDirectoryForM3U(BASE_DIR, result);
+    scanDirectoryForM3U(LISTS_DIR, result);
+    std::sort(result.begin(), result.end(), [](const PlaylistSource& a, const PlaylistSource& b) {
+        return toLowerAscii(a.name) < toLowerAscii(b.name);
+    });
+    return result;
+}
+
+inline std::vector<PlaylistSource> loadSavedRemotePlaylists() {
+    ensureDirectories();
+    std::vector<PlaylistSource> result;
+    std::unordered_set<std::string> seen;
+
+    // 1. Structured TSV list managed by the app
+    {
+        std::ifstream f(PLAYLISTS_FILE);
+        std::string line;
+        while (std::getline(f, line)) {
+            line = trim(line);
+            if (line.empty() || line[0] == '#') continue;
+
+            std::vector<std::string> cols;
+            size_t start = 0;
+            while (true) {
+                size_t tab = line.find('\t', start);
+                if (tab == std::string::npos) {
+                    cols.push_back(line.substr(start));
+                    break;
+                }
+                cols.push_back(line.substr(start, tab - start));
+                start = tab + 1;
+            }
+            if (cols.size() >= 2 && !cols[1].empty()) {
+                PlaylistSource src;
+                src.name = trim(cols[0]);
+                src.location = trim(cols[1]);
+                src.isLocal = !isHttpUrl(src.location);
+                if (cols.size() >= 3) src.userAgent = trim(cols[2]);
+                if (cols.size() >= 4) src.referer = trim(cols[3]);
+                if (src.name.empty()) src.name = derivePlaylistName(src.location);
+                if (seen.insert(src.location).second) {
+                    result.push_back(std::move(src));
+                }
+            }
+        }
+    }
+
+    // 2. Optional plain text file (sdmc:/switch/HajinTV/lists.txt) with one URL per line
+    {
+        std::ifstream f(LINKS_TXT_FILE);
+        std::string line;
+        while (std::getline(f, line)) {
+            line = trim(line);
+            if (line.empty() || line[0] == '#') continue;
+
+            PlaylistSource src;
+            // Support optional "Name|URL" or plain "URL"
+            size_t sep = line.find('|');
+            if (sep != std::string::npos && !isHttpUrl(line.substr(0, sep))) {
+                src.name = trim(line.substr(0, sep));
+                src.location = trim(line.substr(sep + 1));
+            } else {
+                src.location = line;
+                src.name = derivePlaylistName(line);
+            }
+            if (!src.location.empty() && isHttpUrl(src.location) && seen.insert(src.location).second) {
+                src.isLocal = false;
+                result.push_back(std::move(src));
+            }
+        }
+    }
+
+    return result;
+}
+
+inline bool saveRemotePlaylists(const std::vector<PlaylistSource>& remotes) {
+    ensureDirectories();
+    std::ofstream f(PLAYLISTS_FILE, std::ios::out | std::ios::trunc);
+    if (!f.is_open()) return false;
+    for (const auto& p : remotes) {
+        if (p.isLocal) continue;
+        f << sanitizeTsvField(p.name) << '\t'
+          << sanitizeTsvField(p.location) << '\t'
+          << sanitizeTsvField(p.userAgent) << '\t'
+          << sanitizeTsvField(p.referer) << '\n';
+    }
+    return true;
+}
+
+inline std::unordered_set<std::string> loadFavorites() {
+    ensureDirectories();
+    std::unordered_set<std::string> favs;
+    std::ifstream f(FAVORITES_FILE);
+    std::string line;
+    while (std::getline(f, line)) {
+        line = trim(line);
+        if (!line.empty()) favs.insert(line);
+    }
+    return favs;
+}
+
+inline bool saveFavorites(const std::unordered_set<std::string>& favs) {
+    ensureDirectories();
+    std::ofstream f(FAVORITES_FILE, std::ios::out | std::ios::trunc);
+    if (!f.is_open()) return false;
+    for (const auto& url : favs) {
+        if (!url.empty()) f << url << '\n';
+    }
+    return true;
+}
+
+inline AppConfig loadConfig() {
+    ensureDirectories();
+    AppConfig cfg;
+    std::ifstream f(CONFIG_FILE);
+    std::string line;
+    while (std::getline(f, line)) {
+        line = trim(line);
+        if (line.empty() || line[0] == '#') continue;
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = toLowerAscii(trim(line.substr(0, eq)));
+        std::string v = trim(line.substr(eq + 1));
+        if (k == "user_agent" && !v.empty()) {
+            cfg.defaultUserAgent = v;
+        } else if (k == "referer") {
+            cfg.defaultReferer = v;
+        } else if (k == "last_playlist") {
+            cfg.lastPlaylist = v;
+        }
+    }
+    return cfg;
+}
+
+inline bool saveConfig(const AppConfig& cfg) {
+    ensureDirectories();
+    std::ofstream f(CONFIG_FILE, std::ios::out | std::ios::trunc);
+    if (!f.is_open()) return false;
+    f << "user_agent=" << sanitizeTsvField(cfg.defaultUserAgent) << '\n';
+    f << "referer=" << sanitizeTsvField(cfg.defaultReferer) << '\n';
+    f << "last_playlist=" << sanitizeTsvField(cfg.lastPlaylist) << '\n';
+    return true;
+}
+
+inline bool loadPlaylistChannels(const PlaylistSource& src,
+                                 const AppConfig& cfg,
+                                 const std::unordered_set<std::string>& favorites,
+                                 std::vector<Channel>& outChannels,
+                                 std::string& errorOut) {
+    std::string raw;
+    if (src.isLocal || !isHttpUrl(src.location)) {
+        if (!readLocalFileToString(src.location, raw, errorOut)) {
+            return false;
+        }
+    } else {
+        std::string ua = !src.userAgent.empty() ? src.userAgent : cfg.defaultUserAgent;
+        std::string ref = !src.referer.empty() ? src.referer : cfg.defaultReferer;
+        if (!fetchUrlToString(src.location, ua, ref, raw, errorOut)) {
+            return false;
+        }
+    }
+
+    outChannels = parseM3UContent(raw, favorites);
+    if (outChannels.empty()) {
+        errorOut = "Nenhum canal ou video encontrado na lista M3U.";
+        return false;
+    }
+
+    // Propagate per-playlist header overrides to items that did not define their own headers.
+    for (auto& ch : outChannels) {
+        if (ch.userAgent.empty() && !src.userAgent.empty()) {
+            ch.userAgent = src.userAgent;
+        }
+        if (ch.referer.empty() && !src.referer.empty()) {
+            ch.referer = src.referer;
+        }
+    }
+    return true;
+}
+
+} // namespace hajin
