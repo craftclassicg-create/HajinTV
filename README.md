@@ -4,6 +4,11 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Design Nintendo Switch OS Clean + Menu Oculto Animado (`v3.0.0`)**:
+  - **Paleta clara limpa estilo Switch OS** (`#EBECEE` + branco puro + **Ciano Switch `#10B8C8`**) por padrão, com alternância instantânea entre **Modo Claro (Switch)** e **Modo Escuro (Cinema)** na tela **Visual** (`[Y]` ou toque).
+  - **Barra superior minimalista de console**: 5 ícones circulares à esquerda com destaque ciano (`Catálogo`, `Ao Vivo`, `Eventos`, `Favoritos`, `Buscar`) e status nativo à direita (**`FPS:60`**, **relógio ao vivo**, **Wi-Fi** e **bateria real do Nintendo Switch** via `libnx psm`).
+  - **Menu lateral oculto com animação (`(X) Menu`)**: fica escondido mantendo a tela limpa; ao pressionar **`[X]`** ou tocar em **`(X) Menu`** na barra inferior, o menu desliza suavemente pela direita com **borda ciano pulsante** no item focado e **cartão flutuante animado** ao lado explicando cada seção.
+  - **Barra inferior com ícones circulares dos botões do Switch** (`(A)`, `(Y)`, `(R)`, `(-)`, `(X) Menu`).
 - **Interface Moderna com Botões e Pílulas Arredondados (`v2.2.0`)**:
   - Renderizador nativo de cantos arredondados sem sobreposição de alfa (`fillRoundedRect` / `strokeRoundedRect`) aplicado em todas as abas, botões, pílulas de filtro, barras de pesquisa, selos (`AO VIVO`, `FILME`, `SÉRIE`, `FAV`), controles do player, botões de Pular Abertura/Resumo, tela bloqueada e notificações.
 - **Aba Avaliar & Dicas de Melhoria (`Avaliar` / `Feedback`)**:

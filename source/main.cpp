@@ -29,21 +29,52 @@ constexpr int SCREEN_W = 1280;
 constexpr int SCREEN_H = 720;
 constexpr double PI = 3.14159265358979323846;
 
-// Base dark cinema palette (accent colors are dynamic from user theme)
-const SDL_Color COL_BG         = {9, 12, 18, 255};
-const SDL_Color COL_SURFACE    = {16, 21, 33, 255};
-const SDL_Color COL_PANEL      = {21, 28, 44, 255};
-const SDL_Color COL_CARD       = {24, 32, 50, 255};
-const SDL_Color COL_CARD_FOCUS = {34, 46, 72, 255};
-const SDL_Color COL_BORDER     = {42, 54, 82, 255};
-const SDL_Color COL_LIVE_RED   = {239, 68, 68, 255};
-const SDL_Color COL_GOLD       = {250, 204, 21, 255};
-const SDL_Color COL_GREEN      = {34, 197, 94, 255};
-const SDL_Color COL_TEXT       = {248, 250, 252, 255};
-const SDL_Color COL_TEXT_MUTED = {148, 163, 184, 255};
-const SDL_Color COL_TEXT_DIM   = {100, 116, 139, 255};
-const SDL_Color COL_BADGE_BG   = {28, 48, 76, 255};
-const SDL_Color COL_BADGE_TXT  = {125, 211, 252, 255};
+// Dynamic UI palette (switches live between Switch OS Clean Light & Cinema Dark!)
+SDL_Color COL_BG         = {235, 236, 238, 255};
+SDL_Color COL_SURFACE    = {247, 248, 250, 255};
+SDL_Color COL_PANEL      = {228, 231, 236, 255};
+SDL_Color COL_CARD       = {255, 255, 255, 255};
+SDL_Color COL_CARD_FOCUS = {232, 248, 250, 255};
+SDL_Color COL_BORDER     = {208, 213, 221, 255};
+const SDL_Color COL_LIVE_RED   = {235, 64, 64, 255};
+const SDL_Color COL_GOLD       = {230, 168, 12, 255};
+const SDL_Color COL_GREEN      = {22, 163, 74, 255};
+const SDL_Color COL_WHITE      = {255, 255, 255, 255};
+SDL_Color COL_TEXT       = {28, 33, 42, 255};
+SDL_Color COL_TEXT_MUTED = {92, 102, 118, 255};
+SDL_Color COL_TEXT_DIM   = {132, 142, 158, 255};
+SDL_Color COL_BADGE_BG   = {218, 244, 247, 255};
+SDL_Color COL_BADGE_TXT  = {9, 134, 148, 255};
+bool g_lightTheme = true;
+
+void applyThemePalette(bool light) {
+    g_lightTheme = light;
+    if (light) {
+        COL_BG         = {235, 236, 238, 255};
+        COL_SURFACE    = {247, 248, 250, 255};
+        COL_PANEL      = {228, 231, 236, 255};
+        COL_CARD       = {255, 255, 255, 255};
+        COL_CARD_FOCUS = {232, 248, 250, 255};
+        COL_BORDER     = {208, 213, 221, 255};
+        COL_TEXT       = {28, 33, 42, 255};
+        COL_TEXT_MUTED = {92, 102, 118, 255};
+        COL_TEXT_DIM   = {132, 142, 158, 255};
+        COL_BADGE_BG   = {218, 244, 247, 255};
+        COL_BADGE_TXT  = {9, 134, 148, 255};
+    } else {
+        COL_BG         = {9, 12, 18, 255};
+        COL_SURFACE    = {16, 21, 33, 255};
+        COL_PANEL      = {21, 28, 44, 255};
+        COL_CARD       = {24, 32, 50, 255};
+        COL_CARD_FOCUS = {34, 46, 72, 255};
+        COL_BORDER     = {42, 54, 82, 255};
+        COL_TEXT       = {248, 250, 252, 255};
+        COL_TEXT_MUTED = {148, 163, 184, 255};
+        COL_TEXT_DIM   = {100, 116, 139, 255};
+        COL_BADGE_BG   = {28, 48, 76, 255};
+        COL_BADGE_TXT  = {125, 211, 252, 255};
+    }
+}
 
 struct ColorPreset {
     const char* namePt;
@@ -54,12 +85,12 @@ struct ColorPreset {
 };
 
 constexpr ColorPreset COLOR_PRESETS[] = {
-    {"Roxo Saimo",   "Saimo Purple", 124,  92, 255},
-    {"Azul Prime",   "Prime Blue",     0, 168, 225},
+    {"Ciano Switch", "Switch Cyan",   16, 184, 200},
+    {"Azul Prime",   "Prime Blue",     0, 152, 218},
+    {"Roxo Cinema",  "Cinema Purple",124,  92, 255},
     {"Vermelho",     "Cinema Red",   229,   9,  20},
-    {"Ciano Neon",   "Neon Cyan",      0, 210, 211},
-    {"Verde Neon",   "Neon Green",    34, 197,  94},
-    {"Dourado",      "Gold",         245, 158,  11},
+    {"Verde Neon",   "Neon Green",    22, 163,  74},
+    {"Dourado",      "Gold",         235, 148,  11},
     {"Rosa",         "Hot Pink",     236,  72, 153},
     {"Laranja",      "Orange",       249, 115,  22}
 };
@@ -577,6 +608,87 @@ void drawSearchIcon(SDL_Renderer* r, int cx, int cy, int radius, SDL_Color c) {
     SDL_RenderDrawLine(r, x0, y0 + 1, x1, y1 + 1);
 }
 
+void drawGridIcon(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
+    fillRoundedRect(r, cx - 8, cy - 8, 7, 7, 2, c);
+    fillRoundedRect(r, cx + 1, cy - 8, 7, 7, 2, c);
+    fillRoundedRect(r, cx - 8, cy + 1, 7, 7, 2, c);
+    fillRoundedRect(r, cx + 1, cy + 1, 7, 7, 2, c);
+}
+
+void drawTvIcon(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
+    strokeRoundedRect(r, cx - 9, cy - 6, 18, 13, 3, c);
+    strokeRoundedRect(r, cx - 8, cy - 5, 16, 11, 2, c);
+    fillRect(r, cx - 4, cy + 8, 8, 2, c);
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    SDL_RenderDrawLine(r, cx - 4, cy - 10, cx, cy - 6);
+    SDL_RenderDrawLine(r, cx + 4, cy - 10, cx, cy - 6);
+}
+
+void drawEventsIcon(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
+    strokeRoundedRect(r, cx - 7, cy - 8, 14, 10, 4, c);
+    strokeRoundedRect(r, cx - 6, cy - 7, 12, 8, 3, c);
+    fillRect(r, cx - 1, cy + 2, 2, 5, c);
+    fillRect(r, cx - 5, cy + 7, 10, 2, c);
+}
+
+void drawHeartIcon(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
+    fillCircle(r, cx - 4, cy - 2, 4, c);
+    fillCircle(r, cx + 4, cy - 2, 4, c);
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    for (int i = 0; i <= 8; ++i) {
+        SDL_RenderDrawLine(r, cx - 8 + i, cy + i, cx + 8 - i, cy + i);
+    }
+}
+
+void drawMenuLinesIcon(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
+    fillRoundedRect(r, cx - 8, cy - 6, 16, 2, 1, c);
+    fillRoundedRect(r, cx - 8, cy - 1, 16, 2, 1, c);
+    fillRoundedRect(r, cx - 8, cy + 4, 16, 2, 1, c);
+}
+
+void drawWifiIcon(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
+    fillCircle(r, cx, cy + 6, 2, c);
+    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+    auto drawArc = [&](int rad) {
+        for (int a = -135; a <= -45; a += 4) {
+            double rd = static_cast<double>(a) * PI / 180.0;
+            int px = cx + static_cast<int>(std::round(std::cos(rd) * rad));
+            int py = cy + 6 + static_cast<int>(std::round(std::sin(rd) * rad));
+            SDL_RenderDrawPoint(r, px, py);
+            SDL_RenderDrawPoint(r, px, py + 1);
+        }
+    };
+    drawArc(6);
+    drawArc(11);
+    drawArc(16);
+}
+
+void drawBatteryIcon(SDL_Renderer* r, int x, int y, int pct, SDL_Color borderCol) {
+    int bw = 26, bh = 14;
+    strokeRoundedRect(r, x, y, bw, bh, 3, borderCol);
+    fillRect(r, x + bw, y + 4, 3, 6, borderCol);
+    int fillW = static_cast<int>((bw - 6) * std::clamp(pct, 0, 100) / 100);
+    SDL_Color fillCol = (pct <= 15) ? COL_LIVE_RED : (pct <= 30 ? COL_GOLD : COL_GREEN);
+    if (fillW > 0) {
+        fillRoundedRect(r, x + 3, y + 3, fillW, bh - 6, 1, fillCol);
+    }
+}
+
+int drawSwitchBtnHintRight(SDL_Renderer* r,
+                           TextRenderer& tr,
+                           const char* btnGlyph,
+                           const std::string& label,
+                           int rightX,
+                           int centerY) {
+    int lw = tr.measureWidth(tr.small(), label);
+    int labelX = rightX - lw;
+    tr.draw(tr.small(), label, labelX, centerY - 9, COL_TEXT_MUTED);
+    int cx = labelX - 16;
+    fillCircle(r, cx, centerY, 11, COL_TEXT);
+    tr.draw(tr.small(), btnGlyph, cx, centerY - 9, COL_SURFACE, 0, true);
+    return cx - 26;
+}
+
 void drawBadge(SDL_Renderer* r,
                TextRenderer& tr,
                const std::string& label,
@@ -589,7 +701,13 @@ void drawBadge(SDL_Renderer* r,
     int bw = tw + 16;
     int bh = 22;
     fillRoundedRect(r, x, y, bw, bh, bh / 2, bg);
-    tr.draw(tr.small(), label, x + 8, y + 3, fg);
+    // Auto-ensure crisp contrast on saturated/dark badges even in Switch Light Mode!
+    int lum = (bg.r * 299 + bg.g * 587 + bg.b * 114) / 1000;
+    SDL_Color effFg = fg;
+    if (lum < 155 && effFg.r == COL_TEXT.r && effFg.g == COL_TEXT.g && effFg.b == COL_TEXT.b) {
+        effFg = COL_WHITE;
+    }
+    tr.draw(tr.small(), label, x + 8, y + 3, effFg);
     outNextX = x + bw + 8;
 }
 
@@ -776,6 +894,13 @@ public:
 
         padConfigureInput(1, HidNpadStyleSet_NpadStandard);
         padInitializeDefault(&pad_);
+        if (R_SUCCEEDED(psmInitialize())) {
+            psmReady_ = true;
+            u32 pct = 100;
+            if (R_SUCCEEDED(psmGetBatteryChargePercentage(&pct))) {
+                batteryPct_ = static_cast<int>(pct);
+            }
+        }
 
         // Auto-load configured Channels + Movies/Series sources first; otherwise fallback to saved/local M3U
         if (!config_.channelsSourceUrl.empty() || !config_.vodSourceUrl.empty()) {
@@ -810,6 +935,28 @@ public:
             if (mode_ == AppMode::Player) {
                 tickWatchHistoryAutoSave(now);
             }
+
+            // Live FPS counter (updated every 500ms) & Switch battery poll (every 5s)
+            ++fpsFrames_;
+            if (fpsLastTick_ == 0) fpsLastTick_ = now;
+            if (now - fpsLastTick_ >= 500) {
+                fpsDisplay_ = static_cast<int>(std::round(
+                    static_cast<double>(fpsFrames_) * 1000.0 / static_cast<double>(now - fpsLastTick_)));
+                fpsFrames_ = 0;
+                fpsLastTick_ = now;
+            }
+            if (psmReady_ && now >= nextBatteryTick_) {
+                nextBatteryTick_ = now + 5000;
+                u32 pct = 100;
+                if (R_SUCCEEDED(psmGetBatteryChargePercentage(&pct))) {
+                    batteryPct_ = static_cast<int>(pct);
+                }
+            }
+
+            // Smooth spring animation for hidden slide-out Menu drawer
+            double menuTarget = menuOpen_ ? 1.0 : 0.0;
+            menuAnim_ += (menuTarget - menuAnim_) * 0.24;
+            if (std::fabs(menuTarget - menuAnim_) < 0.005) menuAnim_ = menuTarget;
 
             SDL_Event ev;
             while (SDL_PollEvent(&ev)) {
@@ -888,6 +1035,10 @@ public:
         text_.shutdown();
         if (renderer_) { SDL_DestroyRenderer(renderer_); renderer_ = nullptr; }
         if (window_) { SDL_DestroyWindow(window_); window_ = nullptr; }
+        if (psmReady_) {
+            psmExit();
+            psmReady_ = false;
+        }
         TTF_Quit();
         SDL_Quit();
     }
@@ -948,9 +1099,12 @@ private:
     }
 
     void applyAccentFromConfig() {
+        applyThemePalette(config_.lightTheme);
         accent_ = SDL_Color{config_.accentR, config_.accentG, config_.accentB, 255};
-        accentSoft_ = mixColor(COL_SURFACE, accent_, 0.30);
-        accentBright_ = mixColor(accent_, COL_TEXT, 0.28);
+        accentSoft_ = mixColor(COL_SURFACE, accent_, g_lightTheme ? 0.16 : 0.30);
+        accentBright_ = g_lightTheme
+                            ? mixColor(accent_, {0, 0, 0, 255}, 0.14)
+                            : mixColor(accent_, COL_WHITE, 0.28);
         rgbToWheelPos(config_.accentR, config_.accentG, config_.accentB, wheelNormX_, wheelNormY_);
     }
 
@@ -959,11 +1113,24 @@ private:
         config_.accentG = g;
         config_.accentB = b;
         accent_ = SDL_Color{r, g, b, 255};
-        accentSoft_ = mixColor(COL_SURFACE, accent_, 0.30);
-        accentBright_ = mixColor(accent_, COL_TEXT, 0.28);
+        accentSoft_ = mixColor(COL_SURFACE, accent_, g_lightTheme ? 0.16 : 0.30);
+        accentBright_ = g_lightTheme
+                            ? mixColor(accent_, {0, 0, 0, 255}, 0.14)
+                            : mixColor(accent_, COL_WHITE, 0.28);
         if (saveNow) {
             hajin::saveConfig(config_);
         }
+    }
+
+    void setLightThemeMode(bool light) {
+        if (config_.lightTheme == light) return;
+        config_.lightTheme = light;
+        applyAccentFromConfig();
+        hajin::saveConfig(config_);
+        text_.clearCache();
+        setToast(light ? tr("Tema alterado: Modo Claro (Switch)", "Theme: Switch Light Mode")
+                       : tr("Tema alterado: Modo Escuro (Cinema)", "Theme: Cinema Dark Mode"),
+                 2200);
     }
 
     void updateAccentFromWheel(bool saveNow) {
@@ -2959,23 +3126,97 @@ private:
         }
     }
 
-    bool handleBrowserInput(u64 kDown, u64 kHeld, u64 kDir, Uint32 /*now*/) {
+    static constexpr int NUM_TOP_ICONS = 5;
+    static AppTab topIconTab(int iconIdx) {
+        static constexpr AppTab tabs[NUM_TOP_ICONS] = {
+            AppTab::Catalog,
+            AppTab::Live,
+            AppTab::Events,
+            AppTab::Favorites,
+            AppTab::Search
+        };
+        return tabs[std::clamp(iconIdx, 0, NUM_TOP_ICONS - 1)];
+    }
+
+    static int topIconIndexForTab(AppTab tab) {
+        for (int i = 0; i < NUM_TOP_ICONS; ++i) {
+            if (topIconTab(i) == tab) return i;
+        }
+        return -1;
+    }
+
+    static constexpr int NUM_MENU_ITEMS = 7;
+    static AppTab menuItemTab(int idx) {
+        static constexpr AppTab tabs[NUM_MENU_ITEMS] = {
+            AppTab::Catalog,
+            AppTab::Live,
+            AppTab::Events,
+            AppTab::History,
+            AppTab::Lists,
+            AppTab::Visual,
+            AppTab::Feedback
+        };
+        return tabs[std::clamp(idx, 0, NUM_MENU_ITEMS - 1)];
+    }
+
+    bool handleBrowserInput(u64 kDown, u64 kHeld, u64 kDir, Uint32 now) {
         if (kDown & HidNpadButton_Plus) {
             return false;
         }
 
-        if (kDown & HidNpadButton_L) {
-            int idx = (static_cast<int>(currentTab_) + NUM_TABS - 1) % NUM_TABS;
-            switchTab(static_cast<AppTab>(idx));
-            return true;
-        }
-        if (kDown & HidNpadButton_R) {
-            int idx = (static_cast<int>(currentTab_) + 1) % NUM_TABS;
-            switchTab(static_cast<AppTab>(idx));
+        // Hidden Animated Slide-Out Menu Drawer (toggled with [X] — exact match to reference videos!)
+        if (menuOpen_) {
+            if ((kDown & HidNpadButton_X) || (kDown & HidNpadButton_B)) {
+                menuOpen_ = false;
+                return true;
+            }
+            if (kDir & HidNpadButton_AnyUp) {
+                menuSelectedIdx_ = (menuSelectedIdx_ + NUM_MENU_ITEMS - 1) % NUM_MENU_ITEMS;
+                menuFocusTick_ = now;
+            } else if (kDir & HidNpadButton_AnyDown) {
+                menuSelectedIdx_ = (menuSelectedIdx_ + 1) % NUM_MENU_ITEMS;
+                menuFocusTick_ = now;
+            } else if (kDown & HidNpadButton_A) {
+                menuOpen_ = false;
+                switchTab(menuItemTab(menuSelectedIdx_));
+            }
             return true;
         }
 
         if (kDown & HidNpadButton_X) {
+            menuOpen_ = true;
+            menuFocusTick_ = now;
+            // Pre-select the item matching currentTab_ when opening Menu
+            for (int i = 0; i < NUM_MENU_ITEMS; ++i) {
+                if (menuItemTab(i) == currentTab_) {
+                    menuSelectedIdx_ = i;
+                    break;
+                }
+            }
+            return true;
+        }
+
+        // L / R cycles the 5 main circular icon tabs cleanly
+        if (kDown & HidNpadButton_L) {
+            int cur = topIconIndexForTab(currentTab_);
+            int next = (cur < 0) ? 0 : ((cur + NUM_TOP_ICONS - 1) % NUM_TOP_ICONS);
+            switchTab(topIconTab(next));
+            return true;
+        }
+        if (kDown & HidNpadButton_R) {
+            int cur = topIconIndexForTab(currentTab_);
+            int next = (cur < 0) ? 0 : ((cur + 1) % NUM_TOP_ICONS);
+            switchTab(topIconTab(next));
+            return true;
+        }
+
+        // [-] opens quick search from non-Search/non-Feedback/non-Live tabs when no search query is being cleared
+        if ((kDown & HidNpadButton_Minus) &&
+            currentTab_ != AppTab::Live &&
+            currentTab_ != AppTab::Feedback &&
+            currentTab_ != AppTab::History &&
+            searchQuery_.empty() &&
+            (currentTab_ != AppTab::Search || globalSearchQuery_.empty())) {
             triggerSearchKeyboard();
             return true;
         }
@@ -3198,6 +3439,10 @@ private:
 
         // Visual / Appearance Tab
         if (currentTab_ == AppTab::Visual) {
+            if (kDown & HidNpadButton_Y) {
+                setLightThemeMode(!config_.lightTheme);
+                return true;
+            }
             if (kDown & HidNpadButton_ZL) {
                 int f = (static_cast<int>(visualFocus_) + 2) % 3;
                 visualFocus_ = static_cast<VisualFocus>(f);
@@ -4282,18 +4527,26 @@ private:
                     }
                 }
             }
-            // Language selector buttons (y: 562..616)
-            if (ty >= 556 && ty <= 620) {
-                if (tx >= 54 && tx <= 258) {
+            // Language selector buttons (y: 558..614) & Light/Dark Theme toggle buttons (y: 558..614 right)
+            if (ty >= 554 && ty <= 618) {
+                if (tx >= 44 && tx <= 198) {
                     config_.language = "pt-BR";
                     hajin::saveConfig(config_);
                     text_.clearCache();
                     return;
                 }
-                if (tx >= 274 && tx <= 478) {
+                if (tx >= 208 && tx <= 354) {
                     config_.language = "en";
                     hajin::saveConfig(config_);
                     text_.clearCache();
+                    return;
+                }
+                if (tx >= 374 && tx <= 492) {
+                    setLightThemeMode(true);
+                    return;
+                }
+                if (tx >= 500 && tx <= 616) {
+                    setLightThemeMode(false);
                     return;
                 }
             }
@@ -4301,21 +4554,60 @@ private:
 
         if (isMotion) return;
 
-        // Top bar tabs & search (9 tabs!)
-        if (ty >= 12 && ty <= 64) {
-            if (tx >= 1082 && tx <= 1264) {
-                if (currentTab_ != AppTab::Search) {
-                    switchTab(AppTab::Search);
-                }
-                openGlobalSearchKeyboard();
+        // Touch handling when Hidden Slide-Out Menu Drawer is open
+        if (menuOpen_) {
+            const int drawerW = 420;
+            const int drawerX = SCREEN_W - drawerW;
+            if (tx < drawerX) {
+                menuOpen_ = false;
                 return;
             }
-            for (int i = 0; i < NUM_TABS; ++i) {
-                int tabX = tabPosX(i);
-                if (tx >= tabX && tx <= tabX + TAB_W) {
-                    switchTab(static_cast<AppTab>(i));
+            // Drawer back button at bottom-right
+            if (ty >= 640 && tx >= SCREEN_W - 120) {
+                menuOpen_ = false;
+                return;
+            }
+            // 7 menu rows (y = 88 + i * 74, h = 60)
+            for (int i = 0; i < NUM_MENU_ITEMS; ++i) {
+                int ry = 88 + i * 74;
+                if (ty >= ry && ty <= ry + 60) {
+                    menuSelectedIdx_ = i;
+                    menuOpen_ = false;
+                    switchTab(menuItemTab(i));
                     return;
                 }
+            }
+            return;
+        }
+
+        // Bottom bar Switch button glyph shortcuts: (X) Menu & (-) Buscar
+        if (ty >= SCREEN_H - 46 && currentTab_ != AppTab::Live) {
+            if (tx >= 1140) {
+                menuOpen_ = true;
+                menuFocusTick_ = now;
+                return;
+            }
+            if (tx >= 990 && tx < 1140) {
+                triggerSearchKeyboard();
+                return;
+            }
+        }
+
+        // Switch OS Minimalist Top Bar: 5 circular icons on left + Brand pill
+        if (ty >= 6 && ty <= 66) {
+            for (int i = 0; i < NUM_TOP_ICONS; ++i) {
+                int icx = 46 + i * 52;
+                int icy = 36;
+                if ((tx - icx) * (tx - icx) + (ty - icy) * (ty - icy) <= 24 * 24) {
+                    switchTab(topIconTab(i));
+                    return;
+                }
+            }
+            // Tapping right status area opens hidden Menu
+            if (tx >= 960) {
+                menuOpen_ = true;
+                menuFocusTick_ = now;
+                return;
             }
         }
 
@@ -4911,73 +5203,249 @@ private:
     }
 
     void renderTopBar(Uint32 now) {
-        fillRect(renderer_, 0, 0, SCREEN_W, 74, COL_SURFACE);
-        fillRect(renderer_, 0, 73, SCREEN_W, 1, COL_BORDER);
+        fillRect(renderer_, 0, 0, SCREEN_W, 72, COL_SURFACE);
+        fillRect(renderer_, 0, 71, SCREEN_W, 1, COL_BORDER);
 
-        // HajinTV brand logo with dynamic accent
-        fillRect(renderer_, 16, 18, 6, 38, accent_);
-        fillRect(renderer_, 22, 18, 3, 38, accentBright_);
-        text_.draw(text_.title(), "HAJIN", 32, 21, COL_TEXT);
-        int tvX = 32 + text_.measureWidth(text_.title(), "HAJIN") + 2;
-        text_.draw(text_.title(), "TV", tvX, 21, accent_);
-
-        // 8 Tabs with smooth sliding indicator + highlight sweep!
         double tabPulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
-        Uint32 tabElapsed = now - tabAnimStartTick_;
-        double tabSweep = (tabElapsed < 360) ? (static_cast<double>(tabElapsed) / 360.0) : -1.0;
 
-        for (int i = 0; i < NUM_TABS; ++i) {
-            AppTab t = static_cast<AppTab>(i);
+        // LEFT: 5 Switch OS circular icon buttons (Catálogo, Ao Vivo, Eventos, Favoritos, Buscar)
+        for (int i = 0; i < NUM_TOP_ICONS; ++i) {
+            AppTab t = topIconTab(i);
             bool active = (currentTab_ == t);
-            int tabX = tabPosX(i);
+            int cx = 46 + i * 52;
+            int cy = 36;
 
-            fillRoundedRect(renderer_, tabX, 16, TAB_W, 42, 12, active ? accentSoft_ : COL_PANEL);
             if (active) {
-                Uint8 glowA = static_cast<Uint8>(26 + tabPulse * 28);
-                fillRoundedRect(renderer_, tabX + 1, 17, TAB_W - 2, 40, 11,
-                                SDL_Color{accent_.r, accent_.g, accent_.b, glowA});
-                if (tabSweep >= 0.0) {
-                    int swX = tabX + static_cast<int>(tabSweep * (TAB_W - 18));
-                    Uint8 swA = static_cast<Uint8>((1.0 - tabSweep) * 140.0);
-                    fillRoundedRect(renderer_, swX, 18, 18, 38, 8, SDL_Color{255, 255, 255, swA});
-                }
-                strokeRoundedRect(renderer_, tabX, 16, TAB_W, 42, 12, accentBright_);
+                Uint8 auraA = static_cast<Uint8>(38 + tabPulse * 34);
+                fillCircle(renderer_, cx, cy, 23, SDL_Color{accent_.r, accent_.g, accent_.b, auraA});
+                fillCircle(renderer_, cx, cy, 19, accent_);
             } else {
-                strokeRoundedRect(renderer_, tabX, 16, TAB_W, 42, 12, COL_BORDER);
+                fillCircle(renderer_, cx, cy, 18, COL_PANEL);
             }
-            text_.draw(text_.small(), tabLabel(t), tabX + TAB_W / 2, 28,
-                       active ? COL_TEXT : COL_TEXT_MUTED, 0, true);
+
+            SDL_Color icCol = active ? COL_WHITE : COL_TEXT_MUTED;
+            if (i == 0) drawGridIcon(renderer_, cx, cy, icCol);
+            else if (i == 1) drawTvIcon(renderer_, cx, cy, icCol);
+            else if (i == 2) drawEventsIcon(renderer_, cx, cy, icCol);
+            else if (i == 3) drawHeartIcon(renderer_, cx, cy, icCol);
+            else drawSearchIcon(renderer_, cx - 2, cy - 2, 6, icCol);
         }
 
-        int indX = static_cast<int>(std::round(tabIndicatorX_));
-        fillRoundedRect(renderer_, indX + 8, 55, TAB_W - 16, 4, 2, accent_);
-        fillRoundedRect(renderer_, indX + 18, 54, TAB_W - 36, 2, 1, accentBright_);
+        // Subtle Brand + Active Section Pill beside top icons
+        int bx = 312;
+        fillRoundedRect(renderer_, bx, 18, 4, 34, 2, accent_);
+        text_.draw(text_.heading(), "HAJIN", bx + 12, 23, COL_TEXT);
+        int tvX = bx + 12 + text_.measureWidth(text_.heading(), "HAJIN") + 2;
+        text_.draw(text_.heading(), "TV", tvX, 23, accent_);
+        int sepX = tvX + text_.measureWidth(text_.heading(), "TV") + 14;
+        fillRoundedRect(renderer_, sepX, 22, 1, 28, 0, COL_BORDER);
+        std::string curSec = tabLabel(currentTab_);
+        int secW = text_.measureWidth(text_.small(), curSec) + 26;
+        fillRoundedRect(renderer_, sepX + 14, 21, secW, 30, 15, accentSoft_);
+        strokeRoundedRect(renderer_, sepX + 14, 21, secW, 30, 15, accent_);
+        text_.draw(text_.small(), curSec, sepX + 14 + secW / 2, 27, accentBright_, 0, true);
 
-        // Quick-search pill on top right (opens Search tab + Switch keyboard!)
-        int sx = 1082, sy = 16, sw = 182, sh = 42;
-        const std::string& activeQ = (currentTab_ == AppTab::Search) ? globalSearchQuery_ : searchQuery_;
-        bool hasQuery = !activeQ.empty();
-        fillRoundedRect(renderer_, sx, sy, sw, sh, 21, hasQuery ? accentSoft_ : COL_PANEL);
-        strokeRoundedRect(renderer_, sx, sy, sw, sh, 21, hasQuery ? accentBright_ : COL_BORDER);
-        drawSearchIcon(renderer_, sx + 18, sy + 19, 6, hasQuery ? COL_TEXT : COL_TEXT_MUTED);
-        std::string searchLabel = hasQuery
-                                      ? activeQ
-                                      : tr("[X] Buscar...", "[X] Search...");
-        text_.draw(text_.small(), searchLabel, sx + 34, sy + 12,
-                   hasQuery ? COL_TEXT : COL_TEXT_MUTED, sw - 46);
+        // RIGHT: Authentic Switch OS Status Cluster (FPS:60 | Clock | Wi-Fi | Battery % + Icon!)
+        int rx = SCREEN_W - 24;
+
+        // Battery icon
+        rx -= 30;
+        drawBatteryIcon(renderer_, rx, 29, batteryPct_, COL_TEXT_MUTED);
+
+        // Battery percentage text
+        std::string batStr = std::to_string(batteryPct_) + "%";
+        int batW = text_.measureWidth(text_.small(), batStr);
+        rx -= (batW + 10);
+        text_.draw(text_.small(), batStr, rx, 27, COL_TEXT_MUTED);
+
+        // Wi-Fi icon
+        rx -= 32;
+        drawWifiIcon(renderer_, rx + 10, 35, COL_TEXT_MUTED);
+
+        // Live Clock HH:MM
+        std::string clkStr = formatClockHHMM(static_cast<int64_t>(std::time(nullptr)));
+        int clkW = text_.measureWidth(text_.small(), clkStr);
+        rx -= (clkW + 18);
+        text_.draw(text_.small(), clkStr, rx, 27, COL_TEXT);
+
+        // Live FPS:60
+        std::string fpsStr = "FPS:" + std::to_string(fpsDisplay_);
+        int fpsW = text_.measureWidth(text_.small(), fpsStr);
+        rx -= (fpsW + 16);
+        text_.draw(text_.small(), fpsStr, rx, 27, COL_TEXT_DIM);
     }
 
     void renderFooter(const std::string& leftHint, const std::string& rightHint) {
-        fillRect(renderer_, 0, SCREEN_H - 42, SCREEN_W, 42, COL_SURFACE);
-        fillRect(renderer_, 0, SCREEN_H - 42, SCREEN_W, 1, COL_BORDER);
-        text_.draw(text_.small(), leftHint, 24, SCREEN_H - 30, COL_TEXT_MUTED, 890);
-        int rw = text_.measureWidth(text_.small(), rightHint);
-        text_.draw(text_.small(), rightHint, SCREEN_W - 24 - rw, SCREEN_H - 30, COL_TEXT_DIM);
+        fillRect(renderer_, 0, SCREEN_H - 44, SCREEN_W, 44, COL_SURFACE);
+        fillRect(renderer_, 0, SCREEN_H - 44, SCREEN_W, 1, COL_BORDER);
+
+        // Left: clean subtle status/version text
+        text_.draw(text_.small(), rightHint, 24, SCREEN_H - 31, COL_TEXT_DIM, 280);
+        (void)leftHint;
+
+        // Right: Native Switch circular button glyphs (EXACTLY like the reference videos!)
+        int rx = SCREEN_W - 24;
+        int cy = SCREEN_H - 22;
+        rx = drawSwitchBtnHintRight(renderer_, text_, "X", tr("Menu", "Menu"), rx, cy);
+        rx = drawSwitchBtnHintRight(renderer_, text_, "-", tr("Buscar", "Search"), rx, cy);
+        rx = drawSwitchBtnHintRight(renderer_, text_, "R", tr("Abas", "Tabs"), rx, cy);
+        rx = drawSwitchBtnHintRight(renderer_, text_, "Y", tr("Favorito", "Favorite"), rx, cy);
+        rx = drawSwitchBtnHintRight(renderer_, text_, "A", tr("Abrir", "Select"), rx, cy);
+    }
+
+    void renderSlideOutMenu(Uint32 now) {
+        if (menuAnim_ <= 0.005) return;
+        double t = easeOutCubic(menuAnim_);
+        double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 220.0);
+
+        // Soft dimmed backdrop over current screen
+        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {0, 0, 0, static_cast<Uint8>(t * 105.0)});
+
+        const int drawerW = 420;
+        int drawerX = SCREEN_W - static_cast<int>(std::round(t * drawerW));
+
+        // Soft drop shadow on left edge of drawer
+        for (int s = 0; s < 14; ++s) {
+            Uint8 sa = static_cast<Uint8>((14 - s) * 3 * t);
+            fillRect(renderer_, drawerX - s - 1, 0, 1, SCREEN_H, {0, 0, 0, sa});
+        }
+
+        // Right Drawer Surface (crisp white in Light Mode, sleek slate in Dark Mode)
+        fillRect(renderer_, drawerX, 0, drawerW, SCREEN_H, COL_SURFACE);
+        fillRect(renderer_, drawerX, 0, 1, SCREEN_H, COL_BORDER);
+
+        // Drawer Header ("☰ Menu   v3.0.0")
+        drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
+        text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
+        std::string ver = "v3.0.0";
+        int vw = text_.measureWidth(text_.small(), ver);
+        text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
+        fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
+
+        struct MenuSpec {
+            const char* titlePt;
+            const char* titleEn;
+            const char* descPt;
+            const char* descEn;
+            const char* b1Pt; const char* b1En;
+            const char* b2Pt; const char* b2En;
+            const char* b3Pt; const char* b3En;
+            const char* glyph;
+        };
+        static const MenuSpec specs[NUM_MENU_ITEMS] = {
+            {"Catálogo", "Catalog",
+             "Hub completo de filmes e séries.", "Complete movies & series hub.",
+             "- Filmes, Séries e Animes", "- Movies, Series & Anime",
+             "- Doramas, Novelas e Kids", "- Dramas, Novelas & Kids",
+             "- Continue assistindo & Em alta", "- Continue watching & Trending", "C"},
+            {"Ao Vivo", "Live TV",
+             "Canais ao vivo com guia EPG real.", "Live TV channels with real EPG.",
+             "- Painel lateral translúcido", "- Translucent channels sidebar",
+             "- Troca rápida de fonte [-]", "- Quick source switch [-]",
+             "- Modo tela cheia limpo", "- Clean fullscreen mode", "TV"},
+            {"Eventos", "Events",
+             "Jogos e esportes ao vivo agora.", "Live sports matches right now.",
+             "- Ao vivo agora, Hoje e Amanhã", "- Live now, Today & Tomorrow",
+             "- Pulo direto pro canal exato", "- Direct jump to live channel",
+             "- Atualizado via epg.json", "- Updated via epg.json", "EV"},
+            {"Histórico", "Watch History",
+             "Retome de onde parou a qualquer hora.", "Resume where you left off anytime.",
+             "- Salvo automaticamente a cada 10s", "- Auto-saved every 10 seconds",
+             "- Continuar assistindo e Vistos", "- Continue watching & Watched",
+             "- Retomar [A] ou do zero [Y]", "- Resume [A] or restart [Y]", "H"},
+            {"Configurar Listas", "Manage Sources",
+             "Endereços Saimo, M3U e cabeçalhos.", "Saimo URLs, M3U & headers.",
+             "- Canais (canais-saimo.pages.dev)", "- Channels URL source",
+             "- VOD (filmes-saimo.pages.dev)", "- Movies & Series URL source",
+             "- Listas M3U, SD, User-Agent", "- M3U, SD files & User-Agent", "CF"},
+            {"Visual & Idioma", "Theme & Language",
+             "Personalize a aparência do HajinTV.", "Customize HajinTV appearance.",
+             "- Modo Claro (Switch) / Escuro", "- Light (Switch) / Dark Mode",
+             "- Roda de cores interativa", "- Interactive HSV color wheel",
+             "- Português (Brasil) / English", "- Portuguese (BR) / English", "VS"},
+            {"Avaliar & Feedback", "Rate & Feedback",
+             "Envie sua nota e dicas de melhoria.", "Share your rating & improvement tips.",
+             "- Avaliação de 1 a 5 estrelas", "- 1 to 5 star satisfaction rating",
+             "- Dicas de melhoria & bugs", "- Improvement tips & bug reports",
+             "- Salvo no SD + Webhook opcional", "- Saved on SD + optional Webhook", "★"}
+        };
+
+        // 7 Clean Rounded Menu Rows with Animated Pulsing Cyan Selection Border (EXACTLY like Video #2!)
+        for (int i = 0; i < NUM_MENU_ITEMS; ++i) {
+            int ry = 88 + i * 74;
+            int rx = drawerX + 22;
+            int rw = drawerW - 44;
+            int rh = 60;
+            bool sel = (i == menuSelectedIdx_);
+            bool isCurrent = (menuItemTab(i) == currentTab_);
+
+            if (sel) {
+                fillRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_CARD_FOCUS);
+                SDL_Color glowBorder = mixColor(accent_, accentBright_, 0.35 + pulse * 0.45);
+                strokeRoundedRect(renderer_, rx - 1, ry - 1, rw + 2, rh + 2, 13, glowBorder);
+                strokeRoundedRect(renderer_, rx, ry, rw, rh, 12, accent_);
+                strokeRoundedRect(renderer_, rx + 1, ry + 1, rw - 2, rh - 2, 11, accent_);
+            } else {
+                fillRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_CARD);
+                strokeRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_BORDER);
+            }
+
+            // Left circular icon badge
+            fillCircle(renderer_, rx + 28, ry + rh / 2, 15, sel ? accent_ : COL_PANEL);
+            text_.draw(text_.small(), specs[i].glyph, rx + 28, ry + rh / 2 - 8,
+                       sel ? COL_WHITE : COL_TEXT_MUTED, 0, true);
+
+            // Title + active dot + right chevron '>'
+            text_.draw(text_.body(), tr(specs[i].titlePt, specs[i].titleEn),
+                       rx + 56, ry + 19, sel ? COL_TEXT : COL_TEXT_MUTED, rw - 92);
+            if (isCurrent) {
+                fillCircle(renderer_, rx + rw - 36, ry + rh / 2, 4, accent_);
+            }
+            text_.draw(text_.body(), ">", rx + rw - 20, ry + 19, sel ? accent_ : COL_TEXT_DIM);
+        }
+
+        // Drawer bottom footer ("1 / 7" on left, "↩ [B]" on right — identical to Video #2!)
+        fillRect(renderer_, drawerX + 20, SCREEN_H - 64, drawerW - 40, 1, COL_BORDER);
+        std::string idxStr = std::to_string(menuSelectedIdx_ + 1) + " / " + std::to_string(NUM_MENU_ITEMS);
+        text_.draw(text_.small(), idxStr, drawerX + 28, SCREEN_H - 44, COL_TEXT_MUTED);
+        std::string backStr = tr("↩ Voltar [B]", "↩ Back [B]");
+        int bw = text_.measureWidth(text_.small(), backStr);
+        text_.draw(text_.small(), backStr, drawerX + drawerW - 28 - bw, SCREEN_H - 44, COL_TEXT_MUTED);
+
+        // LEFT FLOATING PREVIEW CARD beside the drawer (EXACTLY like Video #2 0:31-0:40!!)
+        if (t > 0.25) {
+            Uint32 fEl = now - menuFocusTick_;
+            double cardT = (fEl < 180) ? easeOutCubic(static_cast<double>(fEl) / 180.0) : 1.0;
+            int slideY = static_cast<int>((1.0 - cardT) * 14.0);
+            const auto& sp = specs[std::clamp(menuSelectedIdx_, 0, NUM_MENU_ITEMS - 1)];
+
+            int cw = 346, ch = 224;
+            int cx = drawerX - cw - 24;
+            int cy = 140 + slideY;
+
+            // Subtle drop shadow + crisp white rounded card
+            fillRoundedRect(renderer_, cx + 4, cy + 6, cw, ch, 16, {0, 0, 0, static_cast<Uint8>(38 * t)});
+            fillRoundedRect(renderer_, cx, cy, cw, ch, 16, COL_CARD);
+            strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, COL_BORDER);
+            fillRoundedRect(renderer_, cx + 22, cy + 16, 42, 4, 2, accent_);
+
+            text_.draw(text_.heading(), tr(sp.titlePt, sp.titleEn), cx + 22, cy + 28, COL_TEXT, cw - 44);
+            text_.draw(text_.small(), tr(sp.descPt, sp.descEn), cx + 22, cy + 60, COL_TEXT_MUTED, cw - 44);
+
+            fillRect(renderer_, cx + 22, cy + 90, cw - 44, 1, COL_BORDER);
+            text_.draw(text_.small(), tr(sp.b1Pt, sp.b1En), cx + 22, cy + 106, COL_TEXT_MUTED, cw - 44);
+            text_.draw(text_.small(), tr(sp.b2Pt, sp.b2En), cx + 22, cy + 134, COL_TEXT_MUTED, cw - 44);
+            text_.draw(text_.small(), tr(sp.b3Pt, sp.b3En), cx + 22, cy + 162, COL_TEXT_MUTED, cw - 44);
+
+            text_.draw(text_.small(), tr("[A] Abrir esta tela", "[A] Open this screen"),
+                       cx + 22, cy + 194, accentBright_);
+        }
     }
 
     void renderBrowser(Uint32 now) {
         if (currentTab_ == AppTab::Live) {
             renderLiveTvTab(now);
+            renderSlideOutMenu(now);
             return;
         }
         renderTopBar(now);
@@ -4998,6 +5466,7 @@ private:
         } else if (currentTab_ == AppTab::Feedback) {
             renderFeedbackTab(now);
         }
+        renderSlideOutMenu(now);
     }
 
     // Interactive Rating, Suggestions & Feedback Tab ("Avaliar")
@@ -5106,7 +5575,7 @@ private:
                    lx + 18, ly + 244, r3Focus ? accentBright_ : COL_TEXT_MUTED);
 
         int mx = lx + 16, my = ly + 266, mw = lw - 32, mh = 114;
-        fillRoundedRect(renderer_, mx, my, mw, mh, 12, {14, 19, 30, 255});
+        fillRoundedRect(renderer_, mx, my, mw, mh, 12, COL_CARD);
         strokeRoundedRect(renderer_, mx, my, mw, mh, 12, r3Focus ? accentBright_ : COL_BORDER);
         if (r3Focus) strokeRoundedRect(renderer_, mx + 1, my + 1, mw - 2, mh - 2, 11, accent_);
 
@@ -5136,7 +5605,7 @@ private:
             strokeRoundedRect(renderer_, lx + 16, by, 300, 52, 24, accentBright_);
         }
         text_.draw(text_.heading(), tr("✓ Enviar Avaliação", "✓ Submit Feedback"),
-                   lx + 166, by + 13, COL_TEXT, 0, true);
+                   lx + 166, by + 13, subSel ? COL_WHITE : COL_TEXT, 0, true);
 
         bool clrSel = (r4Focus && feedbackBtnIdx_ == 1);
         fillRoundedRect(renderer_, lx + 332, by, 144, 52, 24, clrSel ? SDL_Color{76, 30, 42, 255} : COL_PANEL);
@@ -5255,7 +5724,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v2.2.0");
+            "HajinTV v3.0.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -5271,7 +5740,7 @@ private:
 
         int bx = 240, by = 136, bw = 800, bh = 48;
         bool barFocused = (searchFocusZone_ == 0);
-        fillRoundedRect(renderer_, bx, by, bw, bh, 24, {18, 24, 38, 255});
+        fillRoundedRect(renderer_, bx, by, bw, bh, 24, COL_CARD);
         if (barFocused) {
             Uint8 glowA = static_cast<Uint8>(20 + pulse * 24);
             fillRoundedRect(renderer_, bx + 1, by + 1, bw - 2, bh - 2, 23,
@@ -5323,7 +5792,7 @@ private:
             for (int i = 0; i < shown; ++i) {
                 bool sel = (searchFocusZone_ == 1 && searchRecentIdx_ == i);
                 int cw = std::clamp(text_.measureWidth(text_.small(), recentSearches_[i]) + 28, 64, 170);
-                fillRoundedRect(renderer_, cx, cy, cw, 32, 16, sel ? accentSoft_ : SDL_Color{24, 30, 44, 255});
+                fillRoundedRect(renderer_, cx, cy, cw, 32, 16, sel ? accentSoft_ : COL_CARD);
                 strokeRoundedRect(renderer_, cx, cy, cw, 32, 16, sel ? accentBright_ : COL_BORDER);
                 text_.draw(text_.small(), recentSearches_[i], cx + 14, cy + 7,
                            sel ? COL_TEXT : COL_TEXT_MUTED, cw - 24);
@@ -5333,10 +5802,10 @@ private:
             bool clrSel = (searchFocusZone_ == 1 && searchRecentIdx_ >= shown);
             std::string clrLabel = tr("Limpar", "Clear");
             int clrw = text_.measureWidth(text_.small(), clrLabel) + 28;
-            fillRoundedRect(renderer_, cx, cy, clrw, 32, 16, clrSel ? SDL_Color{110, 32, 46, 255} : SDL_Color{32, 36, 50, 255});
+            fillRoundedRect(renderer_, cx, cy, clrw, 32, 16, clrSel ? COL_LIVE_RED : COL_PANEL);
             strokeRoundedRect(renderer_, cx, cy, clrw, 32, 16, clrSel ? COL_LIVE_RED : COL_BORDER);
             text_.draw(text_.small(), clrLabel, cx + 14, cy + 7,
-                       clrSel ? COL_TEXT : COL_TEXT_MUTED);
+                       clrSel ? COL_WHITE : COL_TEXT_MUTED);
         }
 
         // 3. Unified Search Results (shown when user has searched for something!)
@@ -5356,10 +5825,10 @@ private:
                 bool active = (searchFilter_ == i);
                 std::string lbl = std::string(filterNames[i]) + " (" + std::to_string(searchCounts_[i]) + ")";
                 int fw = text_.measureWidth(text_.small(), lbl) + 28;
-                fillRoundedRect(renderer_, fx, fy, fw, 32, 16, active ? accent_ : COL_PANEL);
+                fillRoundedRect(renderer_, fx, fy, fw, 32, 16, active ? accent_ : COL_CARD);
                 strokeRoundedRect(renderer_, fx, fy, fw, 32, 16, active ? accentBright_ : COL_BORDER);
                 text_.draw(text_.small(), lbl, fx + 14, fy + 7,
-                           active ? COL_TEXT : COL_TEXT_MUTED);
+                           active ? COL_WHITE : COL_TEXT_MUTED);
                 fx += fw + 10;
             }
 
@@ -5518,15 +5987,15 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v2.2.0");
+            "HajinTV v3.0.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
     void renderEventsTab(Uint32 now) {
         double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 240.0);
 
-        // 1. Top Focused Event Hero Header (y: 74..186 — identical to screenshot #1!)
-        fillRect(renderer_, 0, 74, SCREEN_W, 110, {12, 16, 26, 255});
+        // 1. Top Focused Event Hero Header (y: 72..184)
+        fillRect(renderer_, 0, 72, SCREEN_W, 112, COL_SURFACE);
         fillCircle(renderer_, SCREEN_W - 220, 128, 140, SDL_Color{accent_.r, accent_.g, accent_.b, 22});
         fillRect(renderer_, 0, 183, SCREEN_W, 1, COL_BORDER);
 
@@ -5576,7 +6045,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v2.2.0");
+                         "HajinTV v3.0.0");
             return;
         }
 
@@ -5696,7 +6165,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.2.0");
+                     "HajinTV v3.0.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -5716,8 +6185,8 @@ private:
                       "Movies, series, anime, dramas, novelas and kids. New releases, classics and complete shows."),
                    148 + slideX, 118, COL_TEXT_MUTED, 1080);
 
-        // 2. Dark Horizontal Sub-Navigation Bar (Catálogo | Filmes | Séries | Animes | Doramas | Novelas | Kids + Buscar)
-        fillRoundedRect(renderer_, 28, 150, SCREEN_W - 56, 44, 22, {16, 21, 33, 240});
+        // 2. Clean Horizontal Sub-Navigation Bar (Catálogo | Filmes | Séries | Animes | Doramas | Novelas | Kids + Buscar)
+        fillRoundedRect(renderer_, 28, 150, SCREEN_W - 56, 44, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, 28, 150, SCREEN_W - 56, 44, 22, COL_BORDER);
 
         int px = 38;
@@ -5725,15 +6194,15 @@ private:
             auto sub = static_cast<CatalogSubView>(i);
             bool active = (catalogSubView_ == sub);
             int pw = 104;
-            fillRoundedRect(renderer_, px, 157, pw, 30, 15, active ? COL_TEXT : SDL_Color{22, 29, 44, 220});
+            fillRoundedRect(renderer_, px, 157, pw, 30, 15, active ? accent_ : COL_PANEL);
             if (!active) strokeRoundedRect(renderer_, px, 157, pw, 30, 15, COL_BORDER);
             text_.draw(text_.small(), catalogSubLabel(sub), px + pw / 2, 163,
-                       active ? SDL_Color{10, 13, 20, 255} : COL_TEXT_MUTED, 0, true);
+                       active ? COL_WHITE : COL_TEXT_MUTED, 0, true);
             px += pw + 8;
         }
 
         // Inline search pill inside sub-bar
-        fillRoundedRect(renderer_, 990, 157, 250, 30, 15, searchQuery_.empty() ? COL_PANEL : accentSoft_);
+        fillRoundedRect(renderer_, 990, 157, 250, 30, 15, searchQuery_.empty() ? COL_CARD : accentSoft_);
         strokeRoundedRect(renderer_, 990, 157, 250, 30, 15, searchQuery_.empty() ? COL_BORDER : accentBright_);
         text_.draw(text_.small(),
                    searchQuery_.empty() ? tr("Buscar título... [X]", "Search title... [X]") : searchQuery_,
@@ -5882,7 +6351,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v2.2.0");
+                         "HajinTV v3.0.0");
             return;
         }
 
@@ -6059,11 +6528,13 @@ private:
             text_.draw(text_.small(), fsHint, SCREEN_W - 24 - fhw, 24, COL_TEXT_MUTED);
         }
 
-        // Left Translucent "Canais" Drawer (EXACTLY like the SaimoTV screenshot!)
+        // Left Translucent "Canais" Drawer (adapts cleanly to Light & Dark theme!)
         if (!liveFullscreen_ && liveSidebarOpen_) {
             const int sx = 14, sy = 82, sw = 326, sh = 576;
-            fillRoundedRect(renderer_, sx, sy, sw, sh, 16, {11, 14, 22, 232});
-            strokeRoundedRect(renderer_, sx, sy, sw, sh, 16, {46, 58, 86, 210});
+            SDL_Color drawerBg = g_lightTheme ? SDL_Color{247, 248, 250, 238} : SDL_Color{11, 14, 22, 232};
+            SDL_Color drawerBd = g_lightTheme ? COL_BORDER : SDL_Color{46, 58, 86, 210};
+            fillRoundedRect(renderer_, sx, sy, sw, sh, 16, drawerBg);
+            strokeRoundedRect(renderer_, sx, sy, sw, sh, 16, drawerBd);
 
             text_.draw(text_.title(), tr("Canais", "Channels"), sx + 16, sy + 12, COL_TEXT);
             int totalCh = static_cast<int>(liveFilteredIndices_.size());
@@ -6075,10 +6546,10 @@ private:
             text_.draw(text_.small(), totStr, sx + sw - 16 - totW, sy + 20, COL_TEXT_DIM);
             text_.draw(text_.small(), curStr, sx + sw - 16 - totW - curW, sy + 20, accentBright_);
 
-            fillRoundedRect(renderer_, sx + 12, sy + 46, sw - 24, 30, 15, {22, 28, 42, 235});
+            fillRoundedRect(renderer_, sx + 12, sy + 46, sw - 24, 30, 15, COL_CARD);
             strokeRoundedRect(renderer_, sx + 12, sy + 46, sw - 24, 30, 15, COL_BORDER);
             std::string sTxt = searchQuery_.empty()
-                                   ? tr("Buscar canal... [X]", "Search channel... [X]")
+                                   ? tr("Buscar canal... [-]", "Search channel... [-]")
                                    : searchQuery_;
             text_.draw(text_.small(), sTxt, sx + 22, sy + 52,
                        searchQuery_.empty() ? COL_TEXT_DIM : COL_TEXT, sw - 44);
@@ -6090,10 +6561,10 @@ private:
                 std::string lbl = liveCategories_[i];
                 int pw = std::min(112, text_.measureWidth(text_.small(), lbl) + 20);
                 if (px + pw > sx + sw - 10) break;
-                fillRoundedRect(renderer_, px, py, pw, 26, 13, active ? COL_TEXT : SDL_Color{26, 33, 49, 230});
+                fillRoundedRect(renderer_, px, py, pw, 26, 13, active ? accent_ : COL_PANEL);
                 if (!active) strokeRoundedRect(renderer_, px, py, pw, 26, 13, COL_BORDER);
                 text_.draw(text_.small(), lbl, px + pw / 2, py + 4,
-                           active ? SDL_Color{10, 13, 20, 255} : COL_TEXT_MUTED, pw - 8, true);
+                           active ? COL_WHITE : COL_TEXT_MUTED, pw - 8, true);
                 px += pw + 6;
             }
 
@@ -6108,10 +6579,10 @@ private:
                 bool playingNow = liveInlinePlaying_ && (static_cast<int>(chIdx) == livePlayingChannelIdx_);
 
                 if (sel) {
-                    fillRoundedRect(renderer_, sx + 10, rowY, sw - 20, 46, 10, {24, 36, 52, 235});
+                    fillRoundedRect(renderer_, sx + 10, rowY, sw - 20, 46, 10, COL_CARD_FOCUS);
                     strokeRoundedRect(renderer_, sx + 10, rowY, sw - 20, 46, 10, accent_);
                 } else if (playingNow) {
-                    fillRoundedRect(renderer_, sx + 10, rowY, sw - 20, 46, 10, {18, 26, 40, 210});
+                    fillRoundedRect(renderer_, sx + 10, rowY, sw - 20, 46, 10, COL_PANEL);
                 }
 
                 char numBuf[12];
@@ -6152,9 +6623,10 @@ private:
             }
         }
 
-        // Bottom SaimoTV Live Control Bar
+        // Bottom Live Control Bar (adapts cleanly to Light & Dark theme)
         if (!liveFullscreen_ || showFsHud) {
-            fillRect(renderer_, 0, SCREEN_H - 54, SCREEN_W, 54, {9, 12, 19, 228});
+            SDL_Color barBg = g_lightTheme ? SDL_Color{247, 248, 250, 240} : SDL_Color{9, 12, 19, 228};
+            fillRect(renderer_, 0, SCREEN_H - 54, SCREEN_W, 54, barBg);
             fillRect(renderer_, 0, SCREEN_H - 54, SCREEN_W, 1, COL_BORDER);
 
             fillRoundedRect(renderer_, 18, SCREEN_H - 42, 48, 30, 12, !liveFullscreen_ ? accentSoft_ : COL_PANEL);
@@ -6208,10 +6680,10 @@ private:
         }
     }
 
-    // SaimoTV-inspired Favorites Tab: Cinematic Hero Banner + Filter Pills + Vertical Poster Row!
+    // SaimoTV-inspired Favorites Tab: Hero Banner + Filter Pills + Vertical Poster Row!
     void renderFavoritesTab(Uint32 now) {
-        fillRect(renderer_, 0, 74, SCREEN_W, 202, {12, 16, 26, 255});
-        fillRect(renderer_, 0, 74, 6, 202, accent_);
+        fillRect(renderer_, 0, 72, SCREEN_W, 204, COL_SURFACE);
+        fillRect(renderer_, 0, 72, 6, 204, accent_);
         fillCircle(renderer_, SCREEN_W - 180, 175, 190, SDL_Color{accent_.r, accent_.g, accent_.b, 26});
         fillCircle(renderer_, SCREEN_W - 180, 175, 115, SDL_Color{accentBright_.r, accentBright_.g, accentBright_.b, 22});
         fillRect(renderer_, 0, 275, SCREEN_W, 1, COL_BORDER);
@@ -6265,10 +6737,10 @@ private:
             text_.draw(text_.body(), heroDesc, 36, 174, COL_TEXT_MUTED, 920);
 
             fillRoundedRect(renderer_, 36, 212, 214, 42, 21, accent_);
-            drawPlayIcon(renderer_, 62, 233, 15, COL_TEXT);
+            drawPlayIcon(renderer_, 62, 233, 15, COL_WHITE);
             text_.draw(text_.body(),
                        selItem.isSeries ? tr("Abrir Série", "Open Series") : tr("Assistir Agora", "Watch Now"),
-                       82, 222, COL_TEXT);
+                       82, 222, COL_WHITE);
 
             fillRoundedRect(renderer_, 264, 212, 216, 42, 21, COL_PANEL);
             strokeRoundedRect(renderer_, 264, 212, 216, 42, 21, COL_BORDER);
@@ -6413,7 +6885,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v2.2.0");
+                     "HajinTV v3.0.0");
     }
 
     void renderHistoryTab() {
@@ -6559,7 +7031,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.2.0");
+                     "HajinTV v3.0.0");
     }
 
     void renderVisualTab() {
@@ -6638,23 +7110,24 @@ private:
             text_.draw(text_.small(), isEn() ? pr.nameEn : pr.namePt, 495, 466, COL_TEXT);
         }
 
-        // Language selector (PT-BR / EN)
+        // Language selector (PT-BR / EN) + Light/Dark Switch OS Theme Mode!
         bool langFocused = (visualFocus_ == VisualFocus::Language);
         text_.draw(text_.small(),
                    tr("IDIOMA / LANGUAGE", "LANGUAGE / IDIOMA"),
                    lx + 24, 528, langFocused ? accentBright_ : COL_TEXT_DIM);
+        text_.draw(text_.small(),
+                   tr("MODO [Y]", "MODE [Y]"),
+                   374, 528, accentBright_);
 
-        auto drawLangBtn = [&](int x, const char* label, bool active) {
-            fillRoundedRect(renderer_, x, 558, 204, 56, 16, active ? accentSoft_ : COL_PANEL);
-            strokeRoundedRect(renderer_, x, 558, 204, 56, 16,
-                              (active || langFocused) ? accent_ : COL_BORDER);
-            if (active) {
-                fillRoundedRect(renderer_, x + 28, 608, 148, 4, 2, accent_);
-            }
-            text_.draw(text_.body(), label, x + 102, 575, active ? COL_TEXT : COL_TEXT_MUTED, 0, true);
+        auto drawCompactBtn = [&](int x, int w, const char* label, bool active) {
+            fillRoundedRect(renderer_, x, 558, w, 56, 16, active ? accent_ : COL_PANEL);
+            strokeRoundedRect(renderer_, x, 558, w, 56, 16, active ? accentBright_ : COL_BORDER);
+            text_.draw(text_.small(), label, x + w / 2, 577, active ? COL_WHITE : COL_TEXT_MUTED, w - 12, true);
         };
-        drawLangBtn(54, "Português (Brasil)", !isEn());
-        drawLangBtn(274, "English (US)", isEn());
+        drawCompactBtn(44, 154, "Português (BR)", !isEn());
+        drawCompactBtn(208, 146, "English (US)", isEn());
+        drawCompactBtn(374, 118, tr("Claro", "Light"), config_.lightTheme);
+        drawCompactBtn(500, 116, tr("Escuro", "Dark"), !config_.lightTheme);
 
         // Right Card: Live Theme Preview (Prime Video Clean Style!)
         const int rx = 656, ry = 86, rw = 600, rh = 578;
@@ -6728,7 +7201,7 @@ private:
 
         renderFooter(tr("[Analógico/D-Pad] Mover bolinha   [ZL/ZR] Seção   [A] Aplicar/Idioma   [L/R] Abas   [+] Sair",
                         "[Stick/D-Pad] Move dot   [ZL/ZR] Section   [A] Apply/Lang   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.2.0");
+                     "HajinTV v3.0.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -6965,7 +7438,7 @@ private:
         text_.draw(text_.small(), topBadge, SCREEN_W - 28 - tbw, 32, accentBright_);
 
         // Hero Banner Section with subtle ambient glow
-        fillRect(renderer_, 0, 82, SCREEN_W, 222, {13, 18, 30, 255});
+        fillRect(renderer_, 0, 82, SCREEN_W, 222, COL_SURFACE);
         fillRect(renderer_, 0, 82, 6, 222, accent_);
         if (enterEl < 500) {
             double flashT = 1.0 - (static_cast<double>(enterEl) / 500.0);
@@ -7000,8 +7473,8 @@ private:
             }
         }
         fillRoundedRect(renderer_, 36 + heroSlideX, 236, 252, 48, 24, accent_);
-        drawPlayIcon(renderer_, 66 + heroSlideX, 260, 18, COL_TEXT);
-        text_.draw(text_.body(), playBtnText, 90 + heroSlideX, 249, COL_TEXT);
+        drawPlayIcon(renderer_, 66 + heroSlideX, 260, 18, COL_WHITE);
+        text_.draw(text_.body(), playBtnText, 90 + heroSlideX, 249, COL_WHITE);
 
         // Favorite Series button right next to Play button (Prime Video / SaimoTV style!)
         bool seriesFav = isSeriesFavorite(sg);
@@ -7187,12 +7660,12 @@ private:
                       "Movies, series, anime & drama catalog (ex: https://filmes-saimo.pages.dev/)"),
                    lx + 24, 367, COL_TEXT_DIM, lw - 48);
 
-        // Action 2: Salvar e Carregar (White rounded pill button like SaimoTV!) & Action 3: Restaurar Padrão
+        // Action 2: Salvar e Carregar (Prominent rounded pill button!) & Action 3: Restaurar Padrão
         bool f2 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 2);
-        fillRoundedRect(renderer_, lx + 24, 398, 268, 46, 23, f2 ? COL_TEXT : accent_);
-        strokeRoundedRect(renderer_, lx + 24, 398, 268, 46, 23, f2 ? accentBright_ : accent_);
+        fillRoundedRect(renderer_, lx + 24, 398, 268, 46, 23, accent_);
+        strokeRoundedRect(renderer_, lx + 24, 398, 268, 46, 23, f2 ? COL_TEXT : accentBright_);
         text_.draw(text_.body(), tr("Salvar e Carregar", "Save & Load"),
-                   lx + 158, 410, f2 ? SDL_Color{10, 13, 20, 255} : COL_TEXT, 0, true);
+                   lx + 158, 410, COL_WHITE, 0, true);
 
         bool f3 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 3);
         fillRoundedRect(renderer_, lx + 308, 398, 294, 46, 23, f3 ? COL_CARD_FOCUS : COL_PANEL);
@@ -7296,7 +7769,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v2.2.0");
+                     "HajinTV v3.0.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -7355,11 +7828,11 @@ private:
                 int bx = 430, by = 584, bw = 420, bh = 58;
                 fillRoundedRect(renderer_, bx, by, bw, bh, 26, {10, 13, 20, 225});
                 strokeRoundedRect(renderer_, bx, by, bw, bh, 26, accent_);
-                drawLockIcon(renderer_, bx + 30, by + 29, true, accentBright_);
+                drawLockIcon(renderer_, bx + 30, by + 29, true, accent_);
                 text_.draw(text_.small(),
                            tr("Tela Bloqueada — Toque aqui ou segure [B]",
                               "Screen Locked — Tap here or hold [B]"),
-                           bx + 54, by + 20, COL_TEXT);
+                           bx + 54, by + 20, COL_WHITE);
                 if (bHoldStart_ > 0) {
                     double frac = std::clamp(static_cast<double>(now - bHoldStart_) / 800.0, 0.0, 1.0);
                     fillRoundedRect(renderer_, bx + 20, by + bh - 6, static_cast<int>((bw - 40) * frac), 4, 2, accent_);
@@ -7375,12 +7848,12 @@ private:
             if (showRecap || showIntro) {
                 int sx = 980, sy = playerEpisodesOpen_ ? 396 : 518, sw = 272, sh = 50;
                 fillRoundedRect(renderer_, sx, sy, sw, sh, 25, {12, 16, 26, 235});
-                strokeRoundedRect(renderer_, sx, sy, sw, sh, 25, accentBright_);
+                strokeRoundedRect(renderer_, sx, sy, sw, sh, 25, accent_);
                 strokeRoundedRect(renderer_, sx + 1, sy + 1, sw - 2, sh - 2, 24, accent_);
                 std::string skipLabel = showRecap
                                             ? tr("Pular Resumo  [ZR]", "Skip Recap  [ZR]")
                                             : tr("Pular Abertura  [ZR]", "Skip Intro  [ZR]");
-                text_.draw(text_.body(), skipLabel, sx + sw / 2, sy + 14, COL_TEXT, 0, true);
+                text_.draw(text_.body(), skipLabel, sx + sw / 2, sy + 14, COL_WHITE, 0, true);
             }
         }
 
@@ -7396,9 +7869,8 @@ private:
             const auto& sg = allSeries_[playingSeriesIdx_];
             // Top Series Name Pill/Tab
             int tabW = std::min(560, text_.measureWidth(text_.heading(), sg.name) + 36);
-            fillRoundedRect(renderer_, 28, 12, tabW, 34, 17, accentSoft_);
-            strokeRoundedRect(renderer_, 28, 12, tabW, 34, 17, accent_);
-            text_.draw(text_.heading(), sg.name, 46, 16, COL_TEXT, tabW - 28);
+            fillRoundedRect(renderer_, 28, 12, tabW, 34, 17, accent_);
+            text_.draw(text_.heading(), sg.name, 46, 16, COL_WHITE, tabW - 28);
 
             if (playingChannelIdx_ >= 0 && playingChannelIdx_ < static_cast<int>(channels_.size())) {
                 const auto& ep = channels_[playingChannelIdx_];
@@ -7406,17 +7878,17 @@ private:
                 std::snprintf(epSub, sizeof(epSub), "%s%d E%02d  •  ",
                               tr("T", "S"), std::max(1, ep.season), ep.episode);
                 text_.draw(text_.small(), std::string(epSub) + ep.episodeTitle,
-                           28, 52, COL_TEXT_MUTED, 760);
+                           28, 52, {186, 198, 218, 255}, 760);
             }
         } else {
             int bx = 28;
             if (info.isLive) {
-                drawBadge(renderer_, text_, tr("AO VIVO", "LIVE"), bx, 18, COL_LIVE_RED, COL_TEXT, bx);
+                drawBadge(renderer_, text_, tr("AO VIVO", "LIVE"), bx, 18, COL_LIVE_RED, COL_WHITE, bx);
             } else {
-                drawBadge(renderer_, text_, tr("FILME", "MOVIE"), bx, 18, accent_, COL_TEXT, bx);
+                drawBadge(renderer_, text_, tr("FILME", "MOVIE"), bx, 18, accent_, COL_WHITE, bx);
             }
-            text_.draw(text_.heading(), info.title, bx + 4, 16, COL_TEXT, 720);
-            text_.draw(text_.small(), info.group, 28, 52, COL_TEXT_MUTED, 720);
+            text_.draw(text_.heading(), info.title, bx + 4, 16, COL_WHITE, 720);
+            text_.draw(text_.small(), info.group, 28, 52, {186, 198, 218, 255}, 720);
         }
 
         // Subtle tech specs on top-right
@@ -7518,21 +7990,21 @@ private:
             bool foc = (focusedPlayerBtn_ == static_cast<int>(btn));
             SDL_Color bg = foc ? accent_ : SDL_Color{14, 18, 28, 210};
             fillCircle(renderer_, cx, cy, rad, bg);
-            strokeCircle(renderer_, cx, cy, rad, 2, foc ? COL_TEXT : SDL_Color{255, 255, 255, 110});
+            strokeCircle(renderer_, cx, cy, rad, 2, foc ? COL_WHITE : SDL_Color{255, 255, 255, 110});
         };
 
         drawCenterCircleBtn(510, 360, 34, PlayerControlBtn::Rewind);
-        text_.draw(text_.body(), "-10s", 510, 350, COL_TEXT, 0, true);
+        text_.draw(text_.body(), "-10s", 510, 350, COL_WHITE, 0, true);
 
         drawCenterCircleBtn(640, 360, 44, PlayerControlBtn::PlayPause);
         if (st == hajin::PlayerState::Paused) {
-            drawPlayIcon(renderer_, 640, 360, 26, COL_TEXT);
+            drawPlayIcon(renderer_, 640, 360, 26, COL_WHITE);
         } else {
-            drawPauseIcon(renderer_, 640, 360, 26, COL_TEXT);
+            drawPauseIcon(renderer_, 640, 360, 26, COL_WHITE);
         }
 
         drawCenterCircleBtn(770, 360, 34, PlayerControlBtn::Forward);
-        text_.draw(text_.body(), "+10s", 770, 350, COL_TEXT, 0, true);
+        text_.draw(text_.body(), "+10s", 770, 350, COL_WHITE, 0, true);
 
         // BOTTOM CLEAN CONTROL BAR (Progress + Clean Action Buttons)
         fillRect(renderer_, 0, 580, SCREEN_W, 140, {8, 11, 18, 215});
@@ -7544,17 +8016,17 @@ private:
             double frac = std::clamp(info.positionSec / info.durationSec, 0.0, 1.0);
             int filled = static_cast<int>(barW * frac);
             fillRect(renderer_, barX, barY, filled, barH, accent_);
-            fillCircle(renderer_, barX + filled, barY + 3, 7, COL_TEXT);
+            fillCircle(renderer_, barX + filled, barY + 3, 7, COL_WHITE);
 
-            text_.draw(text_.small(), formatTimeSec(info.positionSec), barX, barY + 14, COL_TEXT);
+            text_.draw(text_.small(), formatTimeSec(info.positionSec), barX, barY + 14, COL_WHITE);
             std::string totalT = formatTimeSec(info.durationSec);
             int tw = text_.measureWidth(text_.small(), totalT);
-            text_.draw(text_.small(), totalT, barX + barW - tw, barY + 14, COL_TEXT_MUTED);
+            text_.draw(text_.small(), totalT, barX + barW - tw, barY + 14, {186, 198, 218, 255});
         } else {
             fillRect(renderer_, barX, barY, barW, barH, COL_LIVE_RED);
             text_.draw(text_.small(),
                        std::string(tr("Ao vivo  •  ", "Live  •  ")) + formatTimeSec(info.positionSec),
-                       barX, barY + 14, COL_TEXT);
+                       barX, barY + 14, COL_WHITE);
         }
 
         // Bottom Action Buttons Row (Lock | Episodes | Next | Audio | Aspect | Fav | Back)
@@ -7580,16 +8052,16 @@ private:
             bool foc = (focusedPlayerBtn_ == static_cast<int>(rowBtns[i].id));
             bool dim = (rowBtns[i].id == PlayerControlBtn::Episodes && !isSeriesPlaying);
 
-            fillRoundedRect(renderer_, bx, by, bw, bh, 20, foc ? accentSoft_ : SDL_Color{18, 24, 38, 210});
-            strokeRoundedRect(renderer_, bx, by, bw, bh, 20, foc ? accentBright_ : COL_BORDER);
-            if (foc) strokeRoundedRect(renderer_, bx + 1, by + 1, bw - 2, bh - 2, 19, accent_);
+            fillRoundedRect(renderer_, bx, by, bw, bh, 20, foc ? accent_ : SDL_Color{18, 24, 38, 210});
+            strokeRoundedRect(renderer_, bx, by, bw, bh, 20, foc ? COL_WHITE : SDL_Color{56, 70, 98, 220});
 
             if (rowBtns[i].id == PlayerControlBtn::Lock) {
-                drawLockIcon(renderer_, bx + 22, by + 23, true, foc ? COL_TEXT : accentBright_);
+                drawLockIcon(renderer_, bx + 22, by + 23, true, foc ? COL_WHITE : accent_);
                 text_.draw(text_.small(), rowBtns[i].label, bx + 40, by + 14,
-                           foc ? COL_TEXT : COL_TEXT_MUTED, bw - 46);
+                           foc ? COL_WHITE : SDL_Color{210, 218, 232, 255}, bw - 46);
             } else {
-                SDL_Color tc = dim ? COL_TEXT_DIM : (foc ? COL_TEXT : COL_TEXT_MUTED);
+                SDL_Color tc = dim ? SDL_Color{110, 122, 145, 255}
+                                   : (foc ? COL_WHITE : SDL_Color{210, 218, 232, 255});
                 text_.draw(text_.small(), rowBtns[i].label, bx + bw / 2, by + 14, tc, bw - 14, true);
             }
             bx += bw + 10;
@@ -7626,8 +8098,8 @@ private:
         int boxW = std::min(SCREEN_W - 80, tw + 48);
         int boxX = (SCREEN_W - boxW) / 2;
         int boxY = SCREEN_H - 104;
-        fillRoundedRect(renderer_, boxX, boxY, boxW, 40, 20, {18, 24, 38, 245});
-        strokeRoundedRect(renderer_, boxX, boxY, boxW, 40, 20, accentBright_);
+        fillRoundedRect(renderer_, boxX, boxY, boxW, 40, 20, COL_CARD);
+        strokeRoundedRect(renderer_, boxX, boxY, boxW, 40, 20, accent_);
         text_.draw(text_.small(), toastMsg_, boxX + boxW / 2, boxY + 11, COL_TEXT, boxW - 24, true);
     }
 
@@ -7799,7 +8271,18 @@ private:
     std::string toastMsg_;
     Uint32 toastUntil_ = 0;
 
-    // UI Animation states (Splash intro, tab slide/sweep, series focus & cascade)
+    // UI Animation states (Splash intro, tab slide/sweep, series focus & cascade, hidden slide-out Menu, FPS & Battery)
+    bool menuOpen_ = false;
+    double menuAnim_ = 0.0;
+    int menuSelectedIdx_ = 0;
+    Uint32 menuFocusTick_ = 0;
+    int fpsFrames_ = 0;
+    Uint32 fpsLastTick_ = 0;
+    int fpsDisplay_ = 60;
+    bool psmReady_ = false;
+    int batteryPct_ = 100;
+    Uint32 nextBatteryTick_ = 0;
+
     bool splashActive_ = false;
     Uint32 splashStartTick_ = 0;
     double tabIndicatorX_ = 172.0;

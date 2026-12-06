@@ -120,9 +120,10 @@ struct AppConfig {
     std::string vodSourceUrl = DEFAULT_VOD_SOURCE;
     std::string feedbackWebhookUrl;
     std::string language = "pt-BR"; // "pt-BR" or "en"
-    uint8_t accentR = 124;
-    uint8_t accentG = 92;
-    uint8_t accentB = 255;
+    bool lightTheme = true;         // true = Switch OS Light Clean (default), false = Cinema Dark
+    uint8_t accentR = 16;           // Switch Cyan #10B8C8
+    uint8_t accentG = 184;
+    uint8_t accentB = 200;
 };
 
 struct FeedbackEntry {
@@ -1309,12 +1310,14 @@ inline AppConfig loadConfig() {
             cfg.feedbackWebhookUrl = v;
         } else if (k == "language") {
             if (v == "en" || v == "pt-BR") cfg.language = v;
+        } else if (k == "theme_mode") {
+            cfg.lightTheme = (toLowerAscii(v) != "dark");
         } else if (k == "accent_r") {
-            cfg.accentR = static_cast<uint8_t>(parseIntClamped(v, 124, 0, 255));
+            cfg.accentR = static_cast<uint8_t>(parseIntClamped(v, 16, 0, 255));
         } else if (k == "accent_g") {
-            cfg.accentG = static_cast<uint8_t>(parseIntClamped(v, 92, 0, 255));
+            cfg.accentG = static_cast<uint8_t>(parseIntClamped(v, 184, 0, 255));
         } else if (k == "accent_b") {
-            cfg.accentB = static_cast<uint8_t>(parseIntClamped(v, 255, 0, 255));
+            cfg.accentB = static_cast<uint8_t>(parseIntClamped(v, 200, 0, 255));
         }
     }
     (void)hasChannelsKey;
@@ -1333,6 +1336,7 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "vod_source_url=" << sanitizeTsvField(cfg.vodSourceUrl) << '\n';
     f << "feedback_webhook_url=" << sanitizeTsvField(cfg.feedbackWebhookUrl) << '\n';
     f << "language=" << sanitizeTsvField(cfg.language) << '\n';
+    f << "theme_mode=" << (cfg.lightTheme ? "light" : "dark") << '\n';
     f << "accent_r=" << static_cast<int>(cfg.accentR) << '\n';
     f << "accent_g=" << static_cast<int>(cfg.accentG) << '\n';
     f << "accent_b=" << static_cast<int>(cfg.accentB) << '\n';
