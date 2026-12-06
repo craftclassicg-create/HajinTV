@@ -650,6 +650,8 @@ void fillGradientRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int ra
     }
 }
 
+void fillCircle(SDL_Renderer* r, int cx, int cy, int radius, SDL_Color c);
+
 // Ambient slow-drifting particles (inspired by Pinterest KAMUI & Day/Night videos!)
 void drawFloatingParticles(SDL_Renderer* r, int x, int y, int w, int h, Uint32 now, SDL_Color accent) {
     if (g_effectsMode == 0 || w <= 40 || h <= 40) return;
