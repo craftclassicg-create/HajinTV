@@ -1,0 +1,101 @@
+{
+  "latest_version": "3.4.0",
+  "required": true,
+  "published_at": "2026-12-06",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.4.0/HajinTV.nro",
+  "releases": [
+    {
+      "version": "3.4.0",
+      "date": "2026-12-06",
+      "title": "Auto-Update Obrigatório, Procurar Atualização e Novidades",
+      "novidades": [
+        "Sistema de atualização automática obrigatória ao abrir o app (janela estilo Switch com Fechar ou Atualizar)",
+        "Download OTA real do HajinTV.nro com barra de progresso, velocidade (KB/s), tamanho e tempo restante (ETA)",
+        "Nova aba 'Atualizar' para procurar novas versões manualmente a qualquer momento",
+        "Nova aba 'Novidades' (O que tem de novo) listando o histórico completo de updates lançados",
+        "Reinício automático direto na nova versão após atualizar no Nintendo Switch"
+      ],
+      "correcoes": [
+        "Verificação de integridade do cabeçalho NRO0 antes de substituir o aplicativo no cartão SD",
+        "Fallback offline seguro: se o console estiver sem internet, o app abre normalmente sem travar"
+      ]
+    },
+    {
+      "version": "3.3.0",
+      "date": "2026-12-06",
+      "title": "Tema Branco Padrão (Letras Pretas) e Aba Design Switch",
+      "novidades": [
+        "Aplicativo inicia no Tema Branco limpo com Letras Pretas, cantos arredondados e efeitos ativos",
+        "Nova aba 'Design' no layout de Configurações do Nintendo Switch",
+        "Controle de Cantos (Suave, Arredondado, Ultra Redondo), Efeitos e Brilho de Foco em tempo real",
+        "Pré-visualização ao vivo na própria aba Design e botão Restaurar Padrão [-]"
+      ],
+      "correcoes": [
+        "Melhor contraste de textos e ícones no Tema Branco e na Versão Preto (OLED)",
+        "Persistência completa das preferências de design em sdmc:/switch/HajinTV/config.ini"
+      ]
+    },
+    {
+      "version": "3.2.0",
+      "date": "2026-12-06",
+      "title": "Interface 100% Arredondada",
+      "novidades": [
+        "Todos os painéis, cartões, pôsteres, listas, episódios, modais, barras de progresso e scrollbars arredondados",
+        "Menu lateral (X) convertido em painel flutuante arredondado estilo Nintendo Switch"
+      ],
+      "correcoes": [
+        "Eliminadas bordas quadradas restantes em Favoritos, Eventos, Histórico, Config e Player Clean"
+      ]
+    },
+    {
+      "version": "3.1.0",
+      "date": "2026-12-06",
+      "title": "Visual Claro por Padrão + Versão Preto OLED",
+      "novidades": [
+        "Tela de abertura (Splash Intro) adaptada automaticamente ao tema Claro ou Preto",
+        "Alternância rápida Claro / Preto com [Y], D-Pad ou toque mantendo a Roda de Cores"
+      ],
+      "correcoes": [
+        "Corrigido contraste do mini player de preview no Modo Claro"
+      ]
+    },
+    {
+      "version": "3.0.0",
+      "date": "2026-12-06",
+      "title": "Design Nintendo Switch OS Clean + Menu Oculto Animado",
+      "novidades": [
+        "Barra superior minimalista com 5 ícones circulares, FPS:60, relógio, Wi-Fi e bateria real do Switch",
+        "Menu oculto lateral (X) com animação suave, borda ciano pulsante e cartão flutuante informativo",
+        "Barra inferior com botões circulares nativos do Nintendo Switch"
+      ],
+      "correcoes": [
+        "Navegação unificada por Joy-Con e toque em todas as telas"
+      ]
+    },
+    {
+      "version": "2.1.0",
+      "date": "2026-12-05",
+      "title": "Aba Avaliar & Dicas de Melhoria + Otimização Switch RAM",
+      "novidades": [
+        "Aba Avaliar com nota de 1 a 5 estrelas, dicas de melhoria, histórico local e Webhook opcional",
+        "Cache LRU de textos, busca sem alocação para 50.000+ títulos e índice EPG O(log N)"
+      ],
+      "correcoes": [
+        "Liberação automática de ~6 MB de buffers de vídeo ao sair do player",
+        "Cancelamento imediato de downloads de rede ao fechar o app"
+      ]
+    },
+    {
+      "version": "1.9.0",
+      "date": "2026-12-05",
+      "title": "Abas Buscar e Eventos Esportivos ao Vivo",
+      "novidades": [
+        "Aba Buscar estilo SaimoTV com buscas recentes e filtros por Filmes, Séries, Canais e Eventos",
+        "Aba Eventos alimentada por epg.json com pulo direto para o canal ao vivo"
+      ],
+      "correcoes": [
+        "Correspondência inteligente de canais esportivos e programação EPG ao vivo"
+      ]
+    }
+  ]
+}

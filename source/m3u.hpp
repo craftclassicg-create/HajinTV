@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -2468,6 +2469,409 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
             ch.referer = src.referer;
         }
     }
+    return true;
+}
+
+// ============================================================================
+// OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
+// ============================================================================
+constexpr const char* APP_CURRENT_VERSION = "3.4.0";
+constexpr const char* UPDATE_MANIFEST_URL =
+    "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
+constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
+
+struct ReleaseNoteEntry {
+    std::string version;
+    std::string date;
+    std::string title;
+    std::vector<std::string> novidades;
+    std::vector<std::string> correcoes;
+};
+
+struct UpdateManifest {
+    std::string latestVersion;
+    bool required = true;
+    std::string publishedAt;
+    std::string downloadUrl;
+    std::vector<ReleaseNoteEntry> releases;
+};
+
+struct UpdateDownloadProgress {
+    std::atomic<int64_t> downloadedBytes{0};
+    std::atomic<int64_t> totalBytes{0};
+    std::atomic<double> speedBps{0.0};
+    std::atomic<int> etaSeconds{-1};
+};
+
+inline void parseSemVerTriplet(const std::string& v, int& maj, int& min, int& pat) {
+    maj = 0; min = 0; pat = 0;
+    size_t i = 0;
+    while (i < v.size() && (v[i] == 'v' || v[i] == 'V' || v[i] == ' ')) ++i;
+    int* parts[3] = {&maj, &min, &pat};
+    for (int p = 0; p < 3 && i < v.size(); ++p) {
+        int val = 0;
+        while (i < v.size() && v[i] >= '0' && v[i] <= '9') {
+            val = val * 10 + (v[i] - '0');
+            ++i;
+        }
+        *parts[p] = val;
+        if (i < v.size() && v[i] == '.') ++i;
+    }
+}
+
+inline int compareSemVer(const std::string& a, const std::string& b) {
+    int aMaj, aMin, aPat, bMaj, bMin, bPat;
+    parseSemVerTriplet(a, aMaj, aMin, aPat);
+    parseSemVerTriplet(b, bMaj, bMin, bPat);
+    if (aMaj != bMaj) return (aMaj < bMaj) ? -1 : 1;
+    if (aMin != bMin) return (aMin < bMin) ? -1 : 1;
+    if (aPat != bPat) return (aPat < bPat) ? -1 : 1;
+    return 0;
+}
+
+inline void skipJsonValueAt(const std::string& s, size_t& pos, int depth = 0) {
+    if (depth > 16) { pos = s.size(); return; }
+    skipJsonWs(s, pos);
+    if (pos >= s.size()) return;
+    char c = s[pos];
+    if (c == '"') {
+        (void)parseJsonStringAt(s, pos);
+    } else if (c == '{') {
+        ++pos;
+        while (pos < s.size()) {
+            skipJsonWs(s, pos);
+            if (pos < s.size() && s[pos] == '}') { ++pos; return; }
+            if (pos < s.size() && s[pos] == '"') {
+                (void)parseJsonStringAt(s, pos);
+                skipJsonWs(s, pos);
+                if (pos < s.size() && s[pos] == ':') ++pos;
+                skipJsonValueAt(s, pos, depth + 1);
+            } else {
+                ++pos;
+            }
+            skipJsonWs(s, pos);
+            if (pos < s.size() && s[pos] == ',') ++pos;
+        }
+    } else if (c == '[') {
+        ++pos;
+        while (pos < s.size()) {
+            skipJsonWs(s, pos);
+            if (pos < s.size() && s[pos] == ']') { ++pos; return; }
+            skipJsonValueAt(s, pos, depth + 1);
+            skipJsonWs(s, pos);
+            if (pos < s.size() && s[pos] == ',') ++pos;
+        }
+    } else {
+        while (pos < s.size() && s[pos] != ',' && s[pos] != '}' && s[pos] != ']' &&
+               s[pos] != ' ' && s[pos] != '\n' && s[pos] != '\r' && s[pos] != '\t') {
+            ++pos;
+        }
+    }
+}
+
+inline std::vector<std::string> parseJsonStringArrayAt(const std::string& s, size_t& pos) {
+    std::vector<std::string> out;
+    skipJsonWs(s, pos);
+    if (pos >= s.size() || s[pos] != '[') {
+        skipJsonValueAt(s, pos);
+        return out;
+    }
+    ++pos;
+    while (pos < s.size()) {
+        skipJsonWs(s, pos);
+        if (pos >= s.size()) break;
+        if (s[pos] == ']') { ++pos; break; }
+        if (s[pos] == '"') {
+            out.push_back(parseJsonStringAt(s, pos));
+        } else {
+            skipJsonValueAt(s, pos);
+        }
+        skipJsonWs(s, pos);
+        if (pos < s.size() && s[pos] == ',') ++pos;
+    }
+    return out;
+}
+
+inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out) {
+    out = UpdateManifest{};
+    size_t pos = 0;
+    skipJsonWs(json, pos);
+    if (pos >= json.size() || json[pos] != '{') return false;
+    ++pos;
+
+    while (pos < json.size()) {
+        skipJsonWs(json, pos);
+        if (pos >= json.size()) break;
+        if (json[pos] == '}') { ++pos; break; }
+        if (json[pos] != '"') { ++pos; continue; }
+
+        std::string key = parseJsonStringAt(json, pos);
+        skipJsonWs(json, pos);
+        if (pos < json.size() && json[pos] == ':') ++pos;
+        skipJsonWs(json, pos);
+
+        if (key == "latest_version" && pos < json.size() && json[pos] == '"') {
+            out.latestVersion = parseJsonStringAt(json, pos);
+        } else if (key == "published_at" && pos < json.size() && json[pos] == '"') {
+            out.publishedAt = parseJsonStringAt(json, pos);
+        } else if (key == "download_url" && pos < json.size() && json[pos] == '"') {
+            out.downloadUrl = parseJsonStringAt(json, pos);
+        } else if (key == "required") {
+            if (json.compare(pos, 4, "true") == 0) {
+                out.required = true;
+                pos += 4;
+            } else if (json.compare(pos, 5, "false") == 0) {
+                out.required = false;
+                pos += 5;
+            } else {
+                skipJsonValueAt(json, pos);
+            }
+        } else if (key == "releases" && pos < json.size() && json[pos] == '[') {
+            ++pos;
+            while (pos < json.size()) {
+                skipJsonWs(json, pos);
+                if (pos >= json.size()) break;
+                if (json[pos] == ']') { ++pos; break; }
+                if (json[pos] == '{') {
+                    ++pos;
+                    ReleaseNoteEntry entry;
+                    while (pos < json.size()) {
+                        skipJsonWs(json, pos);
+                        if (pos >= json.size()) break;
+                        if (json[pos] == '}') { ++pos; break; }
+                        if (json[pos] != '"') { ++pos; continue; }
+                        std::string rk = parseJsonStringAt(json, pos);
+                        skipJsonWs(json, pos);
+                        if (pos < json.size() && json[pos] == ':') ++pos;
+                        skipJsonWs(json, pos);
+                        if (rk == "version" && pos < json.size() && json[pos] == '"') {
+                            entry.version = parseJsonStringAt(json, pos);
+                        } else if (rk == "date" && pos < json.size() && json[pos] == '"') {
+                            entry.date = parseJsonStringAt(json, pos);
+                        } else if (rk == "title" && pos < json.size() && json[pos] == '"') {
+                            entry.title = parseJsonStringAt(json, pos);
+                        } else if (rk == "novidades" || rk == "features") {
+                            entry.novidades = parseJsonStringArrayAt(json, pos);
+                        } else if (rk == "correcoes" || rk == "fixes") {
+                            entry.correcoes = parseJsonStringArrayAt(json, pos);
+                        } else {
+                            skipJsonValueAt(json, pos);
+                        }
+                        skipJsonWs(json, pos);
+                        if (pos < json.size() && json[pos] == ',') ++pos;
+                    }
+                    if (!entry.version.empty()) out.releases.push_back(std::move(entry));
+                } else {
+                    skipJsonValueAt(json, pos);
+                }
+                skipJsonWs(json, pos);
+                if (pos < json.size() && json[pos] == ',') ++pos;
+            }
+        } else {
+            skipJsonValueAt(json, pos);
+        }
+        skipJsonWs(json, pos);
+        if (pos < json.size() && json[pos] == ',') ++pos;
+    }
+    return !out.latestVersion.empty();
+}
+
+inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
+    return {
+        {"3.4.0", "2026-12-06", "Auto-Update Obrigatório, Procurar Atualização e Novidades",
+         {"Sistema de atualização automática obrigatória ao abrir o app (janela estilo Switch com Fechar ou Atualizar)",
+          "Download OTA real do HajinTV.nro com barra de progresso, velocidade (KB/s), tamanho e ETA",
+          "Nova aba 'Atualizar' para procurar novas versões manualmente a qualquer momento",
+          "Nova aba 'Novidades' (O que tem de novo) listando o histórico completo de updates lançados",
+          "Reinício automático direto na nova versão após atualizar no Nintendo Switch"},
+         {"Verificação de integridade do cabeçalho NRO0 antes de substituir o aplicativo no SD",
+          "Fallback offline seguro: se o console estiver sem internet, o app abre normalmente"}},
+        {"3.3.0", "2026-12-06", "Tema Branco Padrão (Letras Pretas) e Aba Design Switch",
+         {"Aplicativo inicia no Tema Branco limpo com Letras Pretas, cantos arredondados e efeitos ativos",
+          "Nova aba 'Design' no layout de Configurações do Nintendo Switch",
+          "Controle de Cantos (Suave, Arredondado, Ultra Redondo), Efeitos e Brilho de Foco em tempo real",
+          "Pré-visualização ao vivo na aba Design e botão Restaurar Padrão [-]"},
+         {"Melhor contraste de textos e ícones no Tema Branco e na Versão Preto (OLED)",
+          "Persistência completa das preferências de design em config.ini"}},
+        {"3.2.0", "2026-12-06", "Interface 100% Arredondada",
+         {"Todos os painéis, cartões, pôsteres, listas, episódios, modais, barras de progresso e scrollbars arredondados",
+          "Menu lateral (X) convertido em painel flutuante arredondado estilo Nintendo Switch"},
+         {"Eliminadas bordas quadradas restantes em Favoritos, Eventos, Histórico, Config e Player Clean"}},
+        {"3.1.0", "2026-12-06", "Visual Claro por Padrão + Versão Preto OLED",
+         {"Tela de abertura (Splash Intro) adaptada automaticamente ao tema Claro ou Preto",
+          "Alternância rápida Claro / Preto com [Y], D-Pad ou toque mantendo a Roda de Cores"},
+         {"Corrigido contraste do mini player de preview no Modo Claro"}},
+        {"3.0.0", "2026-12-06", "Design Nintendo Switch OS Clean + Menu Oculto Animado",
+         {"Barra superior minimalista com 5 ícones circulares, FPS:60, relógio, Wi-Fi e bateria real",
+          "Menu oculto lateral (X) com animação suave, borda ciano pulsante e cartão flutuante",
+          "Barra inferior com botões circulares nativos do Nintendo Switch"},
+         {"Navegação unificada por Joy-Con e toque em todas as telas"}},
+        {"2.1.0", "2026-12-05", "Aba Avaliar & Otimização Switch RAM",
+         {"Aba Avaliar com nota de 1 a 5 estrelas, dicas de melhoria, histórico no SD e Webhook",
+          "Cache LRU de textos, busca sem alocação para 50.000+ títulos e índice EPG O(log N)"},
+         {"Liberação automática de ~6 MB de buffers de vídeo ao sair do player",
+          "Cancelamento imediato de downloads de rede ao fechar o app"}},
+        {"1.9.0", "2026-12-05", "Abas Buscar e Eventos Esportivos ao Vivo",
+         {"Aba Buscar estilo SaimoTV com buscas recentes e filtros por categoria",
+          "Aba Eventos alimentada por epg.json com pulo direto para o canal ao vivo"},
+         {"Correspondência inteligente de canais esportivos e programação EPG ao vivo"}}
+    };
+}
+
+struct CurlFileDownloadCtx {
+    FILE* fp = nullptr;
+    UpdateDownloadProgress* progress = nullptr;
+    const std::atomic<bool>* cancelFlag = nullptr;
+    std::chrono::steady_clock::time_point startTime;
+};
+
+inline size_t curlWriteFileCb(void* ptr, size_t size, size_t nmemb, void* userdata) {
+    auto* ctx = static_cast<CurlFileDownloadCtx*>(userdata);
+    if (!ctx || !ctx->fp) return 0;
+    if (ctx->cancelFlag && ctx->cancelFlag->load()) return 0;
+    return std::fwrite(ptr, size, nmemb, ctx->fp);
+}
+
+inline int curlDownloadProgressCb(void* clientp,
+                                  curl_off_t dltotal, curl_off_t dlnow,
+                                  curl_off_t /*ultotal*/, curl_off_t /*ulnow*/) {
+    auto* ctx = static_cast<CurlFileDownloadCtx*>(clientp);
+    if (!ctx) return 0;
+    if (ctx->cancelFlag && ctx->cancelFlag->load()) return 1;
+    if (ctx->progress) {
+        ctx->progress->downloadedBytes.store(static_cast<int64_t>(dlnow));
+        ctx->progress->totalBytes.store(static_cast<int64_t>(dltotal));
+        double elapsed = std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - ctx->startTime)
+                             .count();
+        if (elapsed > 0.15 && dlnow > 0) {
+            double bps = static_cast<double>(dlnow) / elapsed;
+            ctx->progress->speedBps.store(bps);
+            if (dltotal > dlnow && bps > 1.0) {
+                int eta = static_cast<int>((static_cast<double>(dltotal - dlnow)) / bps);
+                ctx->progress->etaSeconds.store(std::clamp(eta, 0, 35999));
+            } else {
+                ctx->progress->etaSeconds.store(0);
+            }
+        }
+    }
+    return 0;
+}
+
+inline bool downloadFileWithProgress(const std::string& url,
+                                     const std::string& destPath,
+                                     const std::string& userAgent,
+                                     UpdateDownloadProgress& progress,
+                                     const std::atomic<bool>* cancelFlag,
+                                     std::string& errorOut) {
+    ensureDirectories();
+    progress.downloadedBytes.store(0);
+    progress.totalBytes.store(0);
+    progress.speedBps.store(0.0);
+    progress.etaSeconds.store(-1);
+
+    FILE* fp = std::fopen(destPath.c_str(), "wb");
+    if (!fp) {
+        errorOut = "Não foi possível criar arquivo temporário no cartão SD.";
+        return false;
+    }
+
+    CURL* curl = curl_easy_init();
+    if (!curl) {
+        std::fclose(fp);
+        std::remove(destPath.c_str());
+        errorOut = "Falha ao inicializar libcurl.";
+        return false;
+    }
+
+    CurlFileDownloadCtx ctx;
+    ctx.fp = fp;
+    ctx.progress = &progress;
+    ctx.cancelFlag = cancelFlag;
+    ctx.startTime = std::chrono::steady_clock::now();
+
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteFileCb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 8L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 25L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT,
+                     userAgent.empty() ? DEFAULT_USER_AGENT : userAgent.c_str());
+    curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, curlDownloadProgressCb);
+    curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &ctx);
+    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+
+    CURLcode res = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    curl_easy_cleanup(curl);
+    std::fclose(fp);
+
+    if (cancelFlag && cancelFlag->load()) {
+        std::remove(destPath.c_str());
+        errorOut = "Download cancelado.";
+        return false;
+    }
+    if (res != CURLE_OK) {
+        std::remove(destPath.c_str());
+        errorOut = std::string("Erro de rede: ") + curl_easy_strerror(res);
+        return false;
+    }
+    if (httpCode >= 400 || httpCode == 0) {
+        std::remove(destPath.c_str());
+        errorOut = "Servidor retornou HTTP " + std::to_string(httpCode);
+        return false;
+    }
+    return true;
+}
+
+inline bool verifyNroBinaryFile(const std::string& path, std::string& errorOut) {
+    FILE* fp = std::fopen(path.c_str(), "rb");
+    if (!fp) {
+        errorOut = "Arquivo baixado não encontrado.";
+        return false;
+    }
+    std::fseek(fp, 0, SEEK_END);
+    long sz = std::ftell(fp);
+    if (sz < 65536L) {
+        std::fclose(fp);
+        errorOut = "Arquivo de atualização incompleto ou corrompido.";
+        return false;
+    }
+    unsigned char hdr[24] = {};
+    std::fseek(fp, 0, SEEK_SET);
+    size_t got = std::fread(hdr, 1, sizeof(hdr), fp);
+    std::fclose(fp);
+    if (got < 20 || hdr[16] != 'N' || hdr[17] != 'R' || hdr[18] != 'O' || hdr[19] != '0') {
+        errorOut = "Assinatura NRO0 inválida no arquivo baixado.";
+        return false;
+    }
+    return true;
+}
+
+inline bool installDownloadedNro(const std::string& tmpPath,
+                                 const std::string& targetPath,
+                                 std::string& errorOut) {
+    if (!verifyNroBinaryFile(tmpPath, errorOut)) {
+        std::remove(tmpPath.c_str());
+        return false;
+    }
+    std::string backupPath = targetPath + ".bak";
+    std::remove(backupPath.c_str());
+    bool hadExisting = (std::rename(targetPath.c_str(), backupPath.c_str()) == 0);
+    if (std::rename(tmpPath.c_str(), targetPath.c_str()) != 0) {
+        if (hadExisting) std::rename(backupPath.c_str(), targetPath.c_str());
+        std::remove(tmpPath.c_str());
+        errorOut = "Não foi possível substituir o arquivo HajinTV.nro no cartão SD.";
+        return false;
+    }
+    if (hadExisting) std::remove(backupPath.c_str());
     return true;
 }
 

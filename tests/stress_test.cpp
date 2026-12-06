@@ -259,6 +259,54 @@ static void testDesignConfigDefaults() {
     std::cout << "[PASS] testDesignConfigDefaults\n";
 }
 
+static void testAutoUpdateManifestAndNroVerify() {
+    assert(hajin::compareSemVer("3.4.0", "3.3.0") > 0);
+    assert(hajin::compareSemVer("3.10.0", "3.9.0") > 0);
+    assert(hajin::compareSemVer("v3.4.0", "3.4.0") == 0);
+    assert(hajin::compareSemVer("2.9.9", "3.0.0") < 0);
+
+    // Parse the real repository updates.json manifest
+    std::string raw, err;
+    assert(hajin::readLocalFileToString("updates.json", raw, err));
+    hajin::UpdateManifest mf;
+    assert(hajin::parseUpdateManifestJson(raw, mf));
+    assert(mf.latestVersion == hajin::APP_CURRENT_VERSION);
+    assert(mf.required == true);
+    assert(mf.downloadUrl.find("HajinTV.nro") != std::string::npos);
+    assert(mf.releases.size() >= 7);
+    assert(!mf.releases[0].novidades.empty());
+    assert(!mf.releases[0].correcoes.empty());
+
+    // Verify NRO0 magic validation & atomic install swap
+    std::string tmpNro = "/tmp/hajin_test_update.nro.tmp";
+    std::string dstNro = "/tmp/hajin_test_target.nro";
+    std::remove(tmpNro.c_str());
+    std::remove(dstNro.c_str());
+
+    // Reject invalid/corrupt file
+    {
+        std::ofstream bad(tmpNro, std::ios::binary);
+        std::string junk(70000, 'X');
+        bad.write(junk.data(), static_cast<std::streamsize>(junk.size()));
+    }
+    assert(!hajin::verifyNroBinaryFile(tmpNro, err));
+
+    // Accept valid NRO0 header at offset 0x10 and install atomically
+    {
+        std::ofstream good(tmpNro, std::ios::binary);
+        std::vector<unsigned char> buf(70000, 0);
+        buf[16] = 'N'; buf[17] = 'R'; buf[18] = 'O'; buf[19] = '0';
+        good.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
+    }
+    assert(hajin::verifyNroBinaryFile(tmpNro, err));
+    assert(hajin::installDownloadedNro(tmpNro, dstNro, err));
+    assert(hajin::verifyNroBinaryFile(dstNro, err));
+    std::remove(tmpNro.c_str());
+    std::remove(dstNro.c_str());
+
+    std::cout << "[PASS] testAutoUpdateManifestAndNroVerify\n";
+}
+
 static void testLiveSaimoEndpointsSmoke() {
     std::string raw, err;
     if (hajin::fetchUrlToString("https://canais-saimo.pages.dev/canais.txt",
@@ -293,6 +341,7 @@ int main() {
     testCancelFlagImmediateAbort();
     testFeedbackPersistenceAndJson();
     testDesignConfigDefaults();
+    testAutoUpdateManifestAndNroVerify();
     testLiveSaimoEndpointsSmoke();
 
     curl_global_cleanup();

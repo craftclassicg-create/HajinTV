@@ -4,6 +4,11 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Sistema de Auto-Update Obrigatório + Abas Procurar Atualização & O que tem de novo (`v3.4.0`)**:
+  - **Verificação automática ao abrir o app**: consulta `updates.json` no GitHub em segundo plano; quando há nova versão disponível, exibe a **janela de atualização obrigatória estilo Nintendo Switch** com **Novidades** e **Erros Corrigidos**.
+  - **Escolha clara**: apertar **`Fechar`** fecha o aplicativo imediatamente; apertar **`Atualizar`** inicia o **download OTA direto do `HajinTV.nro`** (via GitHub Releases publicado automaticamente pelo GitHub Actions) com barra de progresso ao vivo (**velocidade KB/s**, **tamanho MB**, **%** e **ETA**), validação do cabeçalho binário **`NRO0`** e **reinício automático** na nova versão (`envSetNextLoad`).
+  - **Aba `Procurar Atualização`** (`(X) Menu → Procurar Atualização`): mostra versão instalada vs servidor, status e busca manual instantânea.
+  - **Aba `O que tem de novo`** (`(X) Menu → O que tem de novo`): histórico completo de todas as atualizações lançadas com novidades e erros corrigidos.
 - **Aba Design estilo Nintendo Switch + Padrão Branco com Letras Pretas (`v3.3.0`)**:
   - **Inicia no padrão Nintendo Switch**: **Tema Branco** (`#FFFFFF` / `#F4F6F9`) com **Letras Pretas** (`#0C0E12`), **cantos arredondados**, **efeitos completos** e **Ciano Switch (`#10B8C8`)**.
   - **Aba dedicada `Design`** baseada no layout de Configurações do Nintendo Switch (menu lateral esquerdo com barra vertical ciano + painel interativo à direita + **Pré-visualização ao Vivo** sempre visível em baixo), permitindo personalizar e salvar em `config.ini`:

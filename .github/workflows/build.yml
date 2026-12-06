@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   host-tests:
     name: Run ASan/UBSan 50k-Title Stress Tests
@@ -100,3 +103,34 @@ jobs:
           name: HajinTV
           path: HajinTV.nro
           if-no-files-found: error
+
+  publish-release:
+    name: Publish OTA GitHub Release (HajinTV.nro)
+    needs: [ host-tests, build ]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download compiled HajinTV.nro
+        uses: actions/download-artifact@v4
+        with:
+          name: HajinTV
+          path: .
+
+      - name: Publish or update GitHub Release with HajinTV.nro
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="$(grep -E '^export APP_VERSION' Makefile | awk -F':=' '{print $2}' | tr -d ' \t\r\n')"
+          TAG="v${VER}"
+          echo "Publishing OTA release ${TAG}..."
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" HajinTV.nro --clobber
+          else
+            gh release create "${TAG}" HajinTV.nro \
+              --title "HajinTV ${TAG}" \
+              --notes "Atualização automática OTA do HajinTV ${TAG} para Nintendo Switch (.nro). Veja updates.json para novidades e erros corrigidos."
+          fi

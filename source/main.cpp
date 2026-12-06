@@ -121,9 +121,21 @@ enum class AppTab {
     Favorites = 5,
     Lists = 6,
     Visual = 7,
-    Feedback = 8
+    Feedback = 8,
+    Updates = 9,
+    WhatsNew = 10
 };
-constexpr int NUM_TABS = 9;
+constexpr int NUM_TABS = 11;
+
+enum class UpdatePhase {
+    Idle = 0,
+    Checking = 1,
+    UpToDate = 2,
+    UpdateAvailable = 3,
+    Downloading = 4,
+    ReadyToRestart = 5,
+    Error = 6
+};
 
 enum class SearchResultKind {
     Movie = 0,
@@ -912,7 +924,14 @@ struct RepeatTimer {
 
 class HajinApp {
 public:
-    bool init() {
+    bool init(const std::string& selfNroPath = "") {
+        if (!selfNroPath.empty() && selfNroPath.size() > 4) {
+            std::string lo = hajin::toLowerAscii(selfNroPath);
+            if (lo.size() >= 4 && lo.compare(lo.size() - 4, 4, ".nro") == 0) {
+                selfNroPath_ = selfNroPath;
+            }
+        }
+        releaseHistory_ = hajin::getBuiltInReleaseHistory();
         hajin::ensureDirectories();
         config_ = hajin::loadConfig();
         favorites_ = hajin::loadFavorites();
@@ -980,6 +999,9 @@ public:
         tabIndicatorX_ = tabPosX(static_cast<int>(currentTab_));
         tabAnimStartTick_ = splashStartTick_;
 
+        // Automatic background update check on every app startup!
+        startUpdateCheck(false);
+
         return true;
     }
 
@@ -989,6 +1011,11 @@ public:
             Uint32 now = SDL_GetTicks();
             text_.beginFrame();
             pollPlaylistLoader();
+            pollUpdateWorker(now);
+            if (updateRequestQuit_) {
+                running = false;
+                break;
+            }
             if (mode_ == AppMode::Player) {
                 tickWatchHistoryAutoSave(now);
             }
@@ -1036,7 +1063,11 @@ public:
             u64 kHeld = padGetButtons(&pad_);
             u64 kDir = repeat_.filterHeld(kDown, kHeld, now);
 
-            if (splashActive_) {
+            if (updateModalOpen_) {
+                if (!handleUpdateModalInput(kDown, kDir)) {
+                    running = false;
+                }
+            } else if (splashActive_) {
                 Uint32 elapsed = now - splashStartTick_;
                 if (elapsed >= SPLASH_DURATION_MS || kDown != 0) {
                     splashActive_ = false;
@@ -1052,6 +1083,10 @@ public:
                 } else {
                     handlePlayerInput(kDown, kHeld, kDir, now);
                 }
+            }
+
+            if (updateRequestQuit_) {
+                running = false;
             }
 
             // Smooth spring interpolation for the active tab underline and hover glow
@@ -1077,6 +1112,10 @@ public:
                     renderLoadingOverlay(now);
                 }
 
+                if (updateModalOpen_) {
+                    renderUpdateModal(now);
+                }
+
                 if (!toastMsg_.empty() && now < toastUntil_) {
                     renderToast();
                 }
@@ -1084,12 +1123,18 @@ public:
 
             SDL_RenderPresent(renderer_);
         }
+
+        // If user just installed a new HajinTV.nro, ask Switch Homebrew Loader to relaunch into it!
+        if (updateRelaunchRequested_ && envHasNextLoad()) {
+            envSetNextLoad(selfNroPath_.c_str(), selfNroPath_.c_str());
+        }
     }
 
     void shutdown() {
         if (mode_ == AppMode::Player || liveInlinePlaying_) {
             saveCurrentPlaybackProgress(false);
         }
+        updateWorker_.cancelAndJoin();
         loader_.cancelAndJoin();
         if (feedbackWorker_.joinable()) feedbackWorker_.join();
         player_.shutdown();
@@ -1134,6 +1179,8 @@ private:
             case AppTab::Lists:     return tr("Config", "Config");
             case AppTab::Visual:    return tr("Design", "Design");
             case AppTab::Feedback:  return tr("Avaliar", "Feedback");
+            case AppTab::Updates:   return tr("Atualizar", "Updates");
+            case AppTab::WhatsNew:  return tr("Novidades", "What's New");
         }
         return "";
     }
@@ -2159,7 +2206,9 @@ private:
             case AppTab::History:
             case AppTab::Lists:
             case AppTab::Visual:
-            case AppTab::Feedback:  return false;
+            case AppTab::Feedback:
+            case AppTab::Updates:
+            case AppTab::WhatsNew:  return false;
         }
         return false;
     }
@@ -2479,7 +2528,8 @@ private:
             return;
         }
         if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual ||
-            currentTab_ == AppTab::Feedback) return;
+            currentTab_ == AppTab::Feedback || currentTab_ == AppTab::Updates ||
+            currentTab_ == AppTab::WhatsNew) return;
 
         std::string prevGroup = (selectedGroupIdx_ >= 0 && selectedGroupIdx_ < static_cast<int>(groups_.size()))
                                     ? groups_[selectedGroupIdx_].first
@@ -2543,7 +2593,8 @@ private:
         filteredIndices_.clear();
         filteredSeriesIndices_.clear();
         if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual ||
-            currentTab_ == AppTab::Feedback) return;
+            currentTab_ == AppTab::Feedback || currentTab_ == AppTab::Updates ||
+            currentTab_ == AppTab::WhatsNew) return;
 
         std::string selectedGroup = (selectedGroupIdx_ > 0 && selectedGroupIdx_ < static_cast<int>(groups_.size()))
                                         ? groups_[selectedGroupIdx_].first
@@ -2975,7 +3026,8 @@ private:
                 hajin::addRecentSearch(recentSearches_, searchQuery_);
             }
             if (currentTab_ == AppTab::Lists || currentTab_ == AppTab::Visual ||
-                currentTab_ == AppTab::Feedback) {
+                currentTab_ == AppTab::Feedback || currentTab_ == AppTab::Updates ||
+                currentTab_ == AppTab::WhatsNew) {
                 currentTab_ = AppTab::Search;
                 executeGlobalSearch(searchQuery_, false);
                 return;
@@ -3219,6 +3271,13 @@ private:
             feedbackPane_ = 0;
             feedbackFocusTick_ = tabAnimStartTick_;
             clampFeedbackScroll();
+        } else if (currentTab_ == AppTab::Updates) {
+            if (updatePhase_ == UpdatePhase::Idle) startUpdateCheck(false);
+        } else if (currentTab_ == AppTab::WhatsNew) {
+            if (whatsNewSelectedIdx_ >= static_cast<int>(releaseHistory_.size())) {
+                whatsNewSelectedIdx_ = 0;
+                whatsNewScroll_ = 0;
+            }
         } else if (currentTab_ == AppTab::History) {
             rebuildFilteredHistory();
             focusPane_ = filteredHistoryIndices_.empty() ? FocusPane::Groups : FocusPane::Items;
@@ -3260,7 +3319,7 @@ private:
         return -1;
     }
 
-    static constexpr int NUM_MENU_ITEMS = 7;
+    static constexpr int NUM_MENU_ITEMS = 9;
     static AppTab menuItemTab(int idx) {
         static constexpr AppTab tabs[NUM_MENU_ITEMS] = {
             AppTab::Catalog,
@@ -3269,9 +3328,246 @@ private:
             AppTab::History,
             AppTab::Lists,
             AppTab::Visual,
+            AppTab::Updates,
+            AppTab::WhatsNew,
             AppTab::Feedback
         };
         return tabs[std::clamp(idx, 0, NUM_MENU_ITEMS - 1)];
+    }
+
+    static std::string formatBytesReadable(int64_t bytes) {
+        char buf[48];
+        if (bytes < 1024) {
+            std::snprintf(buf, sizeof(buf), "%lld B", static_cast<long long>(bytes));
+        } else if (bytes < 1024 * 1024) {
+            std::snprintf(buf, sizeof(buf), "%.1f KB", static_cast<double>(bytes) / 1024.0);
+        } else {
+            std::snprintf(buf, sizeof(buf), "%.2f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+        }
+        return std::string(buf);
+    }
+
+    static std::string formatEtaHMS(int sec) {
+        if (sec < 0) return "--:--:--";
+        int h = sec / 3600;
+        int m = (sec % 3600) / 60;
+        int s = sec % 60;
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%02d:%02d:%02d", h, m, s);
+        return std::string(buf);
+    }
+
+    void startUpdateCheck(bool manual) {
+        if (updateWorker_.active.load()) return;
+        updateWorker_.cancelAndJoin();
+        updateWorker_.active.store(true);
+        updateWorker_.done.store(false);
+        updateWorker_.cancel.store(false);
+        updateWorker_.isDownloadJob = false;
+        updateWorker_.manualCheck = manual;
+        updatePhase_ = UpdatePhase::Checking;
+        updateErrorMsg_.clear();
+
+        std::string ua = config_.defaultUserAgent;
+        updateWorker_.worker = std::thread([this, ua]() {
+            std::string raw, err;
+            hajin::UpdateManifest mf;
+            bool ok = hajin::fetchUrlToString(hajin::UPDATE_MANIFEST_URL, ua, "", raw, err, &updateWorker_.cancel);
+            if (ok) {
+                if (!hajin::parseUpdateManifestJson(raw, mf)) {
+                    ok = false;
+                    err = "Manifesto de atualização inválido.";
+                }
+            }
+            {
+                std::lock_guard<std::mutex> lk(updateWorker_.mtx);
+                updateWorker_.ok = ok;
+                updateWorker_.error = std::move(err);
+                updateWorker_.manifest = std::move(mf);
+            }
+            updateWorker_.done.store(true);
+            updateWorker_.active.store(false);
+        });
+    }
+
+    void startUpdateDownload() {
+        if (updateWorker_.active.load()) return;
+        if (latestManifest_.downloadUrl.empty()) {
+            updateErrorMsg_ = tr("Link de download da atualização indisponível.", "Update download link unavailable.");
+            updatePhase_ = UpdatePhase::Error;
+            return;
+        }
+        // Stop playback & free video buffers before downloading so Switch RAM stays low
+        if (mode_ == AppMode::Player || liveInlinePlaying_) {
+            saveCurrentPlaybackProgress(false);
+            player_.stop();
+            player_.releaseBuffers();
+            liveInlinePlaying_ = false;
+        }
+        updateWorker_.cancelAndJoin();
+        updateWorker_.active.store(true);
+        updateWorker_.done.store(false);
+        updateWorker_.cancel.store(false);
+        updateWorker_.isDownloadJob = true;
+        updatePhase_ = UpdatePhase::Downloading;
+        updateModalOpen_ = true;
+        updateErrorMsg_.clear();
+
+        std::string url = latestManifest_.downloadUrl;
+        std::string ua = config_.defaultUserAgent;
+        std::string targetNro = selfNroPath_;
+        std::string tmpNro = targetNro + ".tmp";
+
+        updateWorker_.worker = std::thread([this, url, ua, targetNro, tmpNro]() {
+            std::string err;
+            bool ok = hajin::downloadFileWithProgress(
+                url, tmpNro, ua, updateWorker_.dlProgress, &updateWorker_.cancel, err);
+            if (ok) {
+                ok = hajin::installDownloadedNro(tmpNro, targetNro, err);
+            }
+            {
+                std::lock_guard<std::mutex> lk(updateWorker_.mtx);
+                updateWorker_.ok = ok;
+                updateWorker_.error = std::move(err);
+            }
+            updateWorker_.done.store(true);
+            updateWorker_.active.store(false);
+        });
+    }
+
+    void pollUpdateWorker(Uint32 /*now*/) {
+        if (!updateWorker_.done.load()) return;
+        if (updateWorker_.worker.joinable()) updateWorker_.worker.join();
+        updateWorker_.done.store(false);
+
+        bool isDl = updateWorker_.isDownloadJob;
+        bool manual = updateWorker_.manualCheck;
+        bool ok = false;
+        std::string err;
+        hajin::UpdateManifest mf;
+        {
+            std::lock_guard<std::mutex> lk(updateWorker_.mtx);
+            ok = updateWorker_.ok;
+            err = updateWorker_.error;
+            mf = updateWorker_.manifest;
+        }
+
+        if (!isDl) {
+            lastUpdateCheckTime_ = formatClockHHMM(static_cast<int64_t>(std::time(nullptr)));
+            if (!ok) {
+                updateErrorMsg_ = err;
+                updatePhase_ = UpdatePhase::Error;
+                if (manual) {
+                    setToast(tr("Sem conexão para verificar atualizações.", "No connection to check updates."), 2600);
+                }
+                return;
+            }
+            latestManifest_ = mf;
+            if (!mf.releases.empty()) {
+                releaseHistory_ = mf.releases;
+                if (whatsNewSelectedIdx_ >= static_cast<int>(releaseHistory_.size())) {
+                    whatsNewSelectedIdx_ = 0;
+                    whatsNewScroll_ = 0;
+                }
+            }
+            if (hajin::compareSemVer(mf.latestVersion, hajin::APP_CURRENT_VERSION) > 0) {
+                updatePhase_ = UpdatePhase::UpdateAvailable;
+                updateMandatory_ = mf.required;
+                updateModalOpen_ = true;
+                updateModalBtn_ = 1; // Focus "Atualizar" by default
+                updateModalScroll_ = 0;
+                splashActive_ = false;
+            } else {
+                updatePhase_ = UpdatePhase::UpToDate;
+                updateMandatory_ = false;
+                if (manual) {
+                    setToast(std::string(tr("HajinTV já está atualizado (v", "HajinTV is up to date (v")) +
+                                 hajin::APP_CURRENT_VERSION + ")!",
+                             2500);
+                }
+            }
+        } else {
+            if (ok) {
+                updatePhase_ = UpdatePhase::ReadyToRestart;
+                updateModalOpen_ = true;
+                setToast(tr("Atualização instalada! Pressione [A] para reiniciar.",
+                            "Update installed! Press [A] to restart."), 3200);
+            } else {
+                updateErrorMsg_ = err;
+                updatePhase_ = UpdatePhase::Error;
+                updateModalBtn_ = 1; // Retry
+                setToast(tr("Falha ao baixar atualização.", "Failed to download update."), 3000);
+            }
+        }
+    }
+
+    bool handleUpdateModalInput(u64 kDown, u64 kDir) {
+        if (updatePhase_ == UpdatePhase::Downloading) {
+            return true; // Lock controls while downloading safely
+        }
+        if (updatePhase_ == UpdatePhase::ReadyToRestart) {
+            if (kDown & (HidNpadButton_A | HidNpadButton_Plus | HidNpadButton_B)) {
+                updateRelaunchRequested_ = true;
+                updateRequestQuit_ = true;
+                return false;
+            }
+            return true;
+        }
+        if (kDir & HidNpadButton_AnyLeft) {
+            updateModalBtn_ = 0;
+        } else if (kDir & HidNpadButton_AnyRight) {
+            updateModalBtn_ = 1;
+        } else if (kDir & HidNpadButton_AnyUp) {
+            updateModalScroll_ = std::max(0, updateModalScroll_ - 1);
+        } else if (kDir & HidNpadButton_AnyDown) {
+            ++updateModalScroll_;
+        } else if (kDown & HidNpadButton_B) {
+            if (updateMandatory_) {
+                updateModalBtn_ = 0; // Highlight "Fechar" on mandatory update
+            } else {
+                updateModalOpen_ = false;
+            }
+        } else if (kDown & HidNpadButton_A) {
+            if (updateModalBtn_ == 0) {
+                if (updateMandatory_) {
+                    updateRequestQuit_ = true;
+                    return false; // Immediately close the app if user refuses mandatory update!
+                }
+                updateModalOpen_ = false;
+            } else {
+                startUpdateDownload();
+            }
+        }
+        return true;
+    }
+
+    void handleUpdateModalTouch(int tx, int ty, bool isMotion) {
+        if (isMotion) return;
+        if (updatePhase_ == UpdatePhase::Downloading) return;
+        if (updatePhase_ == UpdatePhase::ReadyToRestart) {
+            if (tx >= 360 && tx <= 920 && ty >= 380 && ty <= 470) {
+                updateRelaunchRequested_ = true;
+                updateRequestQuit_ = true;
+            }
+            return;
+        }
+        // Two Nintendo Switch dialog buttons at bottom of modal (y: 526..598)
+        if (ty >= 520 && ty <= 604) {
+            if (tx >= 280 && tx <= 636) {
+                updateModalBtn_ = 0;
+                if (updateMandatory_) {
+                    updateRequestQuit_ = true;
+                } else {
+                    updateModalOpen_ = false;
+                }
+                return;
+            }
+            if (tx >= 644 && tx <= 1000) {
+                updateModalBtn_ = 1;
+                startUpdateDownload();
+                return;
+            }
+        }
     }
 
     bool handleBrowserInput(u64 kDown, u64 kHeld, u64 kDir, Uint32 now) {
@@ -3330,6 +3626,9 @@ private:
             currentTab_ != AppTab::Live &&
             currentTab_ != AppTab::Feedback &&
             currentTab_ != AppTab::History &&
+            currentTab_ != AppTab::Visual &&
+            currentTab_ != AppTab::Updates &&
+            currentTab_ != AppTab::WhatsNew &&
             searchQuery_.empty() &&
             (currentTab_ != AppTab::Search || globalSearchQuery_.empty())) {
             triggerSearchKeyboard();
@@ -3449,7 +3748,75 @@ private:
             return true;
         }
 
+        // Check Updates Tab ("Procurar Atualização")
+        if (currentTab_ == AppTab::Updates) {
+            if (kDown & HidNpadButton_A) {
+                if (updatePhase_ == UpdatePhase::UpdateAvailable) {
+                    updateModalOpen_ = true;
+                    updateModalBtn_ = 1;
+                } else if (updatePhase_ != UpdatePhase::Checking && updatePhase_ != UpdatePhase::Downloading) {
+                    startUpdateCheck(true);
+                }
+            } else if (kDown & HidNpadButton_Y) {
+                switchTab(AppTab::WhatsNew);
+            }
+            return true;
+        }
+
+        // What's New / Version History Tab ("O que tem de novo")
+        if (currentTab_ == AppTab::WhatsNew) {
+            int cnt = static_cast<int>(releaseHistory_.size());
+            if (cnt > 0) {
+                if (kDir & HidNpadButton_AnyUp) {
+                    whatsNewSelectedIdx_ = (whatsNewSelectedIdx_ + cnt - 1) % cnt;
+                } else if (kDir & HidNpadButton_AnyDown) {
+                    whatsNewSelectedIdx_ = (whatsNewSelectedIdx_ + 1) % cnt;
+                } else if (kDown & HidNpadButton_Y) {
+                    switchTab(AppTab::Updates);
+                } else if (kDown & HidNpadButton_A) {
+                    if (updatePhase_ == UpdatePhase::UpdateAvailable) {
+                        updateModalOpen_ = true;
+                        updateModalBtn_ = 1;
+                    } else {
+                        startUpdateCheck(true);
+                    }
+                }
+                constexpr int maxVis = 7;
+                if (whatsNewSelectedIdx_ < whatsNewScroll_) whatsNewScroll_ = whatsNewSelectedIdx_;
+                if (whatsNewSelectedIdx_ >= whatsNewScroll_ + maxVis) whatsNewScroll_ = whatsNewSelectedIdx_ - maxVis + 1;
+            }
+            return true;
+        }
+
         // Feedback / Rating Tab ("Avaliar")
+        if (currentTab_ == AppTab::Updates) {
+            if (tx >= 54 && tx <= 370 && ty >= 432 && ty <= 492) {
+                if (updatePhase_ == UpdatePhase::UpdateAvailable) {
+                    updateModalOpen_ = true;
+                    updateModalBtn_ = 1;
+                } else if (updatePhase_ != UpdatePhase::Checking && updatePhase_ != UpdatePhase::Downloading) {
+                    startUpdateCheck(true);
+                }
+                return;
+            }
+            if (tx >= 386 && tx <= 684 && ty >= 432 && ty <= 492) {
+                switchTab(AppTab::WhatsNew);
+                return;
+            }
+            return;
+        }
+
+        if (currentTab_ == AppTab::WhatsNew) {
+            if (tx >= 24 && tx <= 334 && ty >= 126 && ty <= 648) {
+                int rel = (ty - 130) / 72;
+                int idx = whatsNewScroll_ + rel;
+                if (idx >= 0 && idx < static_cast<int>(releaseHistory_.size())) {
+                    whatsNewSelectedIdx_ = idx;
+                }
+            }
+            return;
+        }
+
         if (currentTab_ == AppTab::Feedback) {
             if (kDown & HidNpadButton_Minus) {
                 openFeedbackWebhookKeyboard();
@@ -4516,6 +4883,10 @@ private:
     }
 
     void handleTouch(int tx, int ty, bool isMotion, Uint32 now) {
+        if (updateModalOpen_) {
+            handleUpdateModalTouch(tx, ty, isMotion);
+            return;
+        }
         if (splashActive_) {
             if (!isMotion) {
                 splashActive_ = false;
@@ -4777,10 +5148,10 @@ private:
                 menuOpen_ = false;
                 return;
             }
-            // 7 menu rows (y = 88 + i * 74, h = 60)
+            // 9 menu rows (y = 84 + i * 59, h = 51)
             for (int i = 0; i < NUM_MENU_ITEMS; ++i) {
-                int ry = 88 + i * 74;
-                if (ty >= ry && ty <= ry + 60) {
+                int ry = 84 + i * 59;
+                if (ty >= ry && ty <= ry + 51) {
                     menuSelectedIdx_ = i;
                     menuOpen_ = false;
                     switchTab(menuItemTab(i));
@@ -4819,6 +5190,34 @@ private:
                 menuFocusTick_ = now;
                 return;
             }
+        }
+
+        if (currentTab_ == AppTab::Updates) {
+            if (tx >= 54 && tx <= 370 && ty >= 432 && ty <= 492) {
+                if (updatePhase_ == UpdatePhase::UpdateAvailable) {
+                    updateModalOpen_ = true;
+                    updateModalBtn_ = 1;
+                } else if (updatePhase_ != UpdatePhase::Checking && updatePhase_ != UpdatePhase::Downloading) {
+                    startUpdateCheck(true);
+                }
+                return;
+            }
+            if (tx >= 386 && tx <= 684 && ty >= 432 && ty <= 492) {
+                switchTab(AppTab::WhatsNew);
+                return;
+            }
+            return;
+        }
+
+        if (currentTab_ == AppTab::WhatsNew) {
+            if (tx >= 24 && tx <= 334 && ty >= 126 && ty <= 648) {
+                int rel = (ty - 130) / 72;
+                int idx = whatsNewScroll_ + rel;
+                if (idx >= 0 && idx < static_cast<int>(releaseHistory_.size())) {
+                    whatsNewSelectedIdx_ = idx;
+                }
+            }
+            return;
         }
 
         if (currentTab_ == AppTab::Feedback) {
@@ -5308,7 +5707,8 @@ private:
             return;
         }
 
-        if (currentTab_ == AppTab::Visual || currentTab_ == AppTab::Feedback) return;
+        if (currentTab_ == AppTab::Visual || currentTab_ == AppTab::Feedback ||
+            currentTab_ == AppTab::Updates || currentTab_ == AppTab::WhatsNew) return;
 
         // Media tabs touch
         if (tx >= 24 && tx <= 316 && ty >= 112 && ty <= 660) {
@@ -5522,10 +5922,10 @@ private:
         fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v3.3.0")
+        // Drawer Header ("☰ Menu   v3.4.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v3.3.0";
+        std::string ver = "v3.4.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -5571,6 +5971,16 @@ private:
              "- Tema Branco (Letras Pretas) / Preto", "- White Theme (Black Text) / Black",
              "- Roda de cores + 8 cores rápidas", "- Color wheel + 8 quick colors",
              "- Cantos arredondados e Efeitos Switch", "- Rounded corners & Switch effects", "DS"},
+            {"Procurar Atualização", "Check Updates",
+             "Verifique e instale novas versões OTA.", "Check & install new OTA versions.",
+             "- Checagem automática ao abrir o app", "- Automatic check on app startup",
+             "- Download direto do HajinTV.nro", "- Direct HajinTV.nro OTA download",
+             "- Reinício automático na nova versão", "- Auto-relaunch into new version", "UP"},
+            {"O que tem de novo", "What's New",
+             "Veja todos os updates que lançamos.", "View all updates we released.",
+             "- Histórico completo de versões", "- Full version release history",
+             "- Novidades de cada atualização", "- New features in each release",
+             "- Lista de erros corrigidos", "- Complete bug-fix changelog", "NW"},
             {"Avaliar & Feedback", "Rate & Feedback",
              "Envie sua nota e dicas de melhoria.", "Share your rating & improvement tips.",
              "- Avaliação de 1 a 5 estrelas", "- 1 to 5 star satisfaction rating",
@@ -5578,12 +5988,12 @@ private:
              "- Salvo no SD + Webhook opcional", "- Saved on SD + optional Webhook", "★"}
         };
 
-        // 7 Clean Rounded Menu Rows with Animated Pulsing Cyan Selection Border (EXACTLY like Video #2!)
+        // 9 Clean Rounded Menu Rows with Animated Pulsing Selection Border (EXACTLY like Video #2!)
         for (int i = 0; i < NUM_MENU_ITEMS; ++i) {
-            int ry = 88 + i * 74;
+            int ry = 84 + i * 59;
             int rx = drawerX + 22;
             int rw = drawerW - 44;
-            int rh = 60;
+            int rh = 51;
             bool sel = (i == menuSelectedIdx_);
             bool isCurrent = (menuItemTab(i) == currentTab_);
 
@@ -5596,17 +6006,20 @@ private:
             }
 
             // Left circular icon badge
-            fillCircle(renderer_, rx + 28, ry + rh / 2, 15, sel ? accent_ : COL_PANEL);
-            text_.draw(text_.small(), specs[i].glyph, rx + 28, ry + rh / 2 - 8,
+            fillCircle(renderer_, rx + 26, ry + rh / 2, 14, sel ? accent_ : COL_PANEL);
+            text_.draw(text_.small(), specs[i].glyph, rx + 26, ry + rh / 2 - 8,
                        sel ? COL_WHITE : COL_TEXT_MUTED, 0, true);
 
-            // Title + active dot + right chevron '>'
+            // Title + update alert dot + active dot + right chevron '>'
             text_.draw(text_.body(), tr(specs[i].titlePt, specs[i].titleEn),
-                       rx + 56, ry + 19, sel ? COL_TEXT : COL_TEXT_MUTED, rw - 92);
-            if (isCurrent) {
-                fillCircle(renderer_, rx + rw - 36, ry + rh / 2, 4, accent_);
+                       rx + 50, ry + 14, sel ? COL_TEXT : COL_TEXT_MUTED, rw - 88);
+            if (menuItemTab(i) == AppTab::Updates && updatePhase_ == UpdatePhase::UpdateAvailable) {
+                fillCircle(renderer_, rx + rw - 48, ry + rh / 2, 5, COL_LIVE_RED);
             }
-            text_.draw(text_.body(), ">", rx + rw - 20, ry + 19, sel ? accent_ : COL_TEXT_DIM);
+            if (isCurrent) {
+                fillCircle(renderer_, rx + rw - 34, ry + rh / 2, 4, accent_);
+            }
+            text_.draw(text_.body(), ">", rx + rw - 20, ry + 14, sel ? accent_ : COL_TEXT_DIM);
         }
 
         // Drawer bottom footer ("1 / 7" on left, "↩ [B]" on right — identical to Video #2!)
@@ -5670,6 +6083,10 @@ private:
             renderVisualTab(now);
         } else if (currentTab_ == AppTab::Feedback) {
             renderFeedbackTab(now);
+        } else if (currentTab_ == AppTab::Updates) {
+            renderUpdatesTab(now);
+        } else if (currentTab_ == AppTab::WhatsNew) {
+            renderWhatsNewTab(now);
         }
         renderSlideOutMenu(now);
     }
@@ -5929,7 +6346,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v3.3.0");
+            "HajinTV v3.4.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -6192,7 +6609,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v3.3.0");
+            "HajinTV v3.4.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -6250,7 +6667,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v3.3.0");
+                         "HajinTV v3.4.0");
             return;
         }
 
@@ -6370,7 +6787,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.3.0");
+                     "HajinTV v3.4.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -6559,7 +6976,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v3.3.0");
+                         "HajinTV v3.4.0");
             return;
         }
 
@@ -7095,7 +7512,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v3.3.0");
+                     "HajinTV v3.4.0");
     }
 
     void renderHistoryTab() {
@@ -7241,7 +7658,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.3.0");
+                     "HajinTV v3.4.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -7639,7 +8056,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v3.3.0");
+                     "HajinTV v3.4.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -8207,7 +8624,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.3.0");
+                     "HajinTV v3.4.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -8507,6 +8924,417 @@ private:
         }
     }
 
+    // =========================================================================
+    // MANDATORY UPDATE MODAL (Exact match to Reference Video #1 0:06-0:27!)
+    // =========================================================================
+    void renderUpdateModal(Uint32 now) {
+        double pulse = uiPulse(now, 210.0);
+        // Dimmed backdrop over entire app
+        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, SDL_Color{0, 0, 0, 140});
+
+        if (updatePhase_ == UpdatePhase::Downloading) {
+            // Exact Video #1 0:20-0:27 "Downloading update" centered Switch dialog!
+            const int mx = 280, my = 228, mw = 720, mh = 256;
+            fillRoundedRect(renderer_, mx + 6, my + 8, mw, mh, 22, SDL_Color{0, 0, 0, 65});
+            fillRoundedRect(renderer_, mx, my, mw, mh, 22, COL_SURFACE);
+            strokeRoundedRect(renderer_, mx, my, mw, mh, 22, COL_BORDER);
+
+            text_.draw(text_.title(), tr("Baixando atualização", "Downloading update"),
+                       SCREEN_W / 2, my + 42, COL_TEXT, 0, true);
+
+            int64_t dl = updateWorker_.dlProgress.downloadedBytes.load();
+            int64_t tot = updateWorker_.dlProgress.totalBytes.load();
+            double bps = updateWorker_.dlProgress.speedBps.load();
+            int eta = updateWorker_.dlProgress.etaSeconds.load();
+
+            std::string leftStats;
+            std::string pctStr = "0.0%";
+            std::string etaStr = formatEtaHMS(eta);
+            double frac = 0.0;
+
+            if (dl <= 0) {
+                leftStats = tr("Calculando...", "Calculating...");
+            } else {
+                leftStats = formatBytesReadable(static_cast<int64_t>(bps)) + "/s   " +
+                            formatBytesReadable(dl) + " / " +
+                            (tot > 0 ? formatBytesReadable(tot) : "...");
+                if (tot > 0) {
+                    frac = std::clamp(static_cast<double>(dl) / static_cast<double>(tot), 0.0, 1.0);
+                    char pb[24];
+                    std::snprintf(pb, sizeof(pb), "%.1f%%", frac * 100.0);
+                    pctStr = pb;
+                }
+            }
+
+            const int barX = mx + 48, barY = my + 148, barW = mw - 96, barH = 18;
+            text_.draw(text_.small(), leftStats, barX, barY - 28, COL_TEXT_MUTED);
+            text_.draw(text_.small(), pctStr, SCREEN_W / 2, barY - 28, COL_TEXT, 0, true);
+            int ew = text_.measureWidth(text_.small(), etaStr);
+            text_.draw(text_.small(), etaStr, barX + barW - ew, barY - 28, COL_TEXT_MUTED);
+
+            fillRoundedRect(renderer_, barX, barY, barW, barH, 9, COL_PANEL);
+            if (frac > 0.005) {
+                fillRoundedRect(renderer_, barX, barY, std::max(18, static_cast<int>(barW * frac)), barH, 9, accent_);
+            } else {
+                int indW = 140;
+                int indX = barX + static_cast<int>(((now / 6) % static_cast<Uint32>(barW - indW)));
+                fillRoundedRect(renderer_, indX, barY, indW, barH, 9, accent_);
+            }
+
+            text_.draw(text_.small(),
+                       std::string(tr("Versão v", "Version v")) + latestManifest_.latestVersion +
+                           tr("  •  Não feche o console durante a atualização", "  •  Do not close console during update"),
+                       SCREEN_W / 2, my + 202, COL_TEXT_DIM, mw - 64, true);
+            return;
+        }
+
+        if (updatePhase_ == UpdatePhase::ReadyToRestart) {
+            const int mx = 290, my = 216, mw = 700, mh = 280;
+            fillRoundedRect(renderer_, mx + 6, my + 8, mw, mh, 22, SDL_Color{0, 0, 0, 65});
+            fillRoundedRect(renderer_, mx, my, mw, mh, 22, COL_SURFACE);
+            strokeRoundedRect(renderer_, mx, my, mw, mh, 22, accent_);
+
+            fillCircle(renderer_, SCREEN_W / 2, my + 62, 26, COL_GREEN);
+            text_.draw(text_.heading(), "✓", SCREEN_W / 2, my + 48, COL_WHITE, 0, true);
+            text_.draw(text_.title(),
+                       std::string(tr("Atualização v", "Update v")) + latestManifest_.latestVersion +
+                           tr(" instalada!", " installed!"),
+                       SCREEN_W / 2, my + 104, COL_TEXT, 0, true);
+            text_.draw(text_.small(),
+                       tr("O novo HajinTV.nro foi verificado e salvo com sucesso no cartão SD.",
+                          "The new HajinTV.nro was verified and saved to your SD card."),
+                       SCREEN_W / 2, my + 146, COL_TEXT_MUTED, mw - 60, true);
+
+            fillRoundedRect(renderer_, 370, my + 196, 540, 56, 28, accent_);
+            drawFocusEffect(renderer_, 370, my + 196, 540, 56, 28, accent_, accentBright_, pulse);
+            text_.draw(text_.body(), tr("[A] Reiniciar HajinTV Agora", "[A] Restart HajinTV Now"),
+                       SCREEN_W / 2, my + 213, COL_WHITE, 0, true);
+            return;
+        }
+
+        // Main Update Available / Error Switch Dialog (Exact Video #1 0:06-0:09 layout!)
+        const int mx = 270, my = 108, mw = 740, mh = 504;
+        fillRoundedRect(renderer_, mx + 6, my + 8, mw, mh, 22, SDL_Color{0, 0, 0, 70});
+        fillRoundedRect(renderer_, mx, my, mw, mh, 22, COL_SURFACE);
+        strokeRoundedRect(renderer_, mx, my, mw, mh, 22, COL_BORDER);
+
+        // Title + Date + Mandatory badge
+        std::string verTitle = std::string(tr("Nova Versão Disponível v", "New Version Available v")) +
+                               (latestManifest_.latestVersion.empty() ? hajin::APP_CURRENT_VERSION : latestManifest_.latestVersion);
+        text_.draw(text_.title(), verTitle, mx + 36, my + 28, COL_TEXT, mw - 210);
+        if (updateMandatory_) {
+            int bx = mx + mw - 160;
+            drawBadge(renderer_, text_, tr("OBRIGATÓRIA", "REQUIRED"), bx, my + 32, COL_LIVE_RED, COL_WHITE, bx);
+        }
+
+        std::string pubLine = std::string(tr("Publicado em ", "Published ")) +
+                              (latestManifest_.publishedAt.empty() ? "2026" : latestManifest_.publishedAt) +
+                              tr("  •  Atual: v", "  •  Current: v") + hajin::APP_CURRENT_VERSION;
+        text_.draw(text_.small(), pubLine, mx + 36, my + 66, COL_TEXT_MUTED);
+        text_.draw(text_.small(),
+                   updateMandatory_
+                       ? tr("Atualização necessária para continuar usando o HajinTV. Veja as novidades e correções:",
+                            "Update required to continue using HajinTV. See new features & fixes below:")
+                       : tr("Veja as novidades e erros corrigidos desta atualização:",
+                            "See the changelog and fixes in this release:"),
+                   mx + 36, my + 90, accentBright_, mw - 72);
+
+        // Scrollable Changelog Card inside the dialog (Novidades + Erros Corrigidos)
+        const int cbX = mx + 32, cbY = my + 122, cbW = mw - 64, cbH = 282;
+        fillRoundedRect(renderer_, cbX, cbY, cbW, cbH, 16, COL_PANEL);
+        strokeRoundedRect(renderer_, cbX, cbY, cbW, cbH, 16, COL_BORDER);
+
+        if (updatePhase_ == UpdatePhase::Error && !updateErrorMsg_.empty()) {
+            text_.draw(text_.heading(), tr("Erro ao baixar atualização", "Error downloading update"),
+                       cbX + 20, cbY + 24, COL_LIVE_RED);
+            text_.draw(text_.body(), updateErrorMsg_, cbX + 20, cbY + 64, COL_TEXT, cbW - 40);
+            text_.draw(text_.small(),
+                       tr("Verifique o Wi-Fi do Switch e clique em 'Atualizar' para tentar novamente, ou 'Fechar' para sair.",
+                          "Check Switch Wi-Fi and press 'Update' to retry, or 'Exit' to close."),
+                       cbX + 20, cbY + 114, COL_TEXT_MUTED, cbW - 40);
+        } else {
+            struct LineRow { bool header; bool isFix; std::string text; };
+            std::vector<LineRow> lines;
+            const hajin::ReleaseNoteEntry* topRel = !latestManifest_.releases.empty()
+                                                        ? &latestManifest_.releases[0]
+                                                        : (!releaseHistory_.empty() ? &releaseHistory_[0] : nullptr);
+            if (topRel) {
+                if (!topRel->title.empty()) {
+                    lines.push_back({true, false, topRel->title});
+                }
+                if (!topRel->novidades.empty()) {
+                    lines.push_back({true, false, tr("✦ Novidades", "✦ What's New")});
+                    for (const auto& s : topRel->novidades) lines.push_back({false, false, "• " + s});
+                }
+                if (!topRel->correcoes.empty()) {
+                    lines.push_back({true, true, tr("✔ Erros Corrigidos", "✔ Bug Fixes")});
+                    for (const auto& s : topRel->correcoes) lines.push_back({false, true, "• " + s});
+                }
+            }
+            constexpr int maxLines = 9;
+            int maxScroll = std::max(0, static_cast<int>(lines.size()) - maxLines);
+            updateModalScroll_ = std::clamp(updateModalScroll_, 0, maxScroll);
+            int ly = cbY + 14;
+            for (int i = 0; i < maxLines; ++i) {
+                int idx = updateModalScroll_ + i;
+                if (idx >= static_cast<int>(lines.size())) break;
+                const auto& ln = lines[idx];
+                SDL_Color col = ln.header ? (ln.isFix ? COL_GREEN : accentBright_) : COL_TEXT;
+                text_.draw(ln.header ? text_.body() : text_.small(), ln.text, cbX + 18, ly, col, cbW - 36);
+                ly += 29;
+            }
+            if (maxScroll > 0) {
+                text_.draw(text_.small(), tr("↕ [Cima/Baixo] Rolar", "↕ [Up/Down] Scroll"),
+                           cbX + cbW - 165, cbY + cbH - 22, COL_TEXT_DIM);
+            }
+        }
+
+        // Bottom horizontal divider + 2 Nintendo Switch Dialog Buttons ("Fechar" | "Atualizar")
+        fillRect(renderer_, mx + 24, my + 416, mw - 48, 1, COL_BORDER);
+        const int btnY = my + 428, btnH = 60, btnW = 338;
+        int leftX = mx + 24;
+        int rightX = mx + mw - 24 - btnW;
+
+        // Left button: Fechar (Exit — closes app on mandatory update!)
+        bool leftFoc = (updateModalBtn_ == 0);
+        fillRoundedRect(renderer_, leftX, btnY, btnW, btnH, 16, leftFoc ? COL_CARD_FOCUS : COL_CARD);
+        if (leftFoc) {
+            drawFocusEffect(renderer_, leftX, btnY, btnW, btnH, 16, accent_, accentBright_, pulse);
+        } else {
+            strokeRoundedRect(renderer_, leftX, btnY, btnW, btnH, 16, COL_BORDER);
+        }
+        text_.draw(text_.heading(), tr("Fechar", "Exit"),
+                   leftX + btnW / 2, btnY + 17, leftFoc ? accentBright_ : COL_TEXT_MUTED, 0, true);
+
+        // Right button: Atualizar (Update — starts live OTA download!)
+        bool rightFoc = (updateModalBtn_ == 1);
+        fillRoundedRect(renderer_, rightX, btnY, btnW, btnH, 16, rightFoc ? accent_ : COL_CARD);
+        if (rightFoc) {
+            drawFocusEffect(renderer_, rightX, btnY, btnW, btnH, 16, accent_, accentBright_, pulse);
+        } else {
+            strokeRoundedRect(renderer_, rightX, btnY, btnW, btnH, 16, COL_BORDER);
+        }
+        text_.draw(text_.heading(),
+                   updatePhase_ == UpdatePhase::Error ? tr("Tentar Novamente", "Retry Update") : tr("Atualizar", "Update"),
+                   rightX + btnW / 2, btnY + 17, rightFoc ? COL_WHITE : accentBright_, 0, true);
+    }
+
+    // =========================================================================
+    // TAB: PROCURAR ATUALIZAÇÃO ("Atualizar" / "Check Updates")
+    // =========================================================================
+    void renderUpdatesTab(Uint32 now) {
+        double pulse = uiPulse(now, 230.0);
+
+        // Left Panel: Status & Manual Update Check
+        const int lx = 24, ly = 86, lw = 684, lh = 578;
+        fillRoundedRect(renderer_, lx, ly, lw, lh, 20, COL_SURFACE);
+        strokeRoundedRect(renderer_, lx, ly, lw, lh, 20, accent_);
+
+        text_.draw(text_.title(), tr("Procurar Atualização", "Check for Updates"), lx + 28, ly + 22, COL_TEXT);
+        text_.draw(text_.small(),
+                   tr("O HajinTV verifica automaticamente toda vez que você abre o aplicativo.",
+                      "HajinTV checks automatically every time you open the app."),
+                   lx + 28, ly + 58, COL_TEXT_MUTED, lw - 56);
+
+        // Version Comparison Card
+        fillRoundedRect(renderer_, lx + 28, 178, lw - 56, 224, 18, COL_PANEL);
+        strokeRoundedRect(renderer_, lx + 28, 178, lw - 56, 224, 18, COL_BORDER);
+
+        text_.draw(text_.small(), tr("VERSÃO INSTALADA", "INSTALLED VERSION"), lx + 50, 198, COL_TEXT_DIM);
+        text_.draw(text_.hero(), std::string("v") + hajin::APP_CURRENT_VERSION, lx + 50, 222, COL_TEXT);
+
+        text_.draw(text_.small(), tr("ÚLTIMA NO SERVIDOR", "LATEST ON SERVER"), lx + 356, 198, COL_TEXT_DIM);
+        std::string srvVer = latestManifest_.latestVersion.empty()
+                                 ? (updatePhase_ == UpdatePhase::Checking ? tr("Verificando...", "Checking...") : "—")
+                                 : (std::string("v") + latestManifest_.latestVersion);
+        text_.draw(text_.hero(), srvVer, lx + 356, 222, accentBright_);
+
+        fillRect(renderer_, lx + 50, 286, lw - 100, 1, COL_BORDER);
+
+        // Dynamic Status Badge
+        std::string stLabel;
+        SDL_Color stBg = COL_CARD;
+        SDL_Color stTxt = COL_TEXT;
+        if (updatePhase_ == UpdatePhase::Checking) {
+            stLabel = tr("● Procurando atualizações no GitHub...", "● Checking GitHub for updates...");
+            stBg = accentSoft_; stTxt = accentBright_;
+        } else if (updatePhase_ == UpdatePhase::UpdateAvailable) {
+            stLabel = tr("★ Nova atualização disponível! Clique abaixo para atualizar.",
+                         "★ New update available! Press below to update now.");
+            stBg = COL_LIVE_RED; stTxt = COL_WHITE;
+        } else if (updatePhase_ == UpdatePhase::UpToDate) {
+            stLabel = tr("✓ Você já está usando a versão mais recente do HajinTV!",
+                         "✓ You are already running the latest version of HajinTV!");
+            stBg = SDL_Color{22, 163, 74, 255}; stTxt = COL_WHITE;
+        } else if (updatePhase_ == UpdatePhase::Error) {
+            stLabel = std::string(tr("⚠ ", "⚠ ")) +
+                      (updateErrorMsg_.empty() ? tr("Sem conexão com a internet", "No internet connection") : updateErrorMsg_);
+            stBg = COL_CARD; stTxt = COL_LIVE_RED;
+        } else {
+            stLabel = tr("Pressione [A] para verificar atualizações agora.",
+                         "Press [A] to check for updates now.");
+        }
+        fillRoundedRect(renderer_, lx + 50, 304, lw - 100, 40, 20, stBg);
+        text_.draw(text_.small(), stLabel, lx + 50 + (lw - 100) / 2, 315, stTxt, lw - 124, true);
+
+        std::string metaLine = std::string(tr("Destino: ", "Target: ")) + selfNroPath_;
+        if (!lastUpdateCheckTime_.empty()) {
+            metaLine += std::string(tr("   •   Última checagem: ", "   •   Last check: ")) + lastUpdateCheckTime_;
+        }
+        text_.draw(text_.small(), metaLine, lx + 50, 362, COL_TEXT_DIM, lw - 100);
+
+        // Two Action Pill Buttons: [A] Procurar Atualização / Atualizar  |  [Y] O que tem de novo
+        fillRoundedRect(renderer_, lx + 28, 434, 318, 56, 28, accent_);
+        drawFocusEffect(renderer_, lx + 28, 434, 318, 56, 28, accent_, accentBright_, pulse);
+        text_.draw(text_.body(),
+                   updatePhase_ == UpdatePhase::UpdateAvailable
+                       ? tr("[A] Atualizar Agora", "[A] Update Now")
+                       : tr("[A] Procurar Atualização", "[A] Check for Updates"),
+                   lx + 28 + 159, 450, COL_WHITE, 0, true);
+
+        fillRoundedRect(renderer_, lx + 362, 434, 294, 56, 28, COL_CARD);
+        strokeRoundedRect(renderer_, lx + 362, 434, 294, 56, 28, COL_BORDER);
+        text_.draw(text_.body(), tr("[Y] O que tem de novo", "[Y] What's New"),
+                   lx + 362 + 147, 450, COL_TEXT, 0, true);
+
+        text_.draw(text_.small(),
+                   tr("Fonte oficial: github.com/craftclassicg-create/HajinTV (updates.json + GitHub Releases)",
+                      "Official source: github.com/craftclassicg-create/HajinTV (updates.json + GitHub Releases)"),
+                   lx + 28, 524, COL_TEXT_DIM, lw - 56);
+
+        // Right Panel: How Auto-Update Works
+        const int rx = 726, ry = 86, rw = 530, rh = 578;
+        fillRoundedRect(renderer_, rx, ry, rw, rh, 20, COL_SURFACE);
+        strokeRoundedRect(renderer_, rx, ry, rw, rh, 20, COL_BORDER);
+
+        text_.draw(text_.heading(), tr("Como funciona o Auto-Update", "How Auto-Update Works"),
+                   rx + 26, ry + 22, COL_TEXT);
+
+        const char* stepsPt[4][2] = {
+            {"1. Checagem obrigatória ao abrir", "Sempre que lançamos uma nova versão, a janela de atualização abre automaticamente."},
+            {"2. Escolha Atualizar ou Fechar", "Se apertar 'Fechar', o app encerra. Se apertar 'Atualizar', inicia o download na hora."},
+            {"3. Download seguro com barra ao vivo", "Mostra velocidade (KB/s), tamanho, porcentagem e valida o cabeçalho NRO0 antes de instalar."},
+            {"4. Reinício automático no Switch", "Ao terminar, o HajinTV reinicia automaticamente já na versão mais nova!"}
+        };
+        const char* stepsEn[4][2] = {
+            {"1. Automatic check on launch", "Whenever we publish a new release, the update dialog appears automatically."},
+            {"2. Choose Update or Exit", "Pressing 'Exit' closes the app. Pressing 'Update' starts downloading immediately."},
+            {"3. Safe live-progress download", "Displays live speed (KB/s), size, percentage, and verifies NRO0 binary integrity."},
+            {"4. Automatic Switch relaunch", "Once installed, HajinTV restarts right into the new version!"}
+        };
+
+        int syCard = ry + 78;
+        for (int i = 0; i < 4; ++i) {
+            fillRoundedRect(renderer_, rx + 24, syCard, rw - 48, 108, 16, COL_PANEL);
+            strokeRoundedRect(renderer_, rx + 24, syCard, rw - 48, 108, 16, COL_BORDER);
+            text_.draw(text_.body(), isEn() ? stepsEn[i][0] : stepsPt[i][0], rx + 42, syCard + 14, accentBright_, rw - 84);
+            text_.draw(text_.small(), isEn() ? stepsEn[i][1] : stepsPt[i][1], rx + 42, syCard + 48, COL_TEXT_MUTED, rw - 84);
+            syCard += 120;
+        }
+
+        renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
+                        "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
+                     "HajinTV v3.4.0");
+    }
+
+    // =========================================================================
+    // TAB: O QUE TEM DE NOVO ("Novidades" / "Version History")
+    // =========================================================================
+    void renderWhatsNewTab(Uint32 now) {
+        double pulse = uiPulse(now, 230.0);
+
+        // Left Pane: Version Timeline List (Switch OS style!)
+        const int sx = 24, sy = 86, sw = 310, sh = 578;
+        fillRoundedRect(renderer_, sx, sy, sw, sh, 20, COL_SURFACE);
+        strokeRoundedRect(renderer_, sx, sy, sw, sh, 20, accent_);
+
+        text_.draw(text_.small(), tr("VERSÕES LANÇADAS", "RELEASE HISTORY"), sx + 20, sy + 14, accentBright_);
+
+        int cnt = static_cast<int>(releaseHistory_.size());
+        constexpr int maxVis = 7;
+        for (int i = 0; i < maxVis; ++i) {
+            int idx = whatsNewScroll_ + i;
+            if (idx >= cnt) break;
+            const auto& rel = releaseHistory_[idx];
+            bool sel = (idx == whatsNewSelectedIdx_);
+            bool isInstalled = (hajin::compareSemVer(rel.version, hajin::APP_CURRENT_VERSION) == 0);
+
+            int rx = sx + 12, ry = 130 + i * 72, rw = sw - 24, rh = 62;
+            fillRoundedRect(renderer_, rx, ry, rw, rh, 14, sel ? COL_CARD_FOCUS : COL_CARD);
+            if (sel) {
+                drawFocusEffect(renderer_, rx, ry, rw, rh, 14, accent_, accentBright_, pulse);
+                fillRoundedRect(renderer_, rx + 6, ry + 12, 4, rh - 24, 2, accent_);
+            } else {
+                strokeRoundedRect(renderer_, rx, ry, rw, rh, 14, COL_BORDER);
+            }
+
+            text_.draw(text_.heading(), std::string("v") + rel.version, rx + 20, ry + 8, COL_TEXT);
+            if (isInstalled) {
+                int bx = rx + rw - 84;
+                drawBadge(renderer_, text_, tr("ATUAL", "NOW"), bx, ry + 10, accent_, COL_WHITE, bx);
+            }
+            text_.draw(text_.small(), rel.date, rx + 20, ry + 36, sel ? accentBright_ : COL_TEXT_DIM);
+        }
+
+        // Right Pane: Detailed Release Notes (Novidades + Erros Corrigidos)
+        const int px = 350, py = 86, pw = 906, ph = 578;
+        fillRoundedRect(renderer_, px, py, pw, ph, 20, COL_SURFACE);
+        strokeRoundedRect(renderer_, px, py, pw, ph, 20, COL_BORDER);
+
+        if (cnt > 0 && whatsNewSelectedIdx_ >= 0 && whatsNewSelectedIdx_ < cnt) {
+            const auto& rel = releaseHistory_[whatsNewSelectedIdx_];
+            int bx = px + 28;
+            drawBadge(renderer_, text_, std::string("v") + rel.version, bx, py + 22, accent_, COL_WHITE, bx);
+            if (!rel.date.empty()) {
+                drawBadge(renderer_, text_, rel.date, bx, py + 22, COL_PANEL, COL_TEXT_MUTED, bx);
+            }
+            if (hajin::compareSemVer(rel.version, hajin::APP_CURRENT_VERSION) == 0) {
+                drawBadge(renderer_, text_, tr("✓ VERSÃO INSTALADA", "✓ INSTALLED"), bx, py + 22, COL_GREEN, COL_WHITE, bx);
+            }
+
+            text_.draw(text_.title(), rel.title, px + 28, py + 62, COL_TEXT, pw - 56);
+            fillRect(renderer_, px + 28, py + 106, pw - 56, 1, COL_BORDER);
+
+            // Novidades Card
+            int ny = py + 124;
+            int nH = 250;
+            fillRoundedRect(renderer_, px + 28, ny, pw - 56, nH, 18, COL_PANEL);
+            strokeRoundedRect(renderer_, px + 28, ny, pw - 56, nH, 18, COL_BORDER);
+            text_.draw(text_.heading(), tr("✦ Novidades desta atualização", "✦ What's New in this Update"),
+                       px + 48, ny + 16, accentBright_);
+            int ly = ny + 54;
+            for (size_t i = 0; i < rel.novidades.size() && i < 5; ++i) {
+                fillCircle(renderer_, px + 56, ly + 9, 4, accent_);
+                text_.draw(text_.body(), rel.novidades[i], px + 70, ly, COL_TEXT, pw - 134);
+                ly += 36;
+            }
+
+            // Erros Corrigidos Card
+            int fy = ny + nH + 18;
+            int fH = 162;
+            fillRoundedRect(renderer_, px + 28, fy, pw - 56, fH, 18, COL_PANEL);
+            strokeRoundedRect(renderer_, px + 28, fy, pw - 56, fH, 18, COL_BORDER);
+            text_.draw(text_.heading(), tr("✔ Erros Corrigidos", "✔ Bug Fixes"),
+                       px + 48, fy + 16, COL_GREEN);
+            int cly = fy + 54;
+            if (rel.correcoes.empty()) {
+                text_.draw(text_.body(), tr("Melhorias gerais de estabilidade e desempenho.",
+                                            "General stability and performance improvements."),
+                           px + 54, cly, COL_TEXT_MUTED, pw - 110);
+            } else {
+                for (size_t i = 0; i < rel.correcoes.size() && i < 3; ++i) {
+                    fillCircle(renderer_, px + 56, cly + 9, 4, COL_GREEN);
+                    text_.draw(text_.body(), rel.correcoes[i], px + 70, cly, COL_TEXT, pw - 134);
+                    cly += 34;
+                }
+            }
+        }
+
+        renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
+                        "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
+                     "HajinTV v3.4.0");
+    }
+
     void renderLoadingOverlay(Uint32 now) {
         fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {6, 9, 15, 195});
         fillRoundedRect(renderer_, 340, 270, 600, 175, 18, COL_SURFACE);
@@ -8729,6 +9557,44 @@ private:
     double tabIndicatorX_ = 172.0;
     Uint32 tabAnimStartTick_ = 0;
     int tabSlideDir_ = 1;
+    struct UpdateWorker {
+        std::thread worker;
+        std::mutex mtx;
+        std::atomic<bool> active{false};
+        std::atomic<bool> done{false};
+        std::atomic<bool> cancel{false};
+        bool isDownloadJob = false;
+        bool manualCheck = false;
+        bool ok = false;
+        std::string error;
+        hajin::UpdateManifest manifest;
+        hajin::UpdateDownloadProgress dlProgress;
+
+        void cancelAndJoin() {
+            cancel.store(true);
+            if (worker.joinable()) worker.join();
+            active.store(false);
+            done.store(false);
+            cancel.store(false);
+        }
+    };
+
+    UpdateWorker updateWorker_;
+    std::string selfNroPath_ = hajin::DEFAULT_NRO_PATH;
+    std::vector<hajin::ReleaseNoteEntry> releaseHistory_;
+    hajin::UpdateManifest latestManifest_;
+    UpdatePhase updatePhase_ = UpdatePhase::Idle;
+    bool updateModalOpen_ = false;
+    bool updateMandatory_ = false;
+    int updateModalBtn_ = 1; // 0 = Fechar, 1 = Atualizar
+    int updateModalScroll_ = 0;
+    bool updateRequestQuit_ = false;
+    bool updateRelaunchRequested_ = false;
+    int whatsNewSelectedIdx_ = 0;
+    int whatsNewScroll_ = 0;
+    std::string lastUpdateCheckTime_;
+    std::string updateErrorMsg_;
+
     Uint32 seriesFocusTick_ = 0;
     Uint32 seriesEnterTick_ = 0;
     Uint32 epFocusTick_ = 0;
@@ -8744,13 +9610,14 @@ int main(int argc, char* argv[]) {
     plInitialize(PlServiceType_User);
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
-    {
-        HajinApp app;
-        if (app.init()) {
-            app.run();
+        {
+            HajinApp app;
+            std::string selfPath = (argc > 0 && argv && argv[0]) ? std::string(argv[0]) : "";
+            if (app.init(selfPath)) {
+                app.run();
+            }
+            app.shutdown();
         }
-        app.shutdown();
-    }
 
     curl_global_cleanup();
     plExit();
