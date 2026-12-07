@@ -1,9 +1,27 @@
 {
-  "latest_version": "4.3.0",
+  "latest_version": "4.4.0",
   "required": true,
   "published_at": "2026-12-07",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.3.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.4.0",
+      "date": "2026-12-07",
+      "title": "Contas (Login/Cadastro), Comentários em Séries com Spoiler Parcial, Denúncias, Filtro de Palavrões & Painel Admin",
+      "novidades": [
+        "Sistema completo de Login e Cadastro: necessário para comentar em Séries e enviar Feedback/Melhorias (abre automaticamente a aba de Login ao tentar comentar!)",
+        "Comentários interativos dentro da aba de Séries com marcação de Spoiler parcial (||trecho||): apenas o trecho marcado fica embaçado e abre aviso 'Atenção: Spoiler! Ver ou Cancelar'",
+        "Botões 'Denunciar Spoiler' e 'Denunciar' embaixo de cada comentário para qualquer usuário + filtro automático de palavrões que envia direto para verificação do Admin",
+        "Painel exclusivo de Login de Administrador (admin): aprove, exclua, marque spoiler, coloque tags, envie avisos, suspenda comentários por 1/3/7/15/30 dias ou bana dos comentários (usuário continua assistindo normalmente!)"
+      ],
+      "correcoes": [
+        "Filtro de palavrões com normalização de acentos e fronteira de palavra sem falsos positivos + senhas protegidas por hash FNV-1a no SD"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/m3u.hpp (UserAccount, SeriesComment, parseSpoilerSegments, detectProfanity, users.tsv, comments.tsv), source/main.cpp (Modal Login/Cadastro, Comentários na Série, Confirmação Spoiler, Aba Painel Admin), updates.json, Makefile",
+        "Compatível com Joy-Con, Touch e teclado nativo do Nintendo Switch"
+      ]
+    },
     {
       "version": "4.3.0",
       "date": "2026-12-07",

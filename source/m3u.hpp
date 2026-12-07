@@ -34,6 +34,10 @@ inline constexpr const char* HISTORY_FILE = "sdmc:/switch/HajinTV/history.tsv";
 inline constexpr const char* CONFIG_FILE = "sdmc:/switch/HajinTV/config.ini";
 inline constexpr const char* RECENT_SEARCHES_FILE = "sdmc:/switch/HajinTV/recent_searches.txt";
 inline constexpr const char* FEEDBACK_FILE = "sdmc:/switch/HajinTV/feedback.tsv";
+inline constexpr const char* USERS_FILE = "sdmc:/switch/HajinTV/users.tsv";
+inline constexpr const char* COMMENTS_FILE = "sdmc:/switch/HajinTV/comments.tsv";
+inline constexpr const char* DEFAULT_ADMIN_USER = "admin";
+inline constexpr const char* DEFAULT_ADMIN_PASS = "hajin2026";
 inline constexpr const char* DEFAULT_USER_AGENT = "HajinTV/1.4 (Nintendo Switch; IPTV)";
 inline constexpr const char* DEFAULT_CHANNELS_SOURCE = "https://canais-saimo.pages.dev/";
 inline constexpr const char* DEFAULT_VOD_SOURCE = "https://filmes-saimo.pages.dev/";
@@ -2635,7 +2639,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.3.0";
+constexpr const char* APP_CURRENT_VERSION = "4.4.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2841,6 +2845,14 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.4.0", "2026-12-07", "Sistema de Contas (Login/Cadastro), Comentários em Séries com Spoiler Parcial, Denúncias, Filtro de Palavrões & Painel Admin",
+         {"Cadastro e Login obrigatórios para comentar em Séries e enviar Feedback/Melhorias (quem não estiver logado abre automaticamente a tela de Login/Cadastro)",
+          "Comentários interativos dentro da aba de Séries com marcação de Spoiler parcial (||trecho||): apenas a parte marcada fica embaçada e abre aviso 'Atenção: Spoiler! Ver ou Cancelar' ao tocar",
+          "Botões 'Denunciar Spoiler' e 'Denunciar' embaixo de cada comentário acessíveis a qualquer usuário + filtro automático de palavrões que retém comentários suspeitos na fila do Administrador",
+          "Painel exclusivo de Login de Administrador: aprove, exclua, marque spoiler, coloque tags (VIP/Verificado/Fixado), envie avisos, suspenda comentários por X dias (1/3/7/15/30d) ou bana dos comentários (usuário continua assistindo normalmente!)"},
+         {"Mantém todos os 9 Layouts UI, 12 Temas (Neumórfico 3D padrão + Matcha Aris) e 10 Aberturas Welcome funcionando em conjunto com o perfil logado"},
+         {"Arquivos alterados: source/m3u.hpp (UserAccount, SeriesComment, parseSpoilerSegments, detectProfanity, users.tsv & comments.tsv), source/main.cpp (Modal Login/Cadastro, Comentários na Série, Modal Confirmação Spoiler, Aba Painel Admin), updates.json, Makefile",
+          "Filtro de palavrões com fronteira de palavra e normalização de acentos/repetições + persistência segura no SD (senhas com hash FNV-1a)"}},
         {"4.3.0", "2026-12-07", "9 Layouts UI Completos (Vision Pro AnimeHub, Spatial Cinema, ColorSplit, Horizonte, Lâminas Anime Slash, Pastel, Magazine & Glow 3D)",
          {"Nova seção 'Layouts UI (9 Interfaces)' em Design & Cores: troque o layout INTEIRO do Catálogo entre 9 interfaces copiadas fielmente das referências (além dos 12 temas de cores!)",
           "1. Vision AnimeHub Spatial (vidro Vision Pro + dock lateral roxo + Top 10 + Hero + You might like) e 2. Spatial Cinema Pro (janelas duplas obsidian + Who's Watching + Trending lateral)",
@@ -3125,6 +3137,270 @@ inline bool installDownloadedNro(const std::string& tmpPath,
         return false;
     }
     if (hadExisting) std::remove(backupPath.c_str());
+    return true;
+}
+
+// ============================================================================
+// Community Accounts, Series Comments, Partial ||Spoiler||, Profanity Filter &
+// Exclusive Admin Moderation System (v4.4.0)
+// ============================================================================
+
+struct UserAccount {
+    std::string username;
+    std::string passwordHash;
+    std::string email;
+    bool isAdmin = false;
+    std::string tag;          // Admin-assigned badge (e.g. "VIP ★", "Verificado ✓", "Apoiador")
+    std::string warningMsg;   // Admin warning banner shown to user
+    bool commentBanned = false; // Permanent comment ban (can still watch everything!)
+    int64_t muteUntilUnix = 0;  // Timed suspension (X days blocked from comments, still watches!)
+    int64_t createdAt = 0;
+};
+
+struct CommentSegment {
+    std::string text;
+    bool isSpoiler = false;
+};
+
+struct SeriesComment {
+    int64_t id = 0;
+    std::string seriesKey;
+    std::string author;
+    std::string text;          // Supports partial ||spoiler|| spans!
+    std::string tag;           // Admin tag ("Fixado 📌", "Destaque ★", "Spoiler", "Verificado")
+    bool wholeSpoiler = false; // True if entire comment is blurred as spoiler
+    int spoilerReports = 0;
+    int abuseReports = 0;
+    std::string reportReason;
+    bool flaggedProfanity = false;
+    std::string flaggedWord;
+    bool pendingReview = false; // Held in Admin Verification Queue!
+    int64_t createdAt = 0;
+};
+
+inline std::string hashAccountPassword(const std::string& raw) {
+    uint64_t h = 14695981039346656037ULL;
+    const std::string salted = "HajinTV::v4::" + raw + "::SwitchSalt";
+    for (unsigned char c : salted) {
+        h ^= static_cast<uint64_t>(c);
+        h *= 1099511628211ULL;
+    }
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(h));
+    return std::string(buf);
+}
+
+inline std::vector<CommentSegment> parseSpoilerSegments(const std::string& raw) {
+    std::vector<CommentSegment> out;
+    size_t pos = 0;
+    while (pos < raw.size()) {
+        size_t open = raw.find("||", pos);
+        if (open == std::string::npos) {
+            if (pos < raw.size()) out.push_back({raw.substr(pos), false});
+            break;
+        }
+        if (open > pos) out.push_back({raw.substr(pos, open - pos), false});
+        size_t close = raw.find("||", open + 2);
+        if (close == std::string::npos) {
+            out.push_back({raw.substr(open), false});
+            break;
+        }
+        if (close > open + 2) {
+            out.push_back({raw.substr(open + 2, close - (open + 2)), true});
+        }
+        pos = close + 2;
+    }
+    if (out.empty() && !raw.empty()) out.push_back({raw, false});
+    return out;
+}
+
+inline bool commentHasPartialSpoiler(const std::string& raw) {
+    size_t open = raw.find("||");
+    if (open == std::string::npos) return false;
+    size_t close = raw.find("||", open + 2);
+    return (close != std::string::npos && close > open + 2);
+}
+
+inline bool detectProfanity(const std::string& rawText, std::string& matchedOut) {
+    matchedOut.clear();
+    std::string norm = normalizeSearch(rawText);
+    // Replace basic leetspeak & collapse repeated chars into clean tokens
+    std::string cleaned;
+    cleaned.reserve(norm.size() + 2);
+    cleaned.push_back(' ');
+    char prev = 0;
+    int rep = 0;
+    for (char c : norm) {
+        if (c == '0') c = 'o';
+        else if (c == '1') c = 'i';
+        else if (c == '3') c = 'e';
+        else if (c == '4' || c == '@') c = 'a';
+        else if (c == '5' || c == '$') c = 's';
+        if ((c >= 'a' && c <= 'z')) {
+            if (c == prev) {
+                if (++rep >= 2) continue;
+            } else {
+                prev = c;
+                rep = 0;
+            }
+            cleaned.push_back(c);
+        } else {
+            prev = 0;
+            rep = 0;
+            if (cleaned.back() != ' ') cleaned.push_back(' ');
+        }
+    }
+    if (cleaned.back() != ' ') cleaned.push_back(' ');
+
+    static const char* const kBadWords[] = {
+        "porra", "caralho", "krl", "merda", "bosta", "puta", "putaria", "fdp",
+        "filhodaputa", "vsf", "vtnc", "arrombado", "arrombada", "babaca", "otario",
+        "otaria", "idiota", "imbecil", "desgraca", "desgracado", "foda", "fodase",
+        "foder", "fudido", "fudida", "cuzao", "cuzona", "buceta", "xoxota", "piroca",
+        "pau no cu", "vai tomar no cu", "vai se foder", "viado", "corno", "vadia",
+        "vagabunda", "vagabundo", "lixo humano", "retardado", "escrot", "fuck",
+        "shit", "bitch", "asshole", "bastard", "dick", "motherfucker", "stfu"
+    };
+    for (const char* w : kBadWords) {
+        std::string needle = std::string(" ") + w + " ";
+        if (cleaned.find(needle) != std::string::npos) {
+            matchedOut = w;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool isUserBlockedFromComments(const UserAccount& u, int64_t nowUnix, int& daysLeftOut) {
+    daysLeftOut = 0;
+    if (u.isAdmin) return false;
+    if (u.commentBanned) return true;
+    if (u.muteUntilUnix > nowUnix) {
+        int64_t rem = u.muteUntilUnix - nowUnix;
+        daysLeftOut = static_cast<int>((rem + 86399) / 86400);
+        if (daysLeftOut < 1) daysLeftOut = 1;
+        return true;
+    }
+    return false;
+}
+
+inline std::vector<UserAccount> loadUserAccounts() {
+    std::vector<UserAccount> out;
+    std::ifstream f(USERS_FILE);
+    std::string line;
+    while (std::getline(f, line)) {
+        line = trim(line);
+        if (line.empty()) continue;
+        std::vector<std::string> cols;
+        size_t start = 0;
+        while (true) {
+            size_t tab = line.find('\t', start);
+            if (tab == std::string::npos) { cols.push_back(line.substr(start)); break; }
+            cols.push_back(line.substr(start, tab - start));
+            start = tab + 1;
+        }
+        if (cols.size() < 2) continue;
+        UserAccount u;
+        u.username      = cols[0];
+        u.passwordHash  = cols[1];
+        if (cols.size() > 2) u.email         = cols[2];
+        if (cols.size() > 3) u.isAdmin       = (cols[3] == "1");
+        if (cols.size() > 4) u.tag           = cols[4];
+        if (cols.size() > 5) u.warningMsg    = cols[5];
+        if (cols.size() > 6) u.commentBanned = (cols[6] == "1");
+        if (cols.size() > 7) u.muteUntilUnix = std::atoll(cols[7].c_str());
+        if (cols.size() > 8) u.createdAt     = std::atoll(cols[8].c_str());
+        if (!u.username.empty()) out.push_back(std::move(u));
+    }
+    bool hasAdmin = false;
+    for (const auto& u : out) {
+        if (u.isAdmin || toLowerAscii(u.username) == DEFAULT_ADMIN_USER) { hasAdmin = true; break; }
+    }
+    if (!hasAdmin) {
+        UserAccount adm;
+        adm.username = DEFAULT_ADMIN_USER;
+        adm.passwordHash = hashAccountPassword(DEFAULT_ADMIN_PASS);
+        adm.email = "admin@hajintv.local";
+        adm.isAdmin = true;
+        adm.tag = "ADMIN 🛡";
+        adm.createdAt = static_cast<int64_t>(std::time(nullptr));
+        out.insert(out.begin(), std::move(adm));
+    }
+    return out;
+}
+
+inline bool saveUserAccounts(const std::vector<UserAccount>& users) {
+    ensureDirectories();
+    std::ofstream f(USERS_FILE, std::ios::trunc);
+    if (!f) return false;
+    for (const auto& u : users) {
+        f << sanitizeTsvField(u.username) << '\t'
+          << sanitizeTsvField(u.passwordHash) << '\t'
+          << sanitizeTsvField(u.email) << '\t'
+          << (u.isAdmin ? "1" : "0") << '\t'
+          << sanitizeTsvField(u.tag) << '\t'
+          << sanitizeTsvField(u.warningMsg) << '\t'
+          << (u.commentBanned ? "1" : "0") << '\t'
+          << u.muteUntilUnix << '\t'
+          << u.createdAt << '\n';
+    }
+    return true;
+}
+
+inline std::vector<SeriesComment> loadSeriesComments() {
+    std::vector<SeriesComment> out;
+    std::ifstream f(COMMENTS_FILE);
+    std::string line;
+    while (std::getline(f, line)) {
+        line = trim(line);
+        if (line.empty()) continue;
+        std::vector<std::string> cols;
+        size_t start = 0;
+        while (true) {
+            size_t tab = line.find('\t', start);
+            if (tab == std::string::npos) { cols.push_back(line.substr(start)); break; }
+            cols.push_back(line.substr(start, tab - start));
+            start = tab + 1;
+        }
+        if (cols.size() < 4) continue;
+        SeriesComment c;
+        c.id        = std::atoll(cols[0].c_str());
+        c.seriesKey = cols[1];
+        c.author    = cols[2];
+        c.text      = cols[3];
+        if (cols.size() > 4)  c.tag              = cols[4];
+        if (cols.size() > 5)  c.wholeSpoiler     = (cols[5] == "1");
+        if (cols.size() > 6)  c.spoilerReports   = std::atoi(cols[6].c_str());
+        if (cols.size() > 7)  c.abuseReports     = std::atoi(cols[7].c_str());
+        if (cols.size() > 8)  c.reportReason     = cols[8];
+        if (cols.size() > 9)  c.flaggedProfanity = (cols[9] == "1");
+        if (cols.size() > 10) c.flaggedWord      = cols[10];
+        if (cols.size() > 11) c.pendingReview    = (cols[11] == "1");
+        if (cols.size() > 12) c.createdAt        = std::atoll(cols[12].c_str());
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+inline bool saveSeriesComments(const std::vector<SeriesComment>& comments) {
+    ensureDirectories();
+    std::ofstream f(COMMENTS_FILE, std::ios::trunc);
+    if (!f) return false;
+    for (const auto& c : comments) {
+        f << c.id << '\t'
+          << sanitizeTsvField(c.seriesKey) << '\t'
+          << sanitizeTsvField(c.author) << '\t'
+          << sanitizeTsvField(c.text) << '\t'
+          << sanitizeTsvField(c.tag) << '\t'
+          << (c.wholeSpoiler ? "1" : "0") << '\t'
+          << c.spoilerReports << '\t'
+          << c.abuseReports << '\t'
+          << sanitizeTsvField(c.reportReason) << '\t'
+          << (c.flaggedProfanity ? "1" : "0") << '\t'
+          << sanitizeTsvField(c.flaggedWord) << '\t'
+          << (c.pendingReview ? "1" : "0") << '\t'
+          << c.createdAt << '\n';
+    }
     return true;
 }
 

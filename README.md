@@ -4,6 +4,11 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Comunidade, Login/Cadastro, Comentários em Séries com Spoiler Parcial & Painel Admin (`v4.4.0`)**:
+  - **Cadastro e Login**: exigidos ao tentar comentar em Séries ou enviar dicas na aba de **Feedback/Melhorias** (quem não está logado abre automaticamente o modal de Login/Cadastro).
+  - **Comentários em Séries + Spoiler Parcial (`||trecho||`)**: marque apenas partes específicas do texto como spoiler — somente aqueles trechos ficam embaçados e, ao clicar/tocar, exibem o **Aviso de Confirmação (`Ver Spoiler` ou `Cancelar`)**.
+  - **Denúncias & Filtro Automático de Palavrões**: embaixo de cada comentário há **`Denunciar Spoiler`** e **`Denunciar`** disponíveis para qualquer usuário; comentários com palavrões detectados automaticamente vão direto para a **Fila de Verificação do Administrador**.
+  - **Painel Exclusivo do Administrador (`Login Admin`)**: visualize comentários sinalizados/denunciados, **aprove**, **exclua**, **marque spoiler**, **coloque tags** (`VIP ★`, `Verificado ✓`, `Fixado 📌`), **envie avisos**, aplique **penalidade por dias** (`1 / 3 / 7 / 15 / 30 dias` sem acessar comentários) ou **bana dos comentários** (o usuário continua assistindo normalmente!).
 - **9 Layouts UI Completos Selecionáveis (`v4.3.0`)**:
   - Nova seção **`Layouts UI (9 Interfaces)`** em **Design & Cores** (além dos **12 Temas** e **10 Aberturas Welcome**): troque o **layout inteiro do aplicativo** entre:
     1. **`Padrão Neumórfico + Vitrine 3D ★`**

@@ -335,6 +335,35 @@ static void testLiveSaimoEndpointsSmoke() {
     }
 }
 
+static void testCommunityAndModeration() {
+    auto segs = hajin::parseSpoilerSegments("Adorei a série, mas ||o vilão era o irmão|| no final!");
+    assert(segs.size() == 3);
+    assert(!segs[0].isSpoiler && segs[1].isSpoiler && !segs[2].isSpoiler);
+    assert(segs[1].text == "o vilão era o irmão");
+    assert(hajin::commentHasPartialSpoiler("Teste ||segredo|| fim"));
+    assert(!hajin::commentHasPartialSpoiler("Sem spoiler nenhum"));
+
+    std::string bad;
+    assert(hajin::detectProfanity("Isso foi uma porra de final!", bad));
+    assert(bad == "porra");
+    assert(hajin::detectProfanity("Que episodio f0d4 demais", bad));
+    assert(!hajin::detectProfanity("Amei demais essa temporada, nota 10!", bad));
+
+    hajin::UserAccount u;
+    u.username = "Player1";
+    u.passwordHash = hajin::hashAccountPassword("1234");
+    assert(!u.passwordHash.empty() && u.passwordHash != "1234");
+    int daysLeft = 0;
+    assert(!hajin::isUserBlockedFromComments(u, 1000000, daysLeft));
+    u.muteUntilUnix = 1000000 + 3 * 86400;
+    assert(hajin::isUserBlockedFromComments(u, 1000000, daysLeft));
+    assert(daysLeft == 3);
+    u.muteUntilUnix = 0;
+    u.commentBanned = true;
+    assert(hajin::isUserBlockedFromComments(u, 1000000, daysLeft));
+    std::cout << "[PASS] testCommunityAndModeration\n";
+}
+
 int main() {
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
@@ -346,6 +375,7 @@ int main() {
     testFeedbackPersistenceAndJson();
     testDesignConfigDefaults();
     testAutoUpdateManifestAndNroVerify();
+    testCommunityAndModeration();
     testLiveSaimoEndpointsSmoke();
 
     curl_global_cleanup();

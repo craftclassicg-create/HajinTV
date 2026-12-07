@@ -916,9 +916,10 @@ enum class AppTab {
     Visual = 7,
     Feedback = 8,
     Updates = 9,
-    WhatsNew = 10
+    WhatsNew = 10,
+    Account = 11
 };
-constexpr int NUM_TABS = 11;
+constexpr int NUM_TABS = 12;
 
 enum class UpdatePhase {
     Idle = 0,
@@ -2377,6 +2378,13 @@ public:
             }
         }
 
+        // Load saved community user accounts & series comments from SD card
+        users_ = hajin::loadUserAccounts();
+        comments_ = hajin::loadSeriesComments();
+        for (const auto& c : comments_) {
+            if (c.id >= nextCommentId_) nextCommentId_ = c.id + 1;
+        }
+
         // Read active Nintendo Switch user profile nickname for personalized Welcome opening!
         switchUsername_ = fetchSwitchUsername();
         designSplashCursor_ = std::clamp(config_.splashStyle, 0, NUM_WELCOME_STYLES - 1);
@@ -2458,6 +2466,10 @@ public:
                 if (!handleUpdateModalInput(kDown, kDir)) {
                     running = false;
                 }
+            } else if (spoilerConfirmCommentId_ != 0) {
+                handleSpoilerConfirmInput(kDown);
+            } else if (authModalOpen_) {
+                handleAuthModalInput(kDown, kDir);
             } else if (splashActive_) {
                 Uint32 elapsed = now - splashStartTick_;
                 if (elapsed >= SPLASH_DURATION_MS || kDown != 0) {
@@ -2511,6 +2523,12 @@ public:
 
                 if (updateModalOpen_) {
                     renderUpdateModal(now);
+                }
+                if (authModalOpen_) {
+                    renderAuthModal(now);
+                }
+                if (spoilerConfirmCommentId_ != 0) {
+                    renderSpoilerConfirmModal(now);
                 }
 
                 // Smooth Pinterest Day <-> Night Theme Morph crossfade curtain
@@ -2595,6 +2613,7 @@ private:
             case AppTab::Feedback:  return tr("Avaliar", "Feedback");
             case AppTab::Updates:   return tr("Atualizar", "Updates");
             case AppTab::WhatsNew:  return tr("Novidades", "What's New");
+            case AppTab::Account:   return tr("Conta / Admin", "Account / Admin");
         }
         return "";
     }
@@ -4114,7 +4133,8 @@ private:
             case AppTab::Visual:
             case AppTab::Feedback:
             case AppTab::Updates:
-            case AppTab::WhatsNew:  return false;
+            case AppTab::WhatsNew:
+            case AppTab::Account:   return false;
         }
         return false;
     }
@@ -4216,12 +4236,49 @@ private:
     }
 
     void submitCurrentFeedback() {
+        if (loggedInUserIdx_ < 0 || loggedInUserIdx_ >= static_cast<int>(users_.size())) {
+            openAuthModal(0);
+            setToast(tr("Faça login ou cadastre-se para enviar feedback e melhorias!",
+                        "Please sign in or register to submit feedback!"), 2800);
+            return;
+        }
+        int daysLeft = 0;
+        if (hajin::isUserBlockedFromComments(users_[loggedInUserIdx_], static_cast<int64_t>(std::time(nullptr)), daysLeft)) {
+            if (users_[loggedInUserIdx_].commentBanned) {
+                setToast(tr("Sua conta está banida de comentários/feedback (você pode continuar assistindo).",
+                            "Your account is banned from comments/feedback (you can still watch)."), 3200);
+            } else {
+                setToast(std::string(tr("Suspenso dos comentários por ", "Muted from comments for ")) +
+                             std::to_string(daysLeft) + tr(" dia(s) (você pode assistir normalmente).", " day(s) (watching allowed)."),
+                         3200);
+            }
+            return;
+        }
         std::string kindKey = feedbackKindKey(feedbackKindIdx_);
         std::string areaName = feedbackAreaLabel(feedbackAreaIdx_);
         std::string msg = hajin::trim(feedbackDraftMessage_);
         if (msg.empty()) {
             msg = feedbackRatingMood(feedbackRating_);
         }
+        std::string badWord;
+        if (hajin::detectProfanity(msg, badWord)) {
+            hajin::SeriesComment flagged;
+            flagged.id = nextCommentId_++;
+            flagged.seriesKey = "[Feedback & Melhorias]";
+            flagged.author = users_[loggedInUserIdx_].username;
+            flagged.text = msg;
+            flagged.flaggedProfanity = true;
+            flagged.flaggedWord = badWord;
+            flagged.pendingReview = true;
+            flagged.createdAt = static_cast<int64_t>(std::time(nullptr));
+            comments_.insert(comments_.begin(), std::move(flagged));
+            hajin::saveSeriesComments(comments_);
+            feedbackDraftMessage_.clear();
+            setToast(tr("Palavrão detectado! Enviado para verificação do Administrador.",
+                        "Profanity detected! Sent to Admin verification queue."), 3200);
+            return;
+        }
+        msg = "[" + users_[loggedInUserIdx_].username + "] " + msg;
 
         bool hasWebhook = hajin::isHttpUrl(config_.feedbackWebhookUrl);
         hajin::addFeedbackEntry(feedbacks_, feedbackRating_, kindKey, areaName, msg, false);
@@ -5225,7 +5282,7 @@ private:
         return -1;
     }
 
-    static constexpr int NUM_MENU_ITEMS = 9;
+    static constexpr int NUM_MENU_ITEMS = 10;
     static AppTab menuItemTab(int idx) {
         static constexpr AppTab tabs[NUM_MENU_ITEMS] = {
             AppTab::Catalog,
@@ -5236,9 +5293,305 @@ private:
             AppTab::Visual,
             AppTab::Updates,
             AppTab::WhatsNew,
-            AppTab::Feedback
+            AppTab::Feedback,
+            AppTab::Account
         };
         return tabs[std::clamp(idx, 0, NUM_MENU_ITEMS - 1)];
+    }
+
+    // =========================================================================
+    // Community Accounts, Series Comments, Partial ||Spoiler|| & Admin Moderation
+    // =========================================================================
+    void openAuthModal(int mode) {
+        authModalOpen_ = true;
+        authMode_ = std::clamp(mode, 0, 2); // 0=Login, 1=Cadastro, 2=Login Admin
+        authRow_ = 0;
+        if (authMode_ == 2) {
+            authUserDraft_ = hajin::DEFAULT_ADMIN_USER;
+            authPassDraft_.clear();
+        } else if (authUserDraft_.empty()) {
+            authUserDraft_ = displaySwitchUsername();
+        }
+    }
+
+    void executeAuthSubmit() {
+        std::string u = hajin::trim(authUserDraft_);
+        std::string p = authPassDraft_;
+        if (u.empty() || p.empty()) {
+            setToast(tr("Preencha usuário e senha!", "Enter username and password!"), 2400);
+            return;
+        }
+        std::string ph = hajin::hashAccountPassword(p);
+        if (authMode_ == 1) {
+            for (const auto& acc : users_) {
+                if (hajin::toLowerAscii(acc.username) == hajin::toLowerAscii(u)) {
+                    setToast(tr("Este nome de usuário já existe! Faça Login.", "Username already exists! Sign in."), 2600);
+                    return;
+                }
+            }
+            hajin::UserAccount nu;
+            nu.username = u;
+            nu.passwordHash = ph;
+            nu.email = hajin::trim(authEmailDraft_);
+            nu.isAdmin = false;
+            nu.createdAt = static_cast<int64_t>(std::time(nullptr));
+            users_.push_back(std::move(nu));
+            hajin::saveUserAccounts(users_);
+            loggedInUserIdx_ = static_cast<int>(users_.size()) - 1;
+            authModalOpen_ = false;
+            authPassDraft_.clear();
+            setToast(std::string(tr("Conta criada! Bem-vindo, ", "Account created! Welcome, ")) + u + "!", 2600);
+            return;
+        }
+        for (size_t i = 0; i < users_.size(); ++i) {
+            if (hajin::toLowerAscii(users_[i].username) == hajin::toLowerAscii(u) &&
+                users_[i].passwordHash == ph) {
+                if (authMode_ == 2 && !users_[i].isAdmin) {
+                    setToast(tr("Acesso negado: esta conta não é Administrador!", "Access denied: not an Admin account!"), 2800);
+                    return;
+                }
+                loggedInUserIdx_ = static_cast<int>(i);
+                authModalOpen_ = false;
+                authPassDraft_.clear();
+                if (users_[i].isAdmin) {
+                    switchTab(AppTab::Account);
+                    setToast(tr("🛡 Login de Administrador autorizado!", "🛡 Administrator login authorized!"), 2600);
+                } else {
+                    setToast(std::string(tr("Login efetuado: ", "Signed in as: ")) + users_[i].username, 2400);
+                }
+                return;
+            }
+        }
+        setToast(tr("Usuário ou senha incorretos!", "Invalid username or password!"), 2600);
+    }
+
+    void handleAuthModalInput(u64 kDown, u64 kDir) {
+        if (kDown & HidNpadButton_B) {
+            authModalOpen_ = false;
+            return;
+        }
+        if (kDown & HidNpadButton_ZL) { authMode_ = (authMode_ + 2) % 3; authRow_ = 0; return; }
+        if (kDown & HidNpadButton_ZR) { authMode_ = (authMode_ + 1) % 3; authRow_ = 0; return; }
+        int maxRow = (authMode_ == 1) ? 3 : 2; // 0=User, 1=Pass, (2=Email if signup), last=Submit
+        if (kDir & HidNpadButton_AnyUp) authRow_ = (authRow_ + maxRow) % (maxRow + 1);
+        else if (kDir & HidNpadButton_AnyDown) authRow_ = (authRow_ + 1) % (maxRow + 1);
+        if (kDown & HidNpadButton_A) {
+            if (authRow_ == 0) {
+                std::string res;
+                if (openSwitchKeyboard(tr("Nome de Usuário", "Username"), tr("Digite seu usuário", "Type username"), authUserDraft_, res, 32)) {
+                    authUserDraft_ = hajin::trim(res);
+                }
+            } else if (authRow_ == 1) {
+                std::string res;
+                if (openSwitchKeyboard(tr("Senha", "Password"), tr("Digite sua senha", "Type password"), authPassDraft_, res, 32)) {
+                    authPassDraft_ = res;
+                }
+            } else if (authMode_ == 1 && authRow_ == 2) {
+                std::string res;
+                if (openSwitchKeyboard(tr("E-mail (opcional)", "Email (optional)"), tr("Digite seu e-mail", "Type email"), authEmailDraft_, res, 64)) {
+                    authEmailDraft_ = hajin::trim(res);
+                }
+            } else {
+                executeAuthSubmit();
+            }
+        }
+    }
+
+    void handleSpoilerConfirmInput(u64 kDown) {
+        if (kDown & HidNpadButton_A) {
+            revealedSpoilers_.insert(spoilerConfirmCommentId_);
+            spoilerConfirmCommentId_ = 0;
+            setToast(tr("Spoiler revelado.", "Spoiler revealed."), 1800);
+        } else if (kDown & HidNpadButton_B) {
+            spoilerConfirmCommentId_ = 0;
+            setToast(tr("Spoiler mantido oculto.", "Spoiler kept hidden."), 1600);
+        }
+    }
+
+    void tryAddSeriesComment(const std::string& seriesKey) {
+        if (loggedInUserIdx_ < 0 || loggedInUserIdx_ >= static_cast<int>(users_.size())) {
+            openAuthModal(0);
+            setToast(tr("Faça login ou crie sua conta para comentar nas séries!",
+                        "Sign in or register to post series comments!"), 2600);
+            return;
+        }
+        int daysLeft = 0;
+        if (hajin::isUserBlockedFromComments(users_[loggedInUserIdx_], static_cast<int64_t>(std::time(nullptr)), daysLeft)) {
+            if (users_[loggedInUserIdx_].commentBanned) {
+                setToast(tr("Você foi banido dos comentários pelo Admin (pode assistir normalmente).",
+                            "You are banned from comments by Admin (watching is still allowed)."), 3200);
+            } else {
+                setToast(std::string(tr("Penalidade ativa: sem acesso aos comentários por ", "Penalty active: muted for ")) +
+                             std::to_string(daysLeft) + tr(" dia(s). Você pode continuar assistindo!", " day(s). You can still watch!"),
+                         3200);
+            }
+            return;
+        }
+        std::string txt;
+        if (!openSwitchKeyboard(tr("Novo Comentário (use ||trecho|| p/ Spoiler parcial)", "New Comment (use ||part|| for partial Spoiler)"),
+                                tr("Dica: envolva apenas o spoiler com ||texto|| para embaçar só aquela parte!",
+                                   "Tip: wrap only the spoiler part with ||text|| to blur just that part!"),
+                                "", txt, 240)) {
+            return;
+        }
+        txt = hajin::trim(txt);
+        if (txt.empty()) return;
+
+        hajin::SeriesComment c;
+        c.id = nextCommentId_++;
+        c.seriesKey = seriesKey;
+        c.author = users_[loggedInUserIdx_].username;
+        c.text = txt;
+        c.createdAt = static_cast<int64_t>(std::time(nullptr));
+        std::string badWord;
+        if (hajin::detectProfanity(txt, badWord)) {
+            c.flaggedProfanity = true;
+            c.flaggedWord = badWord;
+            c.pendingReview = true;
+            comments_.insert(comments_.begin(), std::move(c));
+            hajin::saveSeriesComments(comments_);
+            setToast(tr("⚠ Palavrão detectado! Comentário enviado para verificação do Administrador.",
+                        "⚠ Profanity detected! Sent to Admin verification queue."), 3400);
+            return;
+        }
+        comments_.insert(comments_.begin(), std::move(c));
+        hajin::saveSeriesComments(comments_);
+        setToast(tr("✓ Comentário publicado na série!", "✓ Comment posted!"), 2200);
+    }
+
+    void reportCommentAsSpoiler(int64_t cid) {
+        for (auto& c : comments_) {
+            if (c.id == cid) {
+                c.wholeSpoiler = true;
+                c.spoilerReports++;
+                c.pendingReview = true;
+                if (c.reportReason.empty()) c.reportReason = "Denúncia de Spoiler";
+                revealedSpoilers_.erase(cid);
+                hajin::saveSeriesComments(comments_);
+                setToast(tr("🙈 Denunciado como Spoiler! O texto foi embaçado e enviado ao Admin.",
+                            "🙈 Reported as Spoiler! Text blurred and sent to Admin."), 2800);
+                return;
+            }
+        }
+    }
+
+    void reportCommentForAbuse(int64_t cid) {
+        for (auto& c : comments_) {
+            if (c.id == cid) {
+                c.abuseReports++;
+                c.pendingReview = true;
+                c.reportReason = "Denúncia de conteúdo impróprio";
+                hajin::saveSeriesComments(comments_);
+                setToast(tr("🚩 Comentário denunciado! Enviado para o sistema de verificação do Admin.",
+                            "🚩 Comment reported! Sent to Admin verification queue."), 2800);
+                return;
+            }
+        }
+    }
+
+    const hajin::UserAccount* findAccountByName(const std::string& name) const {
+        for (const auto& u : users_) {
+            if (hajin::toLowerAscii(u.username) == hajin::toLowerAscii(name)) return &u;
+        }
+        return nullptr;
+    }
+
+    void handleAccountAdminInput(u64 kDown, u64 kDir) {
+        if (loggedInUserIdx_ < 0 || loggedInUserIdx_ >= static_cast<int>(users_.size())) {
+            if (kDown & HidNpadButton_A) openAuthModal(0);
+            else if (kDown & HidNpadButton_Y) openAuthModal(1);
+            else if (kDown & HidNpadButton_Minus) openAuthModal(2);
+            return;
+        }
+        auto& me = users_[loggedInUserIdx_];
+        if (!me.isAdmin) {
+            if (kDown & HidNpadButton_Y) {
+                loggedInUserIdx_ = -1;
+                setToast(tr("Você saiu da sua conta.", "Signed out."), 2000);
+            } else if (kDown & HidNpadButton_Minus) {
+                openAuthModal(2);
+            }
+            return;
+        }
+        // EXCLUSIVE ADMIN MODERATION PANEL INPUT
+        if ((kDown & HidNpadButton_ZL) || (kDown & HidNpadButton_ZR)) {
+            adminTab_ = (adminTab_ == 0) ? 1 : 0;
+            adminSelectedIdx_ = 0;
+            return;
+        }
+        if (adminTab_ == 0) {
+            int cnt = static_cast<int>(comments_.size());
+            if (cnt > 0) {
+                if (kDir & HidNpadButton_AnyUp) adminSelectedIdx_ = (adminSelectedIdx_ + cnt - 1) % cnt;
+                else if (kDir & HidNpadButton_AnyDown) adminSelectedIdx_ = (adminSelectedIdx_ + 1) % cnt;
+                adminSelectedIdx_ = std::clamp(adminSelectedIdx_, 0, cnt - 1);
+                auto& cm = comments_[adminSelectedIdx_];
+                if (kDown & HidNpadButton_A) {
+                    cm.pendingReview = false;
+                    cm.flaggedProfanity = false;
+                    hajin::saveSeriesComments(comments_);
+                    setToast(tr("✓ Comentário aprovado e liberado!", "✓ Comment approved!"), 2000);
+                } else if (kDown & HidNpadButton_Y) {
+                    cm.wholeSpoiler = !cm.wholeSpoiler;
+                    hajin::saveSeriesComments(comments_);
+                    setToast(cm.wholeSpoiler ? tr("🙈 Marcado como Spoiler!", "🙈 Marked as Spoiler!")
+                                             : tr("Spoiler removido.", "Spoiler cleared."), 2000);
+                } else if (kDown & HidNpadButton_X) {
+                    static const char* kTags[4] = {"Fixado 📌", "Destaque ★", "Verificado ✓", ""};
+                    int nextT = 0;
+                    for (int t = 0; t < 4; ++t) if (cm.tag == kTags[t]) { nextT = (t + 1) % 4; break; }
+                    cm.tag = kTags[nextT];
+                    hajin::saveSeriesComments(comments_);
+                    setToast(cm.tag.empty() ? tr("Tag removida.", "Tag cleared.")
+                                            : (std::string(tr("Tag aplicada: ", "Tag set: ")) + cm.tag), 2000);
+                } else if (kDown & HidNpadButton_Minus) {
+                    comments_.erase(comments_.begin() + adminSelectedIdx_);
+                    if (adminSelectedIdx_ >= static_cast<int>(comments_.size())) adminSelectedIdx_ = std::max(0, static_cast<int>(comments_.size()) - 1);
+                    hajin::saveSeriesComments(comments_);
+                    setToast(tr("🗑 Comentário excluído pelo Admin.", "🗑 Comment deleted by Admin."), 2000);
+                }
+            }
+        } else {
+            int cnt = static_cast<int>(users_.size());
+            if (cnt > 0) {
+                if (kDir & HidNpadButton_AnyUp) adminSelectedIdx_ = (adminSelectedIdx_ + cnt - 1) % cnt;
+                else if (kDir & HidNpadButton_AnyDown) adminSelectedIdx_ = (adminSelectedIdx_ + 1) % cnt;
+                adminSelectedIdx_ = std::clamp(adminSelectedIdx_, 0, cnt - 1);
+                auto& u = users_[adminSelectedIdx_];
+                if (kDown & HidNpadButton_A && !u.isAdmin) {
+                    static constexpr int kDays[5] = {1, 3, 7, 15, 30};
+                    adminPenaltyStep_ = (adminPenaltyStep_ + 1) % 5;
+                    int d = kDays[adminPenaltyStep_];
+                    u.muteUntilUnix = static_cast<int64_t>(std::time(nullptr)) + static_cast<int64_t>(d) * 86400;
+                    hajin::saveUserAccounts(users_);
+                    setToast(u.username + tr(" suspenso dos comentários por ", " muted from comments for ") +
+                             std::to_string(d) + tr(" dia(s) (só assiste).", " day(s) (watch only)."), 2800);
+                } else if (kDown & HidNpadButton_Y && !u.isAdmin) {
+                    u.commentBanned = !u.commentBanned;
+                    if (!u.commentBanned) u.muteUntilUnix = 0;
+                    hajin::saveUserAccounts(users_);
+                    setToast(u.commentBanned ? (u.username + tr(" BANIDO dos comentários (apenas assiste)!", " BANNED from comments (watch only)!"))
+                                             : (u.username + tr(" desbanido dos comentários!", " unbanned!")), 2800);
+                } else if (kDown & HidNpadButton_X) {
+                    static const char* kUTags[5] = {"VIP ★", "Verificado ✓", "Apoiador", "Aviso ⚠", ""};
+                    int nextT = 0;
+                    for (int t = 0; t < 5; ++t) if (u.tag == kUTags[t]) { nextT = (t + 1) % 5; break; }
+                    u.tag = kUTags[nextT];
+                    hajin::saveUserAccounts(users_);
+                    setToast(u.tag.empty() ? tr("Tag do usuário removida.", "User tag cleared.")
+                                           : (std::string(tr("Tag no usuário: ", "User tag: ")) + u.tag), 2000);
+                } else if (kDown & HidNpadButton_Minus) {
+                    std::string warn;
+                    if (openSwitchKeyboard(tr("Enviar Aviso ao Usuário", "Send User Warning"),
+                                           tr("Digite a mensagem de aviso para ", "Type warning for ") + u.username,
+                                           u.warningMsg, warn, 140)) {
+                        u.warningMsg = hajin::trim(warn);
+                        hajin::saveUserAccounts(users_);
+                        setToast(tr("⚠ Aviso salvo no perfil do usuário!", "⚠ Warning saved to user profile!"), 2400);
+                    }
+                }
+            }
+        }
     }
 
     static std::string formatBytesReadable(int64_t bytes) {
@@ -5651,6 +6004,12 @@ private:
                     }
                 }
             }
+            return true;
+        }
+
+        // Account / Exclusive Admin Moderation Panel Tab
+        if (currentTab_ == AppTab::Account) {
+            handleAccountAdminInput(kDown, kDir);
             return true;
         }
 
@@ -6617,9 +6976,13 @@ private:
         return true;
     }
 
-    // Prime Video style Series Detail screen controls
+    // Prime Video style Series Detail screen controls (+ Interactive Comments, Spoiler & Reports!)
     void handleSeriesDetailInput(u64 kDown, u64 kDir, Uint32 /*now*/) {
         if (kDown & HidNpadButton_B) {
+            if (seriesShowComments_) {
+                seriesShowComments_ = false;
+                return;
+            }
             mode_ = AppMode::Browser;
             return;
         }
@@ -6628,6 +6991,51 @@ private:
             return;
         }
         const auto& sg = allSeries_[activeSeriesIdx_];
+
+        // Toggle Series Comments panel with [ZR] or [ZL]!
+        if ((kDown & HidNpadButton_ZR) || (kDown & HidNpadButton_ZL)) {
+            seriesShowComments_ = !seriesShowComments_;
+            seriesCommentIdx_ = 0;
+            return;
+        }
+
+        if (seriesShowComments_) {
+            std::vector<size_t> visibleIdx;
+            bool isAdm = (loggedInUserIdx_ >= 0 && loggedInUserIdx_ < static_cast<int>(users_.size()) && users_[loggedInUserIdx_].isAdmin);
+            for (size_t i = 0; i < comments_.size(); ++i) {
+                if (comments_[i].seriesKey == sg.name && (!comments_[i].pendingReview || isAdm)) {
+                    visibleIdx.push_back(i);
+                }
+            }
+            int cnt = static_cast<int>(visibleIdx.size());
+            if (cnt > 0) {
+                if (kDir & HidNpadButton_AnyUp) seriesCommentIdx_ = (seriesCommentIdx_ + cnt - 1) % cnt;
+                else if (kDir & HidNpadButton_AnyDown) seriesCommentIdx_ = (seriesCommentIdx_ + 1) % cnt;
+                seriesCommentIdx_ = std::clamp(seriesCommentIdx_, 0, cnt - 1);
+                const auto& cm = comments_[visibleIdx[seriesCommentIdx_]];
+                bool hasSpoil = cm.wholeSpoiler || hajin::commentHasPartialSpoiler(cm.text);
+                if (kDown & HidNpadButton_A) {
+                    if (hasSpoil && revealedSpoilers_.find(cm.id) == revealedSpoilers_.end()) {
+                        spoilerConfirmCommentId_ = cm.id;
+                    } else {
+                        tryAddSeriesComment(sg.name);
+                    }
+                    return;
+                }
+                if (kDown & HidNpadButton_X) {
+                    reportCommentAsSpoiler(cm.id);
+                    return;
+                }
+                if (kDown & HidNpadButton_Minus) {
+                    reportCommentForAbuse(cm.id);
+                    return;
+                }
+            }
+            if (kDown & HidNpadButton_Y || (cnt == 0 && (kDown & HidNpadButton_A))) {
+                tryAddSeriesComment(sg.name);
+            }
+            return;
+        }
 
         // Switch seasons with L / R
         if ((kDown & HidNpadButton_L) && sg.seasons.size() > 1) {
@@ -7047,6 +7455,19 @@ private:
                 toggleSeriesFavorite(allSeries_[activeSeriesIdx_]);
                 return;
             }
+            // Comments toggle button right next to Favorite button
+            if (tx >= 548 && tx <= 796 && ty >= 234 && ty <= 288) {
+                seriesShowComments_ = !seriesShowComments_;
+                seriesCommentIdx_ = 0;
+                return;
+            }
+            if (seriesShowComments_ && activeSeriesIdx_ >= 0 && activeSeriesIdx_ < static_cast<int>(allSeries_.size())) {
+                if (ty >= 312 && ty <= 362 && tx >= 920) {
+                    tryAddSeriesComment(allSeries_[activeSeriesIdx_].name);
+                    return;
+                }
+                return;
+            }
             // Season pills (y: 326..364)
             if (ty >= 322 && ty <= 368 && activeSeriesIdx_ >= 0 &&
                 activeSeriesIdx_ < static_cast<int>(allSeries_.size())) {
@@ -7232,10 +7653,10 @@ private:
                 menuOpen_ = false;
                 return;
             }
-            // 9 menu rows (y = 84 + i * 59, h = 51)
+            // 10 menu rows (y = 80 + i * 54, h = 47)
             for (int i = 0; i < NUM_MENU_ITEMS; ++i) {
-                int ry = 84 + i * 59;
-                if (ty >= ry && ty <= ry + 51) {
+                int ry = 80 + i * 54;
+                if (ty >= ry && ty <= ry + 47) {
                     menuSelectedIdx_ = i;
                     menuOpen_ = false;
                     switchTab(menuItemTab(i));
@@ -8269,7 +8690,7 @@ private:
         // Drawer Header ("☰ Menu   v4.2.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.3.0";
+        std::string ver = "v4.4.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -8329,18 +8750,23 @@ private:
              "Envie sua nota e dicas de melhoria.", "Share your rating & improvement tips.",
              "- Avaliação de 1 a 5 estrelas", "- 1 to 5 star satisfaction rating",
              "- Dicas de melhoria & bugs", "- Improvement tips & bug reports",
-             "- Salvo no SD + Webhook opcional", "- Saved on SD + optional Webhook", "★"}
+             "- Exige Login na conta HajinTV", "- Requires HajinTV account login", "★"},
+            {"Conta & Admin 🛡", "Account & Admin 🛡",
+             "Login, Cadastro e Painel de Moderação.", "Sign In, Register & Admin Moderation.",
+             "- Cadastro/Login p/ comentar séries", "- Sign in to comment on series",
+             "- Verificação de palavrões & denúncias", "- Profanity & report verification",
+             "- Tags, avisos, suspensão e banimento", "- Tags, warnings, mute days & ban", "🛡"}
         };
 
-        // 9 Clean Rounded Menu Rows (with Amazing 3D Spatial Perspective Stack when Futurista 3D is active!)
+        // 10 Clean Rounded Menu Rows (with Amazing 3D Spatial Perspective Stack when Futurista 3D is active!)
         bool is3DMenu = (g_themePreset == 9);
         for (int i = 0; i < NUM_MENU_ITEMS; ++i) {
             int dist = std::abs(i - menuSelectedIdx_);
             int pop3D = is3DMenu ? (dist == 0 ? -16 : std::min(14, dist * 4)) : 0;
-            int ry = 84 + i * 59;
+            int ry = 80 + i * 54;
             int rx = drawerX + 22 + pop3D;
             int rw = drawerW - 44 - (is3DMenu ? std::max(0, pop3D) : 0);
-            int rh = 51;
+            int rh = 47;
             bool sel = (i == menuSelectedIdx_);
             bool isCurrent = (menuItemTab(i) == currentTab_);
 
@@ -8479,8 +8905,200 @@ private:
             renderUpdatesTab(now);
         } else if (currentTab_ == AppTab::WhatsNew) {
             renderWhatsNewTab(now);
+        } else if (currentTab_ == AppTab::Account) {
+            renderAccountAdminTab(now);
         }
         renderSlideOutMenu(now);
+    }
+
+    // =========================================================================
+    // AUTH MODAL (Login / Cadastro / Acesso Exclusivo Admin) & SPOILER WARNING
+    // =========================================================================
+    void renderAuthModal(Uint32 now) {
+        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, SDL_Color{0, 0, 0, 178});
+        int mw = 560, mh = 430;
+        int mx = (SCREEN_W - mw) / 2, my = (SCREEN_H - mh) / 2;
+        drawSoftCardShadow(renderer_, mx, my, mw, mh, 24);
+        fillRoundedRect(renderer_, mx, my, mw, mh, 24, COL_SURFACE);
+        strokeRoundedRect(renderer_, mx, my, mw, mh, 24, accent_);
+
+        const char* modeTitles[3] = {tr("Entrar (Login)", "Sign In"), tr("Criar Conta", "Register"), tr("🛡 Login Admin", "🛡 Admin Login")};
+        for (int m = 0; m < 3; ++m) {
+            int tx = mx + 24 + m * 172;
+            bool act = (authMode_ == m);
+            fillRoundedRect(renderer_, tx, my + 22, 164, 34, 17, act ? (m == 2 ? COL_LIVE_RED : accent_) : COL_PANEL);
+            text_.draw(text_.small(), modeTitles[m], tx + 82, my + 30, act ? COL_WHITE : COL_TEXT_MUTED, 152, true);
+        }
+        text_.draw(text_.small(), tr("[ZL/ZR] Alternar aba   •   Padrão Admin: admin / hajin2026",
+                                     "[ZL/ZR] Switch mode   •   Default Admin: admin / hajin2026"),
+                   mx + mw / 2, my + 68, COL_TEXT_DIM, mw - 40, true);
+
+        double pulse = uiPulse(now, 220.0);
+        auto drawField = [&](int row, int fy, const char* lbl, const std::string& val, bool isPass) {
+            bool foc = (authRow_ == row);
+            fillRoundedRect(renderer_, mx + 32, fy, mw - 64, 58, 14, COL_PANEL);
+            if (foc) drawFocusEffect(renderer_, mx + 32, fy, mw - 64, 58, 14, accent_, accentBright_, pulse);
+            else strokeRoundedRect(renderer_, mx + 32, fy, mw - 64, 58, 14, COL_BORDER);
+            text_.draw(text_.small(), lbl, mx + 48, fy + 8, accentBright_);
+            std::string disp = val.empty() ? tr("Aperte [A] para digitar...", "Press [A] to type...")
+                                           : (isPass ? std::string(val.size(), '*') : val);
+            text_.draw(text_.body(), disp, mx + 48, fy + 28, val.empty() ? COL_TEXT_DIM : COL_TEXT, mw - 104);
+        };
+        drawField(0, my + 102, tr("USUÁRIO", "USERNAME"), authUserDraft_, false);
+        drawField(1, my + 174, tr("SENHA", "PASSWORD"), authPassDraft_, true);
+        int btnRow = 2;
+        int btnY = my + 264;
+        if (authMode_ == 1) {
+            drawField(2, my + 246, tr("E-MAIL (OPCIONAL)", "EMAIL (OPTIONAL)"), authEmailDraft_, false);
+            btnRow = 3;
+            btnY = my + 326;
+        }
+        bool subFoc = (authRow_ == btnRow);
+        fillRoundedRect(renderer_, mx + 32, btnY, mw - 64, 50, 25, authMode_ == 2 ? COL_LIVE_RED : accent_);
+        if (subFoc) drawFocusEffect(renderer_, mx + 32, btnY, mw - 64, 50, 25, accent_, accentBright_, pulse);
+        text_.draw(text_.body(),
+                   authMode_ == 1 ? tr("[A] Criar Conta e Entrar", "[A] Register & Sign In")
+                                  : (authMode_ == 2 ? tr("[A] Entrar no Painel Admin", "[A] Enter Admin Panel")
+                                                    : tr("[A] Entrar na Conta", "[A] Sign In")),
+                   mx + mw / 2, btnY + 13, COL_WHITE, 0, true);
+        text_.draw(text_.small(), tr("[A] Digitar / Confirmar   •   [B] Cancelar", "[A] Type / Confirm   •   [B] Cancel"),
+                   mx + mw / 2, my + mh - 28, COL_TEXT_DIM, 0, true);
+    }
+
+    void renderSpoilerConfirmModal(Uint32 /*now*/) {
+        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, SDL_Color{0, 0, 0, 188});
+        int mw = 540, mh = 240;
+        int mx = (SCREEN_W - mw) / 2, my = (SCREEN_H - mh) / 2;
+        drawSoftCardShadow(renderer_, mx, my, mw, mh, 24);
+        fillRoundedRect(renderer_, mx, my, mw, mh, 24, COL_SURFACE);
+        strokeRoundedRect(renderer_, mx, my, mw, mh, 24, COL_GOLD);
+        text_.draw(text_.heading(), tr("⚠ ATENÇÃO: CONTÉM SPOILER!", "⚠ WARNING: CONTAINS SPOILER!"),
+                   mx + mw / 2, my + 28, COL_GOLD, mw - 40, true);
+        drawWrappedText(text_.body(),
+                        tr("Este comentário ou trecho embaçado foi marcado como SPOILER desta série. Deseja revelar mesmo assim?",
+                           "This blurred comment or section is marked as a SPOILER. Do you want to reveal it?"),
+                        mx + 34, my + 74, mw - 68, 26, 3, COL_TEXT_MUTED);
+        fillRoundedRect(renderer_, mx + 36, my + 162, 224, 48, 24, accent_);
+        text_.draw(text_.body(), tr("[A] Ver Spoiler", "[A] Show Spoiler"), mx + 148, my + 174, COL_WHITE, 0, true);
+        fillRoundedRect(renderer_, mx + 280, my + 162, 224, 48, 24, COL_PANEL);
+        strokeRoundedRect(renderer_, mx + 280, my + 162, 224, 48, 24, COL_BORDER);
+        text_.draw(text_.body(), tr("[B] Cancelar", "[B] Cancel"), mx + 392, my + 174, COL_TEXT, 0, true);
+    }
+
+    void renderAccountAdminTab(Uint32 now) {
+        double pulse = uiPulse(now, 230.0);
+        if (loggedInUserIdx_ < 0 || loggedInUserIdx_ >= static_cast<int>(users_.size())) {
+            int cx = 240, cy = 140, cw = 800, ch = 420;
+            drawSoftCardShadow(renderer_, cx, cy, cw, ch, 24);
+            fillRoundedRect(renderer_, cx, cy, cw, ch, 24, COL_SURFACE);
+            strokeRoundedRect(renderer_, cx, cy, cw, ch, 24, COL_BORDER);
+            text_.draw(text_.hero(), tr("Conta & Comunidade HajinTV", "HajinTV Account & Community"), cx + cw / 2, cy + 44, COL_TEXT, 0, true);
+            drawWrappedText(text_.body(),
+                            tr("Crie seu cadastro ou faça login para comentar nas séries (com marcação de spoiler parcial ||trecho||) e enviar dicas na aba Feedback & Melhorias!",
+                               "Register or sign in to comment on series (with partial ||spoiler|| tags) and send tips in Feedback!"),
+                            cx + 60, cy + 106, cw - 120, 28, 3, COL_TEXT_MUTED);
+            fillRoundedRect(renderer_, cx + 60, cy + 220, 210, 52, 26, accent_);
+            text_.draw(text_.body(), tr("[A] Entrar (Login)", "[A] Sign In"), cx + 165, cy + 234, COL_WHITE, 0, true);
+            fillRoundedRect(renderer_, cx + 295, cy + 220, 210, 52, 26, COL_PANEL);
+            strokeRoundedRect(renderer_, cx + 295, cy + 220, 210, 52, 26, accent_);
+            text_.draw(text_.body(), tr("[Y] Criar Conta", "[Y] Register"), cx + 400, cy + 234, COL_TEXT, 0, true);
+            fillRoundedRect(renderer_, cx + 530, cy + 220, 210, 52, 26, SDL_Color{180, 24, 34, 255});
+            text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
+            text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
+                       cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.4.0");
+            return;
+        }
+
+        const auto& me = users_[loggedInUserIdx_];
+        if (!me.isAdmin) {
+            int cx = 240, cy = 136, cw = 800, ch = 430;
+            drawSoftCardShadow(renderer_, cx, cy, cw, ch, 24);
+            fillRoundedRect(renderer_, cx, cy, cw, ch, 24, COL_SURFACE);
+            text_.draw(text_.hero(), std::string("👤 ") + me.username, cx + 44, cy + 36, COL_TEXT);
+            if (!me.tag.empty()) {
+                int bx = cx + 44;
+                drawBadge(renderer_, text_, me.tag, bx, cy + 92, accent_, COL_WHITE, bx);
+            }
+            int daysLeft = 0;
+            bool blocked = hajin::isUserBlockedFromComments(me, static_cast<int64_t>(std::time(nullptr)), daysLeft);
+            std::string stTxt = !blocked ? tr("Status: ✓ Ativo (pode comentar e assistir)", "Status: ✓ Active (can comment & watch)")
+                                         : (me.commentBanned ? tr("Status: 🚫 Banido dos comentários (apenas assiste)", "Status: 🚫 Banned from comments (watch only)")
+                                                             : (std::string(tr("Status: ⏳ Suspenso dos comentários por ", "Status: ⏳ Muted for ")) +
+                                                                std::to_string(daysLeft) + tr(" dia(s) (assiste normalmente)", " day(s) (watch only)")));
+            text_.draw(text_.body(), stTxt, cx + 44, cy + 136, blocked ? COL_LIVE_RED : COL_GREEN);
+            if (!me.warningMsg.empty()) {
+                fillRoundedRect(renderer_, cx + 44, cy + 188, cw - 88, 76, 14, SDL_Color{82, 54, 14, 230});
+                text_.draw(text_.small(), tr("⚠ AVISO DO ADMINISTRADOR:", "⚠ ADMIN WARNING:"), cx + 62, cy + 198, COL_GOLD);
+                text_.draw(text_.body(), me.warningMsg, cx + 62, cy + 224, COL_WHITE, cw - 124);
+            }
+            fillRoundedRect(renderer_, cx + 44, cy + 318, 220, 48, 24, COL_PANEL);
+            text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
+            fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
+            text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.4.0");
+            return;
+        }
+
+        // EXCLUSIVE ADMIN MODERATION PANEL
+        text_.draw(text_.hero(), tr("🛡 Painel de Verificação & Moderação (Admin)", "🛡 Admin Verification & Moderation Panel"), 32, 86, COL_TEXT);
+        fillRoundedRect(renderer_, 32, 134, 290, 34, 17, adminTab_ == 0 ? accent_ : COL_PANEL);
+        text_.draw(text_.small(), tr("Fila de Verificação & Comentários", "Verification Queue & Comments"), 177, 142, adminTab_ == 0 ? COL_WHITE : COL_TEXT_MUTED, 0, true);
+        fillRoundedRect(renderer_, 334, 134, 270, 34, 17, adminTab_ == 1 ? accent_ : COL_PANEL);
+        text_.draw(text_.small(), tr("Usuários, Penalidades & Ban", "Users, Penalties & Bans"), 469, 142, adminTab_ == 1 ? COL_WHITE : COL_TEXT_MUTED, 0, true);
+
+        if (adminTab_ == 0) {
+            int maxShow = 6;
+            int start = std::max(0, adminSelectedIdx_ - 2);
+            for (int row = 0; row < maxShow && start + row < static_cast<int>(comments_.size()); ++row) {
+                int idx = start + row;
+                const auto& cm = comments_[idx];
+                bool sel = (idx == adminSelectedIdx_);
+                int ry = 182 + row * 78;
+                fillRoundedRect(renderer_, 32, ry, SCREEN_W - 64, 70, 14, sel ? COL_CARD_FOCUS : COL_SURFACE);
+                if (sel) drawFocusEffect(renderer_, 32, ry, SCREEN_W - 64, 70, 14, accent_, accentBright_, pulse);
+                else strokeRoundedRect(renderer_, 32, ry, SCREEN_W - 64, 70, 14, COL_BORDER);
+                int bx = 48;
+                if (cm.flaggedProfanity) drawBadge(renderer_, text_, "⚠ PALAVRÃO: " + cm.flaggedWord, bx, ry + 10, COL_LIVE_RED, COL_WHITE, bx);
+                if (cm.pendingReview) drawBadge(renderer_, text_, "VERIFICAÇÃO", bx, ry + 10, COL_GOLD, SDL_Color{16, 14, 10, 255}, bx);
+                if (cm.wholeSpoiler) drawBadge(renderer_, text_, "SPOILER", bx, ry + 10, SDL_Color{138, 76, 255, 255}, COL_WHITE, bx);
+                if (!cm.tag.empty()) drawBadge(renderer_, text_, cm.tag, bx, ry + 10, accent_, COL_WHITE, bx);
+                text_.draw(text_.small(), cm.author + "  •  " + cm.seriesKey, bx + 8, ry + 12, COL_TEXT_MUTED, 460);
+                text_.draw(text_.body(), cm.text, 48, ry + 38, COL_TEXT, SCREEN_W - 110);
+            }
+            if (comments_.empty()) {
+                text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
+            }
+            renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.4.0");
+        } else {
+            int maxShow = 6;
+            int start = std::max(0, adminSelectedIdx_ - 2);
+            int64_t nowU = static_cast<int64_t>(std::time(nullptr));
+            for (int row = 0; row < maxShow && start + row < static_cast<int>(users_.size()); ++row) {
+                int idx = start + row;
+                const auto& u = users_[idx];
+                bool sel = (idx == adminSelectedIdx_);
+                int ry = 182 + row * 78;
+                fillRoundedRect(renderer_, 32, ry, SCREEN_W - 64, 70, 14, sel ? COL_CARD_FOCUS : COL_SURFACE);
+                if (sel) drawFocusEffect(renderer_, 32, ry, SCREEN_W - 64, 70, 14, accent_, accentBright_, pulse);
+                else strokeRoundedRect(renderer_, 32, ry, SCREEN_W - 64, 70, 14, COL_BORDER);
+                int daysLeft = 0;
+                bool blk = hajin::isUserBlockedFromComments(u, nowU, daysLeft);
+                int bx = 48;
+                text_.draw(text_.heading(), u.username, bx, ry + 10, COL_TEXT);
+                bx += text_.measureWidth(text_.heading(), u.username) + 16;
+                if (!u.tag.empty()) drawBadge(renderer_, text_, u.tag, bx, ry + 12, accent_, COL_WHITE, bx);
+                if (u.commentBanned) drawBadge(renderer_, text_, "🚫 BANIDO COMENTÁRIOS", bx, ry + 12, COL_LIVE_RED, COL_WHITE, bx);
+                else if (blk) drawBadge(renderer_, text_, "⏳ SUSPENSO " + std::to_string(daysLeft) + "D", bx, ry + 12, COL_GOLD, SDL_Color{16, 14, 10, 255}, bx);
+                else drawBadge(renderer_, text_, "✓ ATIVO", bx, ry + 12, COL_GREEN, COL_WHITE, bx);
+                std::string sub = u.warningMsg.empty() ? (u.email.empty() ? tr("Sem avisos.", "No warnings.") : u.email)
+                                                       : (std::string("⚠ Aviso: ") + u.warningMsg);
+                text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
+            }
+            renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.4.0");
+        }
     }
 
     // Interactive Rating, Suggestions & Feedback Tab ("Avaliar")
@@ -8740,7 +9358,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.3.0");
+            "HajinTV v4.4.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -9037,7 +9655,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.3.0");
+            "HajinTV v4.4.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -9095,7 +9713,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.3.0");
+                         "HajinTV v4.4.0");
             return;
         }
 
@@ -9215,7 +9833,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.3.0");
+                     "HajinTV v4.4.0");
     }
 
     // =========================================================================
@@ -9664,7 +10282,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v4.3.0");
+                     "HajinTV v4.4.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -9946,7 +10564,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.3.0");
+                         "HajinTV v4.4.0");
             return;
         }
 
@@ -10176,7 +10794,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.3.0");
+                         "HajinTV v4.4.0");
             return;
         }
 
@@ -10746,7 +11364,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.3.0");
+                     "HajinTV v4.4.0");
     }
 
     void renderHistoryTab() {
@@ -10892,7 +11510,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.3.0");
+                     "HajinTV v4.4.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -11450,7 +12068,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.3.0");
+                         "HajinTV v4.4.0");
             return;
         }
 
@@ -11500,7 +12118,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.3.0");
+                         "HajinTV v4.4.0");
             return;
         }
 
@@ -11561,7 +12179,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.3.0");
+                         "HajinTV v4.4.0");
             return;
         }
 
@@ -11617,7 +12235,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.3.0");
+                     "HajinTV v4.4.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -11918,6 +12536,90 @@ private:
                              : tr("☆ Favoritar Série [Y]", "☆ Favorite Series [Y]"),
                    419 + heroSlideX, 249, seriesFav ? COL_GOLD : COL_TEXT, 0, true);
 
+        // Comments toggle button right next to Favorite button!
+        int commCount = 0;
+        bool isAdmUser = (loggedInUserIdx_ >= 0 && loggedInUserIdx_ < static_cast<int>(users_.size()) && users_[loggedInUserIdx_].isAdmin);
+        for (const auto& cm : comments_) {
+            if (cm.seriesKey == sg.name && (!cm.pendingReview || isAdmUser)) ++commCount;
+        }
+        fillRoundedRect(renderer_, 550 + heroSlideX, 236, 246, 48, 24, seriesShowComments_ ? accent_ : COL_PANEL);
+        strokeRoundedRect(renderer_, 550 + heroSlideX, 236, 246, 48, 24, accent_);
+        text_.draw(text_.body(),
+                   std::string(tr("💬 Comentários (", "💬 Comments (")) + std::to_string(commCount) + ") [ZR]",
+                   673 + heroSlideX, 249, seriesShowComments_ ? COL_WHITE : COL_TEXT, 230, true);
+
+        if (seriesShowComments_) {
+            fillRect(renderer_, 0, 304, SCREEN_W, SCREEN_H - 304, COL_BG);
+            text_.draw(text_.heading(), tr("Comentários da Série (use ||trecho|| p/ Spoiler parcial)",
+                                           "Series Comments (use ||part|| for partial Spoiler)"),
+                       28, 318, COL_TEXT);
+            fillRoundedRect(renderer_, SCREEN_W - 280, 314, 252, 38, 19, accent_);
+            text_.draw(text_.small(), tr("[Y] + Novo Comentário", "[Y] + New Comment"),
+                       SCREEN_W - 154, 323, COL_WHITE, 0, true);
+
+            std::vector<size_t> vis;
+            for (size_t i = 0; i < comments_.size(); ++i) {
+                if (comments_[i].seriesKey == sg.name && (!comments_[i].pendingReview || isAdmUser)) vis.push_back(i);
+            }
+            if (vis.empty()) {
+                text_.draw(text_.body(), tr("Nenhum comentário ainda. Aperte [Y] (ou [A]) para ser o primeiro!",
+                                            "No comments yet. Press [Y] (or [A]) to be the first!"),
+                           SCREEN_W / 2, 460, COL_TEXT_DIM, 0, true);
+            } else {
+                int start = std::max(0, seriesCommentIdx_ - 1);
+                for (int r = 0; r < 3 && start + r < static_cast<int>(vis.size()); ++r) {
+                    const auto& cm = comments_[vis[start + r]];
+                    bool sel = (start + r == seriesCommentIdx_);
+                    int ry = 368 + r * 100;
+                    fillRoundedRect(renderer_, 28, ry, SCREEN_W - 56, 90, 16, sel ? COL_CARD_FOCUS : COL_SURFACE);
+                    strokeRoundedRect(renderer_, 28, ry, SCREEN_W - 56, 90, 16, sel ? accent_ : COL_BORDER);
+                    int bx = 44;
+                    text_.draw(text_.small(), cm.author, bx, ry + 10, accentBright_);
+                    bx += text_.measureWidth(text_.small(), cm.author) + 12;
+                    if (const auto* au = findAccountByName(cm.author)) {
+                        if (!au->tag.empty()) drawBadge(renderer_, text_, au->tag, bx, ry + 8, accentSoft_, accentBright_, bx);
+                    }
+                    if (!cm.tag.empty()) drawBadge(renderer_, text_, cm.tag, bx, ry + 8, accent_, COL_WHITE, bx);
+                    bool revealed = (revealedSpoilers_.find(cm.id) != revealedSpoilers_.end());
+                    bool hasPart = hajin::commentHasPartialSpoiler(cm.text);
+                    if (cm.wholeSpoiler && !revealed) {
+                        fillRoundedRect(renderer_, 44, ry + 34, 520, 26, 8, COL_PANEL);
+                        text_.draw(text_.small(), tr("▓▓▓ SPOILER EMBAÇADO — Aperte [A] para ver aviso ▓▓▓",
+                                                     "▓▓▓ BLURRED SPOILER — Press [A] to confirm ▓▓▓"),
+                                   56, ry + 39, COL_GOLD);
+                    } else if (hasPart && !revealed) {
+                        auto segs = hajin::parseSpoilerSegments(cm.text);
+                        int txCursor = 44;
+                        for (const auto& sgPart : segs) {
+                            if (sgPart.isSpoiler) {
+                                std::string mask = tr("[▓▓ SPOILER [A] ▓▓]", "[▓▓ SPOILER [A] ▓▓]");
+                                int mw = text_.measureWidth(text_.small(), mask) + 14;
+                                fillRoundedRect(renderer_, txCursor, ry + 34, mw, 24, 6, SDL_Color{76, 56, 18, 220});
+                                text_.draw(text_.small(), mask, txCursor + 7, ry + 38, COL_GOLD);
+                                txCursor += mw + 6;
+                            } else {
+                                text_.draw(text_.small(), sgPart.text, txCursor, ry + 38, COL_TEXT, SCREEN_W - txCursor - 56);
+                                txCursor += text_.measureWidth(text_.small(), sgPart.text) + 4;
+                            }
+                            if (txCursor > SCREEN_W - 140) break;
+                        }
+                    } else {
+                        std::string cleanTxt = cm.text;
+                        size_t p = 0;
+                        while ((p = cleanTxt.find("||", p)) != std::string::npos) cleanTxt.erase(p, 2);
+                        text_.draw(text_.body(), cleanTxt, 44, ry + 34, COL_TEXT, SCREEN_W - 92);
+                    }
+                    // Bottom Report Spoiler & Report Abuse actions right under every comment!
+                    text_.draw(text_.small(), tr("[X] 🙈 Denunciar Spoiler    •    [-] 🚩 Denunciar    •    [A] Ver Spoiler",
+                                                 "[X] 🙈 Report Spoiler    •    [-] 🚩 Report    •    [A] Reveal Spoiler"),
+                               44, ry + 66, COL_TEXT_DIM);
+                }
+            }
+            renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.4.0");
+            return;
+        }
+
         // Season Selector Pills
         fillRect(renderer_, 0, 304, SCREEN_W, 74, COL_BG);
         text_.draw(text_.small(), tr("EPISÓDIOS", "EPISODES"), 28, 314, COL_TEXT_DIM);
@@ -12202,7 +12904,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.3.0");
+                     "HajinTV v4.4.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -12826,7 +13528,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v4.3.0");
+                     "HajinTV v4.4.0");
     }
 
     // =========================================================================
@@ -12944,7 +13646,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v4.3.0");
+                     "HajinTV v4.4.0");
     }
 
     void renderLoadingOverlay(Uint32 now) {
@@ -13021,6 +13723,25 @@ private:
     SDL_Texture* layoutVisionHeroTex_ = nullptr;
     int designLayoutCursor_ = 0;
     int customLayoutIdx_ = 0;
+
+    // Community, Accounts, Comments, Spoiler Confirmation & Admin Moderation State (v4.4.0)
+    std::vector<hajin::UserAccount> users_;
+    std::vector<hajin::SeriesComment> comments_;
+    std::unordered_set<int64_t> revealedSpoilers_;
+    int64_t nextCommentId_ = 1001;
+    int loggedInUserIdx_ = -1;
+    bool authModalOpen_ = false;
+    int authMode_ = 0; // 0=Login, 1=Register, 2=Admin Login
+    int authRow_ = 0;
+    std::string authUserDraft_;
+    std::string authPassDraft_;
+    std::string authEmailDraft_;
+    int64_t spoilerConfirmCommentId_ = 0;
+    bool seriesShowComments_ = false;
+    int seriesCommentIdx_ = 0;
+    int adminTab_ = 0; // 0=Verification/Comments, 1=Users/Penalties/Ban
+    int adminSelectedIdx_ = 0;
+    int adminPenaltyStep_ = 0;
 
     std::unordered_set<std::string> favorites_;
     std::vector<FavoriteItem> favoriteItems_;
