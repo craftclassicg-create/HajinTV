@@ -8199,57 +8199,7 @@ private:
 
         // LEFT FLOATING PREVIEW CARD beside the drawer (or FULL Matcha Aris Character Board when themePreset == 10!)
         if (t > 0.25) {
-            if (g_themePreset == 0) {
-            // LIVE NEUMORPHIC UI ELEMENTS SHOWCASE (EXACT recreation of all 9 elements from the reference kit!)
-            text_.draw(text_.body(), tr("NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE",
-                                        "NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE"),
-                       pvX + 18, pvY + 10, COL_TEXT);
-            double demoAnim = 0.5 + 0.35 * std::sin(static_cast<double>(now) / 900.0);
-
-            // 1. 3D Rotary Knob with dot arc (left)
-            drawNeuKnob(renderer_, pvX + 68, pvY + 84, 30, demoAnim, accent_);
-            text_.draw(text_.small(), "KNOB", pvX + 68, pvY + 132, COL_TEXT_DIM, 0, true);
-
-            // 2. Toggle OFF + Toggle ON + Home Icon Button (top-mid)
-            drawNeuToggle(renderer_, pvX + 136, pvY + 52, 74, 34, false, accent_);
-            text_.draw(text_.small(), "OFF", pvX + 173, pvY + 91, COL_TEXT_DIM, 0, true);
-            drawNeuToggle(renderer_, pvX + 226, pvY + 52, 74, 34, true, accent_);
-            text_.draw(text_.small(), "ON", pvX + 263, pvY + 91, accentBright_, 0, true);
-            drawNeuRaisedBox(renderer_, pvX + 318, pvY + 46, 46, 46, 13, COL_SURFACE);
-            drawGridIcon(renderer_, pvX + 341, pvY + 69, COL_TEXT);
-
-            // 3. Horizontal Slider (bottom-left-mid)
-            drawNeuSlider(renderer_, pvX + 136, pvY + 128, 228, 12, demoAnim, accent_);
-            text_.draw(text_.small(), "SLIDER", pvX + 250, pvY + 150, COL_TEXT_DIM, 0, true);
-
-            // 4. Primary Button (Periwinkle Blue) + Secondary Button (Matte Clay)
-            drawNeuRaisedBox(renderer_, pvX + 388, pvY + 46, 138, 44, 14, accent_);
-            text_.draw(text_.body(), "Primary", pvX + 457, pvY + 57, COL_WHITE, 0, true);
-            drawNeuRaisedBox(renderer_, pvX + 542, pvY + 46, 138, 44, 14, COL_SURFACE);
-            text_.draw(text_.body(), "Secondary", pvX + 611, pvY + 57, COL_TEXT, 0, true);
-
-            // 5. Bottom Row: Heart Circle Button + Concave Search Bar + Checkbox ✓
-            drawNeuCircleRaised(renderer_, pvX + 412, pvY + 134, 22, COL_SURFACE);
-            drawHeartIcon(renderer_, pvX + 412, pvY + 134, COL_TEXT_MUTED);
-            drawNeuInsetBox(renderer_, pvX + 450, pvY + 114, 170, 40, 14, COL_PANEL);
-            drawSearchIcon(renderer_, pvX + 468, pvY + 133, 6, COL_TEXT_DIM);
-            text_.draw(text_.small(), "Search...", pvX + 484, pvY + 125, COL_TEXT_DIM);
-            drawNeuCheckbox(renderer_, pvX + 636, pvY + 114, 42, true, accent_);
-
-            // 6. Right Card Element with 3 Bars Icon
-            int ceX = pvX + 700, ceY = pvY + 46, ceW = pvW - 718, ceH = 114;
-            drawNeuRaisedBox(renderer_, ceX, ceY, ceW, ceH, 18, COL_SURFACE);
-            drawNeuCardBarsIcon(renderer_, ceX + ceW / 2, ceY + 38, COL_TEXT_MUTED);
-            text_.draw(text_.small(), "Card Element", ceX + ceW / 2, ceY + 64, COL_TEXT, ceW - 14, true);
-            text_.draw(text_.small(), "Clean • Modern", ceX + ceW / 2, ceY + 86, COL_TEXT_DIM, ceW - 14, true);
-
-            renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
-                            "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.2.0");
-            return;
-        }
-
-        if (g_themePreset == 10) {
+            if (g_themePreset == 10) {
                 int boardSz = 446;
                 int bx = drawerX - boardSz - 28;
                 int by = 114;
@@ -9103,57 +9053,7 @@ private:
                                           : ((hr >= 12 && hr < 18) ? tr("Boa tarde, ", "Good Afternoon, ")
                                                                    : tr("Boa noite, ", "Good Evening, "));
             std::string greetLine = std::string(todGreeting) + displaySwitchUsername();
-            if (g_themePreset == 0) {
-            // LIVE NEUMORPHIC UI ELEMENTS SHOWCASE (EXACT recreation of all 9 elements from the reference kit!)
-            text_.draw(text_.body(), tr("NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE",
-                                        "NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE"),
-                       pvX + 18, pvY + 10, COL_TEXT);
-            double demoAnim = 0.5 + 0.35 * std::sin(static_cast<double>(now) / 900.0);
-
-            // 1. 3D Rotary Knob with dot arc (left)
-            drawNeuKnob(renderer_, pvX + 68, pvY + 84, 30, demoAnim, accent_);
-            text_.draw(text_.small(), "KNOB", pvX + 68, pvY + 132, COL_TEXT_DIM, 0, true);
-
-            // 2. Toggle OFF + Toggle ON + Home Icon Button (top-mid)
-            drawNeuToggle(renderer_, pvX + 136, pvY + 52, 74, 34, false, accent_);
-            text_.draw(text_.small(), "OFF", pvX + 173, pvY + 91, COL_TEXT_DIM, 0, true);
-            drawNeuToggle(renderer_, pvX + 226, pvY + 52, 74, 34, true, accent_);
-            text_.draw(text_.small(), "ON", pvX + 263, pvY + 91, accentBright_, 0, true);
-            drawNeuRaisedBox(renderer_, pvX + 318, pvY + 46, 46, 46, 13, COL_SURFACE);
-            drawGridIcon(renderer_, pvX + 341, pvY + 69, COL_TEXT);
-
-            // 3. Horizontal Slider (bottom-left-mid)
-            drawNeuSlider(renderer_, pvX + 136, pvY + 128, 228, 12, demoAnim, accent_);
-            text_.draw(text_.small(), "SLIDER", pvX + 250, pvY + 150, COL_TEXT_DIM, 0, true);
-
-            // 4. Primary Button (Periwinkle Blue) + Secondary Button (Matte Clay)
-            drawNeuRaisedBox(renderer_, pvX + 388, pvY + 46, 138, 44, 14, accent_);
-            text_.draw(text_.body(), "Primary", pvX + 457, pvY + 57, COL_WHITE, 0, true);
-            drawNeuRaisedBox(renderer_, pvX + 542, pvY + 46, 138, 44, 14, COL_SURFACE);
-            text_.draw(text_.body(), "Secondary", pvX + 611, pvY + 57, COL_TEXT, 0, true);
-
-            // 5. Bottom Row: Heart Circle Button + Concave Search Bar + Checkbox ✓
-            drawNeuCircleRaised(renderer_, pvX + 412, pvY + 134, 22, COL_SURFACE);
-            drawHeartIcon(renderer_, pvX + 412, pvY + 134, COL_TEXT_MUTED);
-            drawNeuInsetBox(renderer_, pvX + 450, pvY + 114, 170, 40, 14, COL_PANEL);
-            drawSearchIcon(renderer_, pvX + 468, pvY + 133, 6, COL_TEXT_DIM);
-            text_.draw(text_.small(), "Search...", pvX + 484, pvY + 125, COL_TEXT_DIM);
-            drawNeuCheckbox(renderer_, pvX + 636, pvY + 114, 42, true, accent_);
-
-            // 6. Right Card Element with 3 Bars Icon
-            int ceX = pvX + 700, ceY = pvY + 46, ceW = pvW - 718, ceH = 114;
-            drawNeuRaisedBox(renderer_, ceX, ceY, ceW, ceH, 18, COL_SURFACE);
-            drawNeuCardBarsIcon(renderer_, ceX + ceW / 2, ceY + 38, COL_TEXT_MUTED);
-            text_.draw(text_.small(), "Card Element", ceX + ceW / 2, ceY + 64, COL_TEXT, ceW - 14, true);
-            text_.draw(text_.small(), "Clean • Modern", ceX + ceW / 2, ceY + 86, COL_TEXT_DIM, ceW - 14, true);
-
-            renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
-                            "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.2.0");
-            return;
-        }
-
-        if (g_themePreset == 10) {
+            if (g_themePreset == 10) {
                 ensureArisAssetsLoaded();
                 int gw = std::clamp(text_.measureWidth(text_.small(), greetLine) + 178, 286, 420);
                 int gx = SCREEN_W - 28 - gw;
