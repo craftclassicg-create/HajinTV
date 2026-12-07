@@ -125,6 +125,28 @@ constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
      {16, 184, 200, 255}, {0, 152, 218, 255}}
 };
 
+struct UiLayoutSpec {
+    const char* namePt;
+    const char* nameEn;
+    const char* subPt;
+    const char* subEn;
+    SDL_Color colA;
+    SDL_Color colB;
+};
+
+constexpr int NUM_UI_LAYOUTS = 9;
+constexpr UiLayoutSpec UI_LAYOUTS[NUM_UI_LAYOUTS] = {
+    {"Padrão Neumórfico ★", "Neumorphic Default ★", "Vitrine 3D + Argila 3D", "3D Showcase + Soft Clay", {232, 236, 242, 255}, {127, 168, 248, 255}},
+    {"Vision AnimeHub",     "Vision AnimeHub",      "Vidro Vision Pro + Top 10", "Vision Pro Glass + Top 10", {52, 42, 38, 255}, {138, 92, 246, 255}},
+    {"Spatial Cinema Pro",  "Spatial Cinema Pro",   "Janelas Duplas + Trending", "Dual Glass + Trending", {16, 18, 24, 255}, {229, 9, 20, 255}},
+    {"ColorSplit 4-Cols",   "ColorSplit 4-Cols",    "4 Colunas Cor Expansíveis", "4 Bold Color Accordion", {11, 99, 184, 255}, {246, 198, 39, 255}},
+    {"Horizonte Expedição", "Horizon Expedition",   "Aurora + Cards + Telemetria", "Aurora + Translucent Cards", {28, 38, 82, 255}, {246, 178, 122, 255}},
+    {"Lâminas Anime Slash", "Anime Slash Blades",   "5 Lâminas Diagonais Anime", "5 Diagonal Anime Blades", {242, 243, 246, 255}, {36, 40, 56, 255}},
+    {"Pastel Accordion",    "Pastel Accordion",     "4 Colunas Pastel Expansão", "4 Pastel Expand Columns", {141, 165, 196, 255}, {242, 172, 168, 255}},
+    {"Poster Magazine",     "Poster Magazine",      "Palco Preto + Capas Bold", "Black Stage + Bold Covers", {8, 8, 12, 255}, {230, 36, 41, 255}},
+    {"Cinema Glow 3D",      "Cinema Glow 3D",       "Brilho Ambiente + Nota ★", "Ambient Glow + Rating ★", {14, 10, 16, 255}, {214, 38, 52, 255}}
+};
+
 struct WelcomeStyleSpec {
     const char* namePt;
     const char* nameEn;
@@ -1665,6 +1687,37 @@ void drawNeuCardBarsIcon(SDL_Renderer* r, int cx, int cy, SDL_Color col) {
     fillRoundedRect(r, cx + 6,  cy - 10, 5, 22, 2, col);
 }
 
+// Fast 60 FPS Diagonal Slanted Blade Renderer (Duet Night Abyss Anime Slash Layout!)
+void drawSlantedBlade(SDL_Renderer* r, SDL_Texture* tex, int xTop, int y, int w, int h,
+                      int slantPx, SDL_Color fallbackCol, SDL_Color borderCol) {
+    if (w <= 2 || h <= 2) return;
+    int texW = 0, texH = 0;
+    if (tex) SDL_QueryTexture(tex, nullptr, nullptr, &texW, &texH);
+    const int bands = 32;
+    for (int b = 0; b < bands; ++b) {
+        int by0 = y + (b * h) / bands;
+        int by1 = y + ((b + 1) * h) / bands;
+        int bh = std::max(1, by1 - by0);
+        int bx = xTop - (b * slantPx) / bands;
+        SDL_Rect dst{bx, by0, w, bh};
+        if (tex && texW > 0 && texH > 0) {
+            int sy0 = (b * texH) / bands;
+            int sy1 = ((b + 1) * texH) / bands;
+            SDL_Rect src{0, sy0, texW, std::max(1, sy1 - sy0)};
+            SDL_RenderCopy(r, tex, &src, &dst);
+        } else {
+            SDL_SetRenderDrawColor(r, fallbackCol.r, fallbackCol.g, fallbackCol.b, fallbackCol.a);
+            SDL_RenderFillRect(r, &dst);
+        }
+    }
+    // Crisp slanted diagonal edges
+    SDL_SetRenderDrawColor(r, borderCol.r, borderCol.g, borderCol.b, borderCol.a);
+    SDL_RenderDrawLine(r, xTop, y, xTop - slantPx, y + h);
+    SDL_RenderDrawLine(r, xTop + w, y, xTop + w - slantPx, y + h);
+    SDL_RenderDrawLine(r, xTop, y, xTop + w, y);
+    SDL_RenderDrawLine(r, xTop - slantPx, y + h, xTop + w - slantPx, y + h);
+}
+
 // Vibrant rounded gradient fill for Nano Banana Category Tiles & Pinterest Day/Night headers
 void fillGradientRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int radius,
                              SDL_Color cTop, SDL_Color cBot) {
@@ -2498,6 +2551,7 @@ public:
         posterCache_.shutdown();
         releaseSplashBg();
         releaseArisAssets();
+        releaseLayoutAssets();
         if (colorWheelTex_) { SDL_DestroyTexture(colorWheelTex_); colorWheelTex_ = nullptr; }
         text_.shutdown();
         if (renderer_) { SDL_DestroyRenderer(renderer_); renderer_ = nullptr; }
@@ -2656,6 +2710,7 @@ private:
     void resetDesignDefaults() {
         config_.lightTheme = true;
         config_.themePreset = 0;
+        config_.uiLayout = 0;
         config_.cornerStyle = 1;
         config_.effectsMode = 2;
         config_.focusStyle = 0;
@@ -2697,6 +2752,40 @@ private:
         kill(arisMini1Tex_);
         kill(arisMini2Tex_);
         arisAssetsLoaded_ = false;
+    }
+
+    void releaseLayoutAssets() {
+        auto kill = [](SDL_Texture*& t) { if (t) { SDL_DestroyTexture(t); t = nullptr; } };
+        for (int i = 0; i < 5; ++i) kill(layoutBladeTex_[i]);
+        kill(layoutHorizonTex_);
+        kill(layoutVisionHeroTex_);
+        layoutAssetsLoaded_ = false;
+    }
+
+    void ensureLayoutAssetsLoaded() {
+        if (layoutAssetsLoaded_ || !renderer_) return;
+        layoutAssetsLoaded_ = true;
+        const char* paths[5] = {
+            "romfs:/layouts/blade_1.jpg", "romfs:/layouts/blade_2.jpg", "romfs:/layouts/blade_3.jpg",
+            "romfs:/layouts/blade_4.jpg", "romfs:/layouts/blade_5.jpg"
+        };
+        for (int i = 0; i < 5; ++i) {
+            layoutBladeTex_[i] = loadImageTextureFFmpeg(renderer_, paths[i]);
+        }
+        layoutHorizonTex_    = loadImageTextureFFmpeg(renderer_, "romfs:/layouts/horizon_bg.jpg");
+        layoutVisionHeroTex_ = loadImageTextureFFmpeg(renderer_, "romfs:/layouts/vision_hero.jpg");
+    }
+
+    void setUiLayout(int idx) {
+        int clamped = std::clamp(idx, 0, NUM_UI_LAYOUTS - 1);
+        config_.uiLayout = clamped;
+        designLayoutCursor_ = clamped;
+        if (clamped > 0) ensureLayoutAssetsLoaded();
+        hajin::saveConfig(config_);
+        const auto& sp = UI_LAYOUTS[clamped];
+        setToast(std::string(tr("Layout UI ativado: ", "UI Layout applied: ")) +
+                     (isEn() ? sp.nameEn : sp.namePt),
+                 2200);
     }
 
     void ensureArisAssetsLoaded() {
@@ -5725,13 +5814,13 @@ private:
 
             if (focusPane_ == FocusPane::Groups) {
                 if (kDir & HidNpadButton_AnyUp) {
-                    designSection_ = (designSection_ + 5) % 6;
+                    designSection_ = (designSection_ + 6) % 7;
                 } else if (kDir & HidNpadButton_AnyDown) {
-                    designSection_ = (designSection_ + 1) % 6;
+                    designSection_ = (designSection_ + 1) % 7;
                 } else if (kDown & HidNpadButton_ZL) {
-                    designSection_ = (designSection_ + 5) % 6;
+                    designSection_ = (designSection_ + 6) % 7;
                 } else if (kDown & HidNpadButton_ZR) {
-                    designSection_ = (designSection_ + 1) % 6;
+                    designSection_ = (designSection_ + 1) % 7;
                 } else if ((kDir & HidNpadButton_AnyRight) || (kDown & HidNpadButton_A)) {
                     if (designSection_ == 5 && (kDown & HidNpadButton_A)) {
                         resetDesignDefaults();
@@ -5741,6 +5830,10 @@ private:
                         if (designSection_ == 3) {
                             designSplashCursor_ = std::clamp(config_.splashStyle, 0, NUM_WELCOME_STYLES - 1);
                             ensureSplashBgLoaded(designSplashCursor_);
+                        }
+                        if (designSection_ == 6) {
+                            designLayoutCursor_ = std::clamp(config_.uiLayout, 0, NUM_UI_LAYOUTS - 1);
+                            ensureLayoutAssetsLoaded();
                         }
                     }
                 }
@@ -5875,16 +5968,81 @@ private:
                                 "Language changed to English (US)"), 2500);
                 }
             } else if (designSection_ == 5) {
-                // Restaurar Padrão Switch Branco
+                // Restaurar Padrão Neumórfico 3D
                 if (kDown & HidNpadButton_A) {
                     resetDesignDefaults();
+                }
+            } else if (designSection_ == 6) {
+                // Galeria 3x3 dos 9 Layouts UI Completos (Vision Pro, Spatial Cinema, ColorSplit, Horizonte, Lâminas Anime, Pastel, Magazine, Glow 3D!)
+                if (kDir & HidNpadButton_AnyLeft) {
+                    if (designLayoutCursor_ % 3 == 0) focusPane_ = FocusPane::Groups;
+                    else --designLayoutCursor_;
+                } else if (kDir & HidNpadButton_AnyRight) {
+                    designLayoutCursor_ = (designLayoutCursor_ + 1) % NUM_UI_LAYOUTS;
+                } else if (kDir & HidNpadButton_AnyUp) {
+                    designLayoutCursor_ = (designLayoutCursor_ + NUM_UI_LAYOUTS - 3) % NUM_UI_LAYOUTS;
+                } else if (kDir & HidNpadButton_AnyDown) {
+                    designLayoutCursor_ = (designLayoutCursor_ + 3) % NUM_UI_LAYOUTS;
+                } else if (kDown & HidNpadButton_A) {
+                    setUiLayout(designLayoutCursor_);
                 }
             }
             return true;
         }
 
-        // Catalog Tab (SaimoTV On Demand inspired Hub: Categories + Continue Watching + Trending + Sub-views!)
+        // Catalog Tab (9 Complete Selectable UI Layouts + SaimoTV Hub + 3D Vitrine!)
         if (currentTab_ == AppTab::Catalog) {
+            if (config_.uiLayout > 0) {
+                if (kDown & HidNpadButton_Minus) {
+                    setUiLayout((config_.uiLayout + 1) % NUM_UI_LAYOUTS);
+                    return true;
+                }
+                const auto& pool = catalogSubItems_.empty() ? catalogTrending_ : catalogSubItems_;
+                int cnt = static_cast<int>(pool.size());
+                int maxSlots = (config_.uiLayout == 3 || config_.uiLayout == 6) ? 4
+                               : ((config_.uiLayout == 5) ? 5 : std::max(1, cnt));
+                if (kDir & HidNpadButton_AnyLeft) {
+                    customLayoutIdx_ = (customLayoutIdx_ + maxSlots - 1) % maxSlots;
+                    catalogFocusTick_ = SDL_GetTicks();
+                    return true;
+                }
+                if (kDir & HidNpadButton_AnyRight) {
+                    customLayoutIdx_ = (customLayoutIdx_ + 1) % maxSlots;
+                    catalogFocusTick_ = SDL_GetTicks();
+                    return true;
+                }
+                if (kDown & HidNpadButton_ZL) {
+                    int next = (static_cast<int>(catalogSubView_) + NUM_CATALOG_SUBS - 1) % NUM_CATALOG_SUBS;
+                    catalogSubView_ = static_cast<CatalogSubView>(next);
+                    rebuildCatalogSubList(true);
+                    customLayoutIdx_ = 0;
+                    return true;
+                }
+                if (kDown & HidNpadButton_ZR) {
+                    int next = (static_cast<int>(catalogSubView_) + 1) % NUM_CATALOG_SUBS;
+                    catalogSubView_ = static_cast<CatalogSubView>(next);
+                    rebuildCatalogSubList(true);
+                    customLayoutIdx_ = 0;
+                    return true;
+                }
+                if (cnt > 0) {
+                    const auto& it = pool[customLayoutIdx_ % cnt];
+                    if (kDown & HidNpadButton_A) {
+                        if (it.isSeries) openSeriesDetail(it.index);
+                        else {
+                            std::vector<size_t> q = {it.index};
+                            startPlayback(it.index, q, 0, -1, AppMode::Browser);
+                        }
+                        return true;
+                    }
+                    if (kDown & HidNpadButton_Y) {
+                        if (it.isSeries) toggleSeriesFavorite(allSeries_[it.index]);
+                        else toggleFavoriteAt(it.index);
+                        return true;
+                    }
+                }
+                return true;
+            }
             if (kDown & HidNpadButton_ZL) {
                 int next = (static_cast<int>(catalogSubView_) + NUM_CATALOG_SUBS - 1) % NUM_CATALOG_SUBS;
                 catalogSubView_ = static_cast<CatalogSubView>(next);
@@ -6938,15 +7096,18 @@ private:
             }
             if (isMotion) return;
 
-            // Left Switch OS Sidebar (x: 24..314, 6 sections starting y=122, pitch 58)
-            if (tx >= 24 && tx <= 314 && ty >= 120 && ty <= 470) {
-                int idx = (ty - 122) / 58;
-                if (idx >= 0 && idx < 6) {
+            // Left Switch OS Sidebar (x: 24..314, 7 sections starting y=114, pitch 50)
+            if (tx >= 24 && tx <= 314 && ty >= 114 && ty <= 466) {
+                int idx = (ty - 114) / 50;
+                if (idx >= 0 && idx < 7) {
                     designSection_ = idx;
                     focusPane_ = FocusPane::Groups;
                     if (designSection_ == 3) {
                         designSplashCursor_ = std::clamp(config_.splashStyle, 0, NUM_WELCOME_STYLES - 1);
                         ensureSplashBgLoaded(designSplashCursor_);
+                    } else if (designSection_ == 6) {
+                        designLayoutCursor_ = std::clamp(config_.uiLayout, 0, NUM_UI_LAYOUTS - 1);
+                        ensureLayoutAssetsLoaded();
                     }
                     return;
                 }
@@ -7042,6 +7203,16 @@ private:
                 } else if (designSection_ == 5 && ty >= 322 && ty <= 382 && tx >= 354 && tx <= 740) {
                     resetDesignDefaults();
                     return;
+                } else if (designSection_ == 6 && ty >= 150 && ty <= 448) {
+                    int col = (tx - 352) / 298;
+                    int row = (ty - 152) / 100;
+                    if (col >= 0 && col < 3 && row >= 0 && row < 3) {
+                        int idx = row * 3 + col;
+                        if (idx >= 0 && idx < NUM_UI_LAYOUTS) {
+                            setUiLayout(idx);
+                            return;
+                        }
+                    }
                 }
             }
         }
@@ -7337,6 +7508,32 @@ private:
         }
 
         if (currentTab_ == AppTab::Catalog) {
+            if (config_.uiLayout > 0) {
+                // Touch support for all 8 copied UI layouts!
+                if (ty >= 82 && ty <= 130 && tx >= 980 && tx <= 1256) {
+                    setUiLayout((config_.uiLayout + 1) % NUM_UI_LAYOUTS);
+                    return;
+                }
+                const auto& pool = catalogSubItems_.empty() ? catalogTrending_ : catalogSubItems_;
+                int cnt = static_cast<int>(pool.size());
+                int maxSlots = (config_.uiLayout == 3 || config_.uiLayout == 6) ? 4
+                               : ((config_.uiLayout == 5) ? 5 : std::max(1, cnt));
+                if (tx < 360) {
+                    customLayoutIdx_ = (customLayoutIdx_ + maxSlots - 1) % maxSlots;
+                    catalogFocusTick_ = now;
+                } else if (tx > 920) {
+                    customLayoutIdx_ = (customLayoutIdx_ + 1) % maxSlots;
+                    catalogFocusTick_ = now;
+                } else if (cnt > 0) {
+                    const auto& it = pool[customLayoutIdx_ % cnt];
+                    if (it.isSeries) openSeriesDetail(it.index);
+                    else {
+                        std::vector<size_t> q = {it.index};
+                        startPlayback(it.index, q, 0, -1, AppMode::Browser);
+                    }
+                }
+                return;
+            }
             // Sub-nav 12-Theme scrollable pill bar (y: 156..200)
             if (ty >= 156 && ty <= 200) {
                 if (tx >= 996 && tx <= 1250) {
@@ -8072,7 +8269,7 @@ private:
         // Drawer Header ("☰ Menu   v4.2.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.2.0";
+        std::string ver = "v4.3.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -8543,7 +8740,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.2.0");
+            "HajinTV v4.3.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -8840,7 +9037,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.2.0");
+            "HajinTV v4.3.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -8898,7 +9095,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.2.0");
+                         "HajinTV v4.3.0");
             return;
         }
 
@@ -9018,11 +9215,464 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.2.0");
+                     "HajinTV v4.3.0");
+    }
+
+    // =========================================================================
+    // 8 EXACT COPIED FULL-SCREEN UI LAYOUT RENDERERS (Vision Pro, Spatial Cinema,
+    // ColorSplit 4-Cols, Horizon Expedition, Anime Slash Blades, Pastel Accordion,
+    // Poster Magazine Stack & Cinema Glow 3D!)
+    // =========================================================================
+    void renderCustomCatalogLayout(Uint32 now) {
+        ensureLayoutAssetsLoaded();
+        const auto& pool = catalogSubItems_.empty() ? catalogTrending_ : catalogSubItems_;
+        int cnt = static_cast<int>(pool.size());
+        double pulse = uiPulse(now, 240.0);
+        int lay = std::clamp(config_.uiLayout, 1, NUM_UI_LAYOUTS - 1);
+
+        auto getItemInfo = [&](int slotIdx, std::string& titleOut, std::string& subOut,
+                               std::string& urlOut, bool& isSeriesOut, float& ratingOut, int& epOut, std::string& yrOut) {
+            if (cnt > 0) {
+                const auto& it = pool[(slotIdx % cnt + cnt) % cnt];
+                isSeriesOut = it.isSeries;
+                ratingOut = computeItemRating(it.isSeries, it.index);
+                if (it.isSeries) {
+                    const auto& sg = allSeries_[it.index];
+                    titleOut = sg.name;
+                    subOut = sg.group;
+                    urlOut = sg.poster;
+                    epOut = sg.episodesLoaded ? static_cast<int>(sg.episodeIndices.size()) : sg.remoteEpisodeCount;
+                    yrOut = sg.year.empty() ? "2026" : sg.year;
+                } else {
+                    const auto& ch = channels_[it.index];
+                    titleOut = ch.title;
+                    subOut = ch.group;
+                    urlOut = ch.logo;
+                    epOut = 1;
+                    yrOut = hajin::extractYearFromTitle(ch.title);
+                    if (yrOut.empty()) yrOut = "2026";
+                }
+            } else {
+                static const char* fallTitles[5] = {"Vinland Saga", "Jujutsu Kaisen", "Bleach TYBW", "One Piece", "Mushoku Tensei"};
+                titleOut = fallTitles[(slotIdx % 5 + 5) % 5];
+                subOut = "Anime • HD";
+                urlOut = "";
+                isSeriesOut = true;
+                ratingOut = 9.1f - 0.2f * (slotIdx % 4);
+                epOut = 24;
+                yrOut = "2026";
+            }
+        };
+
+        auto drawItemPoster = [&](int slotIdx, int x, int y, int w, int h, int rad, bool useBladeFallback) {
+            std::string t, s, u, yr; bool isS = true; float rt = 8.8f; int ep = 12;
+            getItemInfo(slotIdx, t, s, u, isS, rt, ep, yr);
+            int tw = 0, th = 0;
+            SDL_Texture* tex = u.empty() && cnt == 0 ? nullptr : posterCache_.getOrRequest((isS ? "s:" : "m:") + t, u, t, isS, tw, th);
+            if (tex) {
+                drawCoverPoster(renderer_, tex, tw, th, x, y, w, h, false);
+            } else if (useBladeFallback && layoutBladeTex_[(slotIdx % 5 + 5) % 5]) {
+                SDL_Rect dst{x, y, w, h};
+                SDL_RenderCopy(renderer_, layoutBladeTex_[(slotIdx % 5 + 5) % 5], nullptr, &dst);
+            } else {
+                fillGradientRoundedRect(renderer_, x, y, w, h, rad, UI_LAYOUTS[lay].colA, UI_LAYOUTS[lay].colB);
+                text_.draw(text_.small(), t, x + w / 2, y + h / 2 - 8, COL_WHITE, w - 16, true);
+            }
+        };
+
+        if (lay == 1) {
+            // 1. APPLE VISION PRO — ANIMEHUB SPATIAL DESIGN (Image 1!)
+            fillGradientRoundedRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, 0,
+                                    SDL_Color{46, 36, 30, 255}, SDL_Color{22, 18, 18, 255});
+            fillCircle(renderer_, 980, 220, 280, SDL_Color{158, 102, 74, 48});
+            fillRoundedRect(renderer_, 32, 238, 52, 248, 26, SDL_Color{48, 44, 46, 200});
+            strokeRoundedRect(renderer_, 32, 238, 52, 248, 26, SDL_Color{255, 255, 255, 90});
+            fillCircle(renderer_, 58, 268, 18, SDL_Color{138, 92, 246, 255});
+            const char* railIcons[5] = {"⌂", "♡", "↓", "●", "⚙"};
+            for (int r = 0; r < 5; ++r) {
+                text_.draw(text_.small(), railIcons[r], 58, 260 + r * 44, r == 0 ? COL_WHITE : SDL_Color{205, 200, 208, 255}, 0, true);
+            }
+            fillRoundedRect(renderer_, 104, 84, 1144, 582, 28, SDL_Color{58, 50, 46, 195});
+            strokeRoundedRect(renderer_, 104, 84, 1144, 582, 28, SDL_Color{255, 255, 255, 115});
+            fillRoundedRect(renderer_, 126, 100, 210, 32, 16, SDL_Color{255, 255, 255, 36});
+            text_.draw(text_.small(), "🔍 Search Movie...", 142, 107, SDL_Color{235, 230, 228, 255});
+            const char* cats[5] = {"Movie", "Action", "Animation", "Mystery", "More"};
+            for (int c = 0; c < 5; ++c) {
+                int cx = 368 + c * 102;
+                fillRoundedRect(renderer_, cx, 100, 92, 32, 16, c == 0 ? SDL_Color{255, 255, 255, 58} : SDL_Color{255, 255, 255, 18});
+                text_.draw(text_.small(), cats[c], cx + 46, 107, COL_WHITE, 82, true);
+            }
+            fillRoundedRect(renderer_, 1020, 100, 204, 32, 16, SDL_Color{255, 255, 255, 34});
+            text_.draw(text_.small(), std::string("● ") + displaySwitchUsername() + "  [-] Layout", 1122, 107, COL_WHITE, 190, true);
+
+            fillRoundedRect(renderer_, 126, 146, 226, 284, 18, SDL_Color{34, 30, 30, 175});
+            text_.draw(text_.small(), tr("Top 10 Anime", "Top 10 Anime"), 140, 156, COL_WHITE);
+            for (int k = 0; k < 2; ++k) {
+                drawItemPoster(customLayoutIdx_ + k + 1, 138, 182 + k * 120, 202, 110, 12, true);
+            }
+            fillRoundedRect(renderer_, 126, 440, 226, 208, 18, SDL_Color{34, 30, 30, 175});
+            text_.draw(text_.small(), tr("Continue Assistindo", "Continue Watching"), 140, 450, COL_WHITE);
+            for (int k = 0; k < 3; ++k) {
+                std::string t, s, u, yr; bool isS = true; float rt = 9.0f; int ep = 12;
+                getItemInfo(customLayoutIdx_ + k + 3, t, s, u, isS, rt, ep, yr);
+                fillRoundedRect(renderer_, 138, 476 + k * 54, 202, 46, 10, SDL_Color{255, 255, 255, 22});
+                drawItemPoster(customLayoutIdx_ + k + 3, 142, 480 + k * 54, 58, 38, 8, true);
+                text_.draw(text_.small(), t, 208, 486 + k * 54, COL_WHITE, 124);
+                fillRoundedRect(renderer_, 208, 508 + k * 54, 118, 4, 2, SDL_Color{255, 255, 255, 45});
+                fillRoundedRect(renderer_, 208, 508 + k * 54, 72, 4, 2, SDL_Color{138, 92, 246, 255});
+            }
+
+            std::string hTitle, hSub, hUrl, hYr; bool hIsS = true; float hRt = 9.2f; int hEp = 24;
+            getItemInfo(customLayoutIdx_, hTitle, hSub, hUrl, hIsS, hRt, hEp, hYr);
+            int hx = 368, hy = 146, hw = 858, hh = 266;
+            if (layoutVisionHeroTex_) {
+                SDL_Rect hDst{hx, hy, hw, hh};
+                SDL_RenderCopy(renderer_, layoutVisionHeroTex_, nullptr, &hDst);
+            } else {
+                drawItemPoster(customLayoutIdx_, hx, hy, hw, hh, 20, true);
+            }
+            fillRoundedRect(renderer_, hx, hy + hh - 108, hw, 108, 16, SDL_Color{12, 10, 12, 175});
+            strokeRoundedRect(renderer_, hx, hy, hw, hh, 20, SDL_Color{255, 255, 255, 110});
+            text_.draw(text_.hero(), hTitle, hx + 26, hy + hh - 94, COL_WHITE, hw - 180);
+            fillRoundedRect(renderer_, hx + 26, hy + hh - 46, 134, 34, 17, COL_WHITE);
+            text_.draw(text_.small(), tr("▶ Assistir [A]", "▶ Watch [A]"), hx + 93, hy + hh - 38, SDL_Color{16, 16, 22, 255}, 0, true);
+            fillRoundedRect(renderer_, hx + 172, hy + hh - 46, 146, 34, 17, SDL_Color{255, 255, 255, 42});
+            text_.draw(text_.small(), tr("★ Favoritar [Y]", "★ Favorite [Y]"), hx + 245, hy + hh - 38, COL_WHITE, 0, true);
+            fillCircle(renderer_, hx + hw - 68, hy + hh - 28, 16, SDL_Color{255, 255, 255, 45});
+            fillCircle(renderer_, hx + hw - 28, hy + hh - 28, 16, SDL_Color{255, 255, 255, 45});
+            text_.draw(text_.small(), "<", hx + hw - 68, hy + hh - 36, COL_WHITE, 0, true);
+            text_.draw(text_.small(), ">", hx + hw - 28, hy + hh - 36, COL_WHITE, 0, true);
+
+            text_.draw(text_.body(), tr("Você pode gostar", "You might like"), hx, 424, COL_WHITE);
+            for (int c = 0; c < 4; ++c) {
+                int cx = hx + c * 218;
+                drawItemPoster(customLayoutIdx_ + c + 1, cx, 452, 204, 196, 16, true);
+                strokeRoundedRect(renderer_, cx, 452, 204, 196, 16, c == 0 ? SDL_Color{138, 92, 246, 255} : SDL_Color{255, 255, 255, 65});
+                fillCircle(renderer_, cx + 180, 624, 14, COL_WHITE);
+                text_.draw(text_.small(), "▶", cx + 181, 616, SDL_Color{18, 18, 24, 255}, 0, true);
+            }
+        } else if (lay == 2) {
+            // 2. SPATIAL CINEMA PRO — NETFLIX VISION PRO DUAL FLOATING GLASS WINDOWS (Image 2!)
+            fillGradientRoundedRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, 0,
+                                    SDL_Color{26, 28, 34, 255}, SDL_Color{10, 12, 16, 255});
+            fillRoundedRect(renderer_, 20, 244, 48, 224, 24, SDL_Color{255, 255, 255, 36});
+            const char* nIcons[5] = {"⌂", "🔍", "↓", "♥", "⚙"};
+            for (int r = 0; r < 5; ++r) {
+                fillCircle(renderer_, 44, 272 + r * 42, 16, r == 0 ? SDL_Color{255, 255, 255, 78} : SDL_Color{255, 255, 255, 22});
+                text_.draw(text_.small(), nIcons[r], 44, 264 + r * 42, COL_WHITE, 0, true);
+            }
+            fillRoundedRect(renderer_, 82, 84, 858, 582, 26, SDL_Color{14, 15, 20, 236});
+            strokeRoundedRect(renderer_, 82, 84, 858, 582, 26, SDL_Color{255, 255, 255, 65});
+            text_.draw(text_.heading(), "HAJINTV", 112, 108, SDL_Color{229, 9, 20, 255});
+            const char* navs[3] = {"⌂  Home", "◈  Discovery", "★  Melhores"};
+            for (int n = 0; n < 3; ++n) {
+                fillRoundedRect(renderer_, 96, 154 + n * 42, 168, 36, 10, n == 0 ? SDL_Color{255, 255, 255, 28} : SDL_Color{0, 0, 0, 0});
+                text_.draw(text_.small(), navs[n], 112, 163 + n * 42, n == 0 ? COL_WHITE : SDL_Color{164, 170, 182, 255});
+            }
+            text_.draw(text_.small(), "Who's Watching", 110, 300, COL_WHITE);
+            std::string profs[3] = {displaySwitchUsername(), "Anime Kids", "Cinema 4K"};
+            SDL_Color pCols[3] = {{229, 9, 20, 255}, {46, 144, 250, 255}, {22, 163, 74, 255}};
+            for (int p = 0; p < 3; ++p) {
+                fillCircle(renderer_, 122, 342 + p * 44, 13, pCols[p]);
+                text_.draw(text_.small(), profs[p], 144, 334 + p * 44, SDL_Color{214, 218, 226, 255}, 118);
+            }
+            std::string hTitle, hSub, hUrl, hYr; bool hIsS = true; float hRt = 9.0f; int hEp = 16;
+            getItemInfo(customLayoutIdx_, hTitle, hSub, hUrl, hIsS, hRt, hEp, hYr);
+            int cx0 = 280;
+            const char* topTabs[4] = {"Movies", "TV Series", "Animation", "[-] Layout"};
+            for (int c = 0; c < 4; ++c) {
+                fillRoundedRect(renderer_, cx0 + c * 106, 100, 98, 28, 14, c == 0 ? SDL_Color{255, 255, 255, 42} : SDL_Color{255, 255, 255, 16});
+                text_.draw(text_.small(), topTabs[c], cx0 + c * 106 + 49, 105, COL_WHITE, 90, true);
+            }
+            drawItemPoster(customLayoutIdx_, cx0, 142, 640, 258, 18, true);
+            fillRoundedRect(renderer_, cx0, 294, 640, 106, 16, SDL_Color{10, 12, 18, 195});
+            text_.draw(text_.hero(), hTitle, cx0 + 20, 306, COL_WHITE, 600);
+            fillRoundedRect(renderer_, cx0 + 20, 352, 124, 34, 17, COL_WHITE);
+            text_.draw(text_.small(), "▶ Watch [A]", cx0 + 82, 360, SDL_Color{12, 12, 18, 255}, 0, true);
+            fillRoundedRect(renderer_, cx0 + 154, 352, 132, 34, 17, SDL_Color{229, 9, 20, 220});
+            text_.draw(text_.small(), "★ Favorito [Y]", cx0 + 220, 360, COL_WHITE, 0, true);
+
+            text_.draw(text_.body(), tr("Recomendados", "Recommended movies"), cx0, 412, COL_WHITE);
+            for (int k = 0; k < 4; ++k) {
+                drawItemPoster(customLayoutIdx_ + k + 1, cx0 + k * 162, 442, 152, 206, 14, true);
+            }
+
+            fillRoundedRect(renderer_, 958, 84, 300, 582, 26, SDL_Color{16, 18, 24, 232});
+            strokeRoundedRect(renderer_, 958, 84, 300, 582, 26, SDL_Color{255, 255, 255, 65});
+            fillRoundedRect(renderer_, 978, 102, 260, 34, 17, SDL_Color{255, 255, 255, 24});
+            text_.draw(text_.small(), "🔍 Search movies...", 994, 110, SDL_Color{188, 194, 208, 255});
+            text_.draw(text_.small(), "Trending now", 978, 150, COL_WHITE);
+            for (int k = 0; k < 2; ++k) {
+                drawItemPoster(customLayoutIdx_ + k + 2, 978, 176 + k * 124, 260, 114, 14, true);
+            }
+            text_.draw(text_.small(), "Continue watching", 978, 434, COL_WHITE);
+            for (int k = 0; k < 3; ++k) {
+                std::string t, s, u, yr; bool isS = true; float rt = 8.9f; int ep = 10;
+                getItemInfo(customLayoutIdx_ + k + 4, t, s, u, isS, rt, ep, yr);
+                fillRoundedRect(renderer_, 978, 462 + k * 62, 260, 54, 12, SDL_Color{255, 255, 255, 20});
+                drawItemPoster(customLayoutIdx_ + k + 4, 984, 468 + k * 62, 54, 42, 8, true);
+                text_.draw(text_.small(), t, 1046, 474 + k * 62, COL_WHITE, 142);
+                text_.draw(text_.small(), yr + " • HD", 1046, 496 + k * 62, SDL_Color{158, 164, 178, 255});
+                fillCircle(renderer_, 1214, 489 + k * 62, 13, COL_WHITE);
+                text_.draw(text_.small(), "▶", 1215, 481 + k * 62, SDL_Color{16, 18, 24, 255}, 0, true);
+            }
+        } else if (lay == 3) {
+            // 3. COLORSPLIT 4-COLUNAS — ADICOLOR BOLD 4-COLOR EXPANDING ACCORDION (Video 1!)
+            static const SDL_Color splitCols[4] = {
+                {11, 99, 184, 255}, {246, 198, 39, 255}, {200, 30, 36, 255}, {13, 107, 68, 255}
+            };
+            static const char* splitNames[4] = {"Séries Blue", "Animes Yellow", "Filmes Red", "Melhores Green"};
+            int activeCol = ((customLayoutIdx_ % 4) + 4) % 4;
+            int bx = 24, by = 82, bh = 516;
+            int totalColsW = 910, activeW = 478, narrowW = (totalColsW - activeW) / 3;
+            int cx = bx;
+            for (int c = 0; c < 4; ++c) {
+                bool act = (c == activeCol);
+                int cw = act ? activeW : narrowW;
+                fillRect(renderer_, cx, by, cw, bh, splitCols[c]);
+                if (layoutBladeTex_[c]) {
+                    int imgW = act ? 240 : std::min(cw - 12, 132);
+                    int imgH = act ? 390 : 320;
+                    SDL_Rect dst{cx + (act ? cw - imgW - 14 : (cw - imgW) / 2), by + bh - imgH, imgW, imgH};
+                    SDL_RenderCopy(renderer_, layoutBladeTex_[c], nullptr, &dst);
+                }
+                if (act) {
+                    std::string t, s, u, yr; bool isS = true; float rt = 9.0f; int ep = 16;
+                    getItemInfo(customLayoutIdx_, t, s, u, isS, rt, ep, yr);
+                    text_.draw(text_.hero(), splitNames[c], cx + 26, by + 165, COL_WHITE, 210);
+                    drawWrappedText(text_.body(), t, cx + 26, by + 220, 210, 24, 3, COL_WHITE);
+                    Uint8 ha = static_cast<Uint8>(140 + pulse * 100);
+                    fillCircle(renderer_, cx + cw - 154, by + 210, 12, SDL_Color{255, 255, 255, ha});
+                    fillCircle(renderer_, cx + cw - 154, by + 210, 7, SDL_Color{11, 99, 184, 255});
+                    fillCircle(renderer_, cx + cw - 96, by + 350, 12, SDL_Color{255, 255, 255, ha});
+                    fillCircle(renderer_, cx + cw - 96, by + 350, 7, SDL_Color{11, 99, 184, 255});
+                }
+                cx += cw;
+            }
+            int rx = bx + totalColsW, rw = SCREEN_W - rx - 24;
+            fillRect(renderer_, rx, by, rw, bh, COL_WHITE);
+            std::string t, s, u, yr; bool isS = true; float rt = 9.1f; int ep = 18;
+            getItemInfo(customLayoutIdx_, t, s, u, isS, rt, ep, yr);
+            text_.draw(text_.small(), "HAJINTV ORIGINALS", rx + 22, by + 20, SDL_Color{120, 126, 138, 255});
+            drawWrappedText(text_.heading(), t, rx + 22, by + 44, rw - 44, 24, 2, SDL_Color{16, 18, 24, 255});
+            char rBuf[32]; std::snprintf(rBuf, sizeof(rBuf), "★ %.1f  •  %s", rt, yr.c_str());
+            text_.draw(text_.small(), rBuf, rx + 22, by + 96, splitCols[activeCol]);
+            drawItemPoster(customLayoutIdx_, rx + 58, by + 132, rw - 116, 186, 12, true);
+            text_.draw(text_.small(), "CORES / TEMAS", rx + 22, by + 334, SDL_Color{90, 96, 108, 255});
+            for (int c = 0; c < 4; ++c) {
+                fillCircle(renderer_, rx + 42 + c * 42, by + 372, c == activeCol ? 15 : 12, splitCols[c]);
+                if (c == activeCol) strokeCircle(renderer_, rx + 42 + c * 42, by + 372, 18, 2, SDL_Color{16, 18, 24, 255});
+            }
+            fillRoundedRect(renderer_, rx + 22, by + 432, rw - 92, 46, 6, SDL_Color{14, 16, 22, 255});
+            text_.draw(text_.small(), tr("▶ ASSISTIR [A]", "▶ WATCH [A]"), rx + 22 + (rw - 92) / 2, by + 447, COL_WHITE, 0, true);
+            fillRoundedRect(renderer_, rx + rw - 62, by + 432, 40, 46, 6, SDL_Color{242, 244, 248, 255});
+            strokeRoundedRect(renderer_, rx + rw - 62, by + 432, 40, 46, 6, SDL_Color{200, 206, 218, 255});
+            text_.draw(text_.body(), "♥", rx + rw - 42, by + 443, splitCols[activeCol], 0, true);
+
+            fillRect(renderer_, bx, by + bh, SCREEN_W - 48, 66, COL_WHITE);
+            text_.draw(text_.small(), tr("EXPLORAR  [-] LAYOUT", "DISCOVER  [-] LAYOUT"), bx + 28, by + bh + 24, SDL_Color{24, 28, 36, 255});
+            text_.draw(text_.heading(), "hajintv.", SCREEN_W / 2, by + bh + 20, splitCols[activeCol], 0, true);
+            std::string pg = "0" + std::to_string(activeCol + 1) + "  ━━━  04   <   >";
+            text_.draw(text_.small(), pg, SCREEN_W - 210, by + bh + 24, SDL_Color{82, 88, 102, 255});
+        } else if (lay == 4) {
+            // 4. HORIZONTE EXPEDIÇÃO — PATAGONIA / BOREALIS CINEMATIC CARDS + TELEMETRY (Video 2!)
+            if (layoutHorizonTex_) {
+                SDL_Rect bgDst{0, 74, SCREEN_W, SCREEN_H - 74};
+                SDL_RenderCopy(renderer_, layoutHorizonTex_, nullptr, &bgDst);
+            } else {
+                fillGradientRoundedRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, 0, SDL_Color{18, 24, 58, 255}, SDL_Color{40, 28, 42, 255});
+            }
+            fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, SDL_Color{10, 14, 28, 72});
+            fillRect(renderer_, 56, 104, 4, 42, SDL_Color{250, 204, 21, 255});
+            text_.draw(text_.small(), "HAJINTV", 72, 104, COL_WHITE);
+            text_.draw(text_.small(), catalogSubLabel(catalogSubView_), 72, 126, SDL_Color{250, 204, 21, 255});
+            fillRoundedRect(renderer_, SCREEN_W - 220, 102, 180, 30, 15, SDL_Color{255, 255, 255, 36});
+            text_.draw(text_.small(), "[-] Trocar Layout", SCREEN_W - 130, 109, COL_WHITE, 0, true);
+
+            for (int c = 0; c < 4; ++c) {
+                bool focus = (c == 0);
+                int cw = focus ? 268 : 244;
+                int ch = focus ? 314 : 284;
+                int cx = 104 + c * 282;
+                int cy = focus ? 174 : 190;
+                drawItemPoster(customLayoutIdx_ + c, cx, cy, cw, ch, 14, true);
+                fillRoundedRect(renderer_, cx, cy, cw, ch, 14, SDL_Color{18, 24, 44, focus ? Uint8(70) : Uint8(118)});
+                strokeRoundedRect(renderer_, cx, cy, cw, ch, 14, focus ? SDL_Color{250, 204, 21, 230} : SDL_Color{255, 255, 255, 95});
+                fillCircle(renderer_, cx + 28, cy + 28, 12, focus ? SDL_Color{250, 204, 21, 255} : SDL_Color{56, 189, 248, 255});
+                std::string t, s, u, yr; bool isS = true; float rt = 9.0f; int ep = 16;
+                getItemInfo(customLayoutIdx_ + c, t, s, u, isS, rt, ep, yr);
+                drawWrappedText(text_.heading(), t, cx + 20, cy + ch / 2 - 22, cw - 40, 26, 2, COL_WHITE);
+                text_.draw(text_.small(), yr + " • " + s, cx + 20, cy + ch - 36, SDL_Color{232, 238, 252, 255}, cw - 40);
+            }
+
+            fillRect(renderer_, 0, 526, SCREEN_W, 148, SDL_Color{8, 12, 22, 165});
+            for (int n = 0; n < 4; ++n) {
+                bool act = (n == (customLayoutIdx_ % 4));
+                int nx = 76 + n * 38;
+                if (act) fillCircle(renderer_, nx, 548, 14, SDL_Color{250, 204, 21, 255});
+                text_.draw(text_.small(), std::to_string(n + 1), nx, 540, act ? SDL_Color{14, 16, 24, 255} : SDL_Color{180, 190, 210, 255}, 0, true);
+            }
+            std::string t0, s0, u0, yr0; bool isS0 = true; float rt0 = 9.1f; int ep0 = 24;
+            getItemInfo(customLayoutIdx_, t0, s0, u0, isS0, rt0, ep0, yr0);
+            char scBuf[32]; std::snprintf(scBuf, sizeof(scBuf), "%.1f★", rt0);
+            text_.draw(text_.hero(), scBuf, 76, 588, COL_WHITE);
+            text_.draw(text_.small(), "RANKING SCORE", 76, 632, SDL_Color{164, 176, 202, 255});
+            SDL_SetRenderDrawColor(renderer_, 255, 255, 255, 210);
+            const int wx[6] = {330, 368, 405, 444, 482, 526};
+            const int wy[6] = {618, 598, 608, 582, 594, 574};
+            for (int k = 0; k < 5; ++k) SDL_RenderDrawLine(renderer_, wx[k], wy[k], wx[k + 1], wy[k + 1]);
+            text_.draw(text_.hero(), std::to_string(std::max(1, ep0)) + " EP", 330, 624, COL_WHITE);
+            text_.draw(text_.heading(), t0, 620, 584, COL_WHITE, 560);
+            text_.draw(text_.small(), tr("[◀/▶] Navegar   [A] Assistir Agora   [Y] Favoritar   [-] Trocar Layout",
+                                         "[◀/▶] Browse   [A] Watch Now   [Y] Favorite   [-] Switch Layout"),
+                       620, 624, SDL_Color{250, 204, 21, 255});
+        } else if (lay == 5) {
+            // 5. LÂMINAS ANIME SLASH — DUET NIGHT ABYSS DIAGONAL ANIME BLADES (Video 3!)
+            fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, SDL_Color{242, 243, 246, 255});
+            text_.draw(text_.hero(), "HAJINTV", 980, 560, SDL_Color{224, 226, 232, 255});
+            fillRect(renderer_, 28, 224, 184, 26, SDL_Color{24, 26, 32, 255});
+            text_.draw(text_.small(), tr("• Personagens / Catálogo", "• Characters / Catalog"), 38, 229, COL_WHITE);
+            const char* sideLinks[5] = {"Destaques 2026", "★ Melhores Séries", "Animes HD", "Terror & Ação", "[-] Trocar Layout"};
+            for (int k = 0; k < 5; ++k) {
+                text_.draw(text_.small(), sideLinks[k], 40, 266 + k * 34,
+                           k == (customLayoutIdx_ % 5) ? SDL_Color{20, 22, 28, 255} : SDL_Color{138, 144, 158, 255});
+            }
+            int activeBlade = ((customLayoutIdx_ % 5) + 5) % 5;
+            int bx = 310;
+            const int slant = 112;
+            for (int b = 0; b < 5; ++b) {
+                bool act = (b == activeBlade);
+                int bw = act ? 320 : 94;
+                drawSlantedBlade(renderer_, layoutBladeTex_[b], bx, 108, bw, 530, slant,
+                                 SDL_Color{34, 38, 52, 255}, act ? accent_ : SDL_Color{255, 255, 255, 255});
+                if (act) {
+                    std::string t, s, u, yr; bool isS = true; float rt = 9.2f; int ep = 24;
+                    getItemInfo(customLayoutIdx_, t, s, u, isS, rt, ep, yr);
+                    fillRoundedRect(renderer_, bx - 90, 534, 340, 92, 10, SDL_Color{18, 20, 28, 222});
+                    text_.draw(text_.heading(), t, bx - 74, 546, COL_WHITE, 310);
+                    char rBuf[48]; std::snprintf(rBuf, sizeof(rBuf), "★ %.1f  •  %s  •  [A] Ver Mais →", rt, yr.c_str());
+                    text_.draw(text_.small(), rBuf, bx - 74, 588, SDL_Color{245, 212, 92, 255}, 310);
+                }
+                bx += bw + 14;
+            }
+            text_.draw(text_.small(), tr("Ver Mais →", "Read More →"), 1140, 356, SDL_Color{40, 44, 54, 255});
+        } else if (lay == 6) {
+            // 6. PASTEL ACCORDION 4-COLUNAS — AIRPODS MAX EXPANDING SHOWCASE (Video 4!)
+            fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, SDL_Color{228, 232, 238, 255});
+            static const SDL_Color pCols[4] = {
+                {141, 165, 196, 255}, {242, 172, 168, 255}, {169, 183, 162, 255}, {181, 174, 219, 255}
+            };
+            int actC = ((customLayoutIdx_ % 4) + 4) % 4;
+            int fx = 64, fy = 104, fw = SCREEN_W - 128, fh = 532;
+            drawSoftCardShadow(renderer_, fx, fy, fw, fh, 26);
+            int expW = 572, smW = (fw - expW) / 3, cx = fx;
+            for (int c = 0; c < 4; ++c) {
+                bool act = (c == actC);
+                int cw = act ? expW : smW;
+                fillRect(renderer_, cx, fy, cw, fh, pCols[c]);
+                std::string t, s, u, yr; bool isS = true; float rt = 9.0f; int ep = 16;
+                getItemInfo(customLayoutIdx_ + (c - actC + 4) % 4, t, s, u, isS, rt, ep, yr);
+                if (act) {
+                    text_.drawAlpha(text_.splashTitle(), "HAJIN", cx + cw / 2, fy + 48, COL_WHITE, 72, cw - 30, true);
+                    text_.drawAlpha(text_.splashTitle(), "SERIES", cx + cw / 2, fy + 132, COL_WHITE, 56, cw - 30, true);
+                    int pw = 188, ph = 258;
+                    drawSoftCardShadow(renderer_, cx + cw / 2 - pw / 2, fy + 76, pw, ph, 20);
+                    drawItemPoster(customLayoutIdx_, cx + cw / 2 - pw / 2, fy + 76, pw, ph, 20, true);
+                    strokeRoundedRect(renderer_, cx + cw / 2 - pw / 2, fy + 76, pw, ph, 20, COL_WHITE);
+                    char scBuf[32]; std::snprintf(scBuf, sizeof(scBuf), "★ %.1f • %s", rt, yr.c_str());
+                    text_.draw(text_.heading(), scBuf, cx + cw / 2, fy + 354, COL_WHITE, 0, true);
+                    text_.draw(text_.body(), t, cx + cw / 2, fy + 392, COL_WHITE, cw - 48, true);
+                    fillRoundedRect(renderer_, cx + cw / 2 - 76, fy + 448, 152, 40, 20, COL_WHITE);
+                    text_.draw(text_.small(), tr("▶ Assistir [A]", "▶ Watch [A]"), cx + cw / 2, fy + 459, SDL_Color{40, 46, 58, 255}, 0, true);
+                } else {
+                    int pw = 112, ph = 156;
+                    drawItemPoster(customLayoutIdx_ + (c - actC + 4) % 4, cx + cw / 2 - pw / 2, fy + fh / 2 - ph / 2, pw, ph, 14, true);
+                }
+                cx += cw;
+            }
+            strokeRoundedRect(renderer_, fx, fy, fw, fh, 26, COL_WHITE);
+        } else if (lay == 7) {
+            // 7. POSTER MAGAZINE STACK — PURE BLACK STAGE + BOLD VIBRANT MAGAZINE COVERS (Video 5!)
+            fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, SDL_Color{4, 4, 6, 255});
+            static const SDL_Color magBg[6] = {
+                {226, 30, 36, 255}, {38, 178, 182, 255}, {22, 86, 232, 255},
+                {238, 234, 228, 255}, {242, 46, 168, 255}, {242, 184, 28, 255}
+            };
+            static const int slots[3] = {-1, 1, 0};
+            for (int k = 0; k < 3; ++k) {
+                int rel = slots[k];
+                bool ctr = (rel == 0);
+                int idx = customLayoutIdx_ + rel;
+                int cw = ctr ? 380 : 284;
+                int ch = ctr ? 504 : 386;
+                int cx = SCREEN_W / 2 + rel * 290 - cw / 2;
+                int cy = 374 - ch / 2;
+                SDL_Color bg = magBg[((idx % 6) + 6) % 6];
+                fillRoundedRect(renderer_, cx, cy, cw, ch, 22, bg);
+                std::string t, s, u, yr; bool isS = true; float rt = 9.0f; int ep = 12;
+                getItemInfo(idx, t, s, u, isS, rt, ep, yr);
+                SDL_Color hdrCol = (bg.r > 200 && bg.g > 200 && bg.b > 200) ? SDL_Color{20, 22, 30, 255} : COL_WHITE;
+                text_.draw(ctr ? text_.splashSub() : text_.heading(), t, cx + cw / 2, cy + 12, hdrCol, cw - 24, true);
+                drawItemPoster(idx, cx + 14, cy + (ctr ? 72 : 52), cw - 28, ch - (ctr ? 116 : 74), 14, true);
+                if (ctr) {
+                    char sb[48]; std::snprintf(sb, sizeof(sb), "★ %.1f  •  %s  •  [A] Assistir", rt, yr.c_str());
+                    text_.draw(text_.small(), sb, cx + cw / 2, cy + ch - 32, hdrCol, cw - 24, true);
+                } else {
+                    fillRoundedRect(renderer_, cx, cy, cw, ch, 22, SDL_Color{0, 0, 0, 88});
+                }
+            }
+        } else {
+            // 8. CINEMA GLOW 3D — AMBIENT RADIAL GLOW + 5-CARD RATING STREAMING CAROUSEL (Video 6!)
+            fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, SDL_Color{8, 7, 10, 255});
+            static const SDL_Color glowCols[4] = {
+                {210, 26, 38, 255}, {44, 108, 242, 255}, {148, 56, 232, 255}, {232, 134, 24, 255}
+            };
+            SDL_Color gCol = glowCols[((customLayoutIdx_ % 4) + 4) % 4];
+            for (int r = 4; r >= 1; --r) {
+                fillCircle(renderer_, SCREEN_W / 2, 370, 92 * r, SDL_Color{gCol.r, gCol.g, gCol.b, static_cast<Uint8>(38 - r * 7)});
+            }
+            static const int slots[5] = {-2, 2, -1, 1, 0};
+            for (int k = 0; k < 5; ++k) {
+                int rel = slots[k];
+                bool ctr = (rel == 0);
+                int idx = customLayoutIdx_ + rel;
+                int cw = ctr ? 284 : (std::abs(rel) == 1 ? 218 : 170);
+                int ch = ctr ? 410 : (std::abs(rel) == 1 ? 324 : 254);
+                int offX = rel == 0 ? 0 : (rel == -1 ? -286 : (rel == 1 ? 286 : (rel == -2 ? -504 : 504)));
+                int cx = SCREEN_W / 2 + offX - cw / 2;
+                int cy = 376 - ch / 2;
+                drawItemPoster(idx, cx, cy, cw, ch, 20, true);
+                std::string t, s, u, yr; bool isS = true; float rt = 8.9f; int ep = 16;
+                getItemInfo(idx, t, s, u, isS, rt, ep, yr);
+                fillRoundedRect(renderer_, cx, cy + ch - 96, cw, 96, 18, SDL_Color{8, 10, 16, 212});
+                fillCircle(renderer_, cx + 26, cy + 26, 14, gCol);
+                text_.draw(text_.small(), "H", cx + 26, cy + 18, COL_WHITE, 0, true);
+                char rStr[20]; std::snprintf(rStr, sizeof(rStr), "%.1f ★", rt);
+                text_.draw(ctr ? text_.heading() : text_.body(), rStr, cx + cw - 16 - text_.measureWidth(ctr ? text_.heading() : text_.body(), rStr), cy + 14, COL_WHITE);
+                text_.draw(ctr ? text_.heading() : text_.body(), t, cx + 16, cy + ch - 76, COL_WHITE, cw - 32);
+                text_.draw(text_.small(), yr + "  •  " + std::to_string(std::max(1, ep)) + tr(" eps", " eps"),
+                           cx + 16, cy + ch - 36, SDL_Color{184, 192, 210, 255}, cw - 32);
+                if (!ctr) {
+                    fillRoundedRect(renderer_, cx, cy, cw, ch, 20, SDL_Color{6, 6, 10, std::abs(rel) == 1 ? Uint8(74) : Uint8(142)});
+                } else {
+                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 20, SDL_Color{255, 255, 255, 130});
+                }
+            }
+        }
+
+        renderFooter(std::string(tr("Layout: ", "Layout: ")) +
+                         (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
+                         tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
+                            "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
+                     "HajinTV v4.3.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
     void renderCatalogTab(Uint32 now) {
+        if (config_.uiLayout > 0) {
+            renderCustomCatalogLayout(now);
+            return;
+        }
         Uint32 tabEl = now - tabAnimStartTick_;
         double tabT = (tabEl < 260) ? easeOutCubic(static_cast<double>(tabEl) / 260.0) : 1.0;
         int slideX = static_cast<int>((1.0 - tabT) * 24.0) * tabSlideDir_;
@@ -9296,7 +9946,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.2.0");
+                         "HajinTV v4.3.0");
             return;
         }
 
@@ -9526,7 +10176,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.2.0");
+                         "HajinTV v4.3.0");
             return;
         }
 
@@ -10096,7 +10746,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.2.0");
+                     "HajinTV v4.3.0");
     }
 
     void renderHistoryTab() {
@@ -10242,7 +10892,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.2.0");
+                     "HajinTV v4.3.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -10261,49 +10911,51 @@ private:
         text_.draw(text_.small(), tr("DESIGN SWITCH", "SWITCH DESIGN"), sx + 20, sy + 12, accentBright_);
 
         int curSplash = std::clamp(config_.splashStyle, 0, NUM_WELCOME_STYLES - 1);
-        const char* secTitlePt[6] = {"Tema & Fundo", "Cores do Sistema", "Cantos & Efeitos", "Abertura (Welcome)", "Idioma", "Restaurar Padrão"};
-        const char* secTitleEn[6] = {"Theme & Mode", "System Colors", "Corners & Effects", "Welcome Splash", "Language", "Reset Defaults"};
-        const char* secSubPt[6] = {
+        int curLay = std::clamp(config_.uiLayout, 0, NUM_UI_LAYOUTS - 1);
+        const char* secTitlePt[7] = {"Tema & Fundo", "Cores do Sistema", "Cantos & Efeitos", "Abertura (Welcome)", "Idioma", "Restaurar Padrão", "Layouts UI (9)"};
+        const char* secTitleEn[7] = {"Theme & Mode", "System Colors", "Corners & Effects", "Welcome Splash", "Language", "Reset Defaults", "UI Layouts (9)"};
+        const char* secSubPt[7] = {
             THEME_PRESETS[g_themePreset].namePt,
             "Roda HSV + 8 cores",
             g_effectsMode == 2 ? "Arredondado • Efeitos" : (g_effectsMode == 1 ? "Efeitos suaves" : "Sem animações"),
             WELCOME_STYLES[curSplash].namePt,
             isEn() ? "English (US)" : "Português (BR)",
-            "Branco + Arredondado"
+            "Neumórfico 3D",
+            UI_LAYOUTS[curLay].namePt
         };
-        const char* secSubEn[6] = {
+        const char* secSubEn[7] = {
             THEME_PRESETS[g_themePreset].nameEn,
             "HSV Wheel + 8 colors",
             g_effectsMode == 2 ? "Rounded • Full FX" : (g_effectsMode == 1 ? "Subtle FX" : "No animations"),
             WELCOME_STYLES[curSplash].nameEn,
             isEn() ? "English (US)" : "Português (BR)",
-            "White + Rounded"
+            "3D Neumorphic",
+            UI_LAYOUTS[curLay].nameEn
         };
 
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < 7; ++i) {
             int rx = sx + 12;
-            int ry = 122 + i * 58;
+            int ry = 114 + i * 50;
             int rw = sw - 24;
-            int rh = 52;
+            int rh = 45;
             bool sel = (designSection_ == i);
             bool foc = sel && (focusPane_ == FocusPane::Groups);
 
-            fillRoundedRect(renderer_, rx, ry, rw, rh, 14,
+            fillRoundedRect(renderer_, rx, ry, rw, rh, 13,
                             sel ? (foc ? COL_CARD_FOCUS : accentSoft_) : COL_CARD);
             if (foc) {
-                drawFocusEffect(renderer_, rx, ry, rw, rh, 14, accent_, accentBright_, pulse);
+                drawFocusEffect(renderer_, rx, ry, rw, rh, 13, accent_, accentBright_, pulse);
             } else {
-                strokeRoundedRect(renderer_, rx, ry, rw, rh, 14, sel ? accent_ : COL_BORDER);
+                strokeRoundedRect(renderer_, rx, ry, rw, rh, 13, sel ? accent_ : COL_BORDER);
             }
-            // Iconic Nintendo Switch vertical indicator bar on active section
             if (sel) {
-                fillRoundedRect(renderer_, rx + 6, ry + 10, 4, rh - 20, 2, accent_);
+                fillRoundedRect(renderer_, rx + 6, ry + 8, 4, rh - 16, 2, accent_);
             }
 
-            text_.draw(text_.body(), isEn() ? secTitleEn[i] : secTitlePt[i],
-                       rx + 20, ry + 6, sel ? COL_TEXT : COL_TEXT_MUTED, rw - 32);
+            text_.draw(text_.small(), isEn() ? secTitleEn[i] : secTitlePt[i],
+                       rx + 18, ry + 4, sel ? COL_TEXT : COL_TEXT_MUTED, rw - 28);
             text_.draw(text_.small(), isEn() ? secSubEn[i] : secSubPt[i],
-                       rx + 20, ry + 28, sel ? accentBright_ : COL_TEXT_DIM, rw - 32);
+                       rx + 18, ry + 23, sel ? accentBright_ : COL_TEXT_DIM, rw - 28);
         }
 
         // Bottom summary card inside Left Sidebar
@@ -10652,13 +11304,13 @@ private:
             drawLangCard(358, "Português (Brasil)", "Interface completa em Português do Brasil", !isEn());
             drawLangCard(796, "English (US)", "Complete interface in US English", isEn());
 
-        } else {
-            // SECTION 5: RESTAURAR PADRÃO SWITCH BRANCO
-            text_.draw(text_.heading(), tr("Restaurar Padrão Switch Branco", "Restore Switch White Defaults"),
+        } else if (designSection_ == 5) {
+            // SECTION 5: RESTAURAR PADRÃO NEUMÓRFICO 3D
+            text_.draw(text_.heading(), tr("Restaurar Padrão Neumórfico 3D", "Restore 3D Neumorphic Defaults"),
                        px + 28, py + 20, COL_TEXT);
             text_.draw(text_.small(),
-                       tr("Volta todas as opções de design para o padrão inicial do HajinTV.",
-                          "Resets all design options back to the HajinTV initial defaults."),
+                       tr("Volta todas as opções de design e layout para o padrão inicial do HajinTV.",
+                          "Resets all design & layout options back to the HajinTV initial defaults."),
                        px + 28, py + 52, COL_TEXT_MUTED, pw - 56);
 
             fillRoundedRect(renderer_, px + 28, 178, pw - 56, 128, 18, COL_PANEL);
@@ -10666,12 +11318,12 @@ private:
             text_.draw(text_.body(), tr("Configuração Padrão Inicial:", "Default Startup Preset:"),
                        px + 48, 194, accentBright_);
             text_.draw(text_.small(),
-                       tr("• Tema Branco limpo com Letras Pretas + Cor Ciano Switch (#10B8C8)",
-                          "• Clean White Theme with Black Text + Switch Cyan Accent (#10B8C8)"),
+                       tr("• Tema Neumórfico 3D (#E8ECF2) + Azul Periwinkle (#7FA8F8) + Layout Vitrine 3D",
+                          "• 3D Neumorphic Theme (#E8ECF2) + Periwinkle Blue (#7FA8F8) + 3D Showcase"),
                        px + 48, 228, COL_TEXT_MUTED, pw - 96);
             text_.draw(text_.small(),
-                       tr("• Cantos Arredondados + Efeitos Completos + Abertura Jardim Esmeralda",
-                          "• Rounded Corners + Full Effects + Emerald Garden Welcome Splash"),
+                       tr("• Cantos Arredondados + Efeitos Completos + Abertura Neumórfica 3D",
+                          "• Rounded Corners + Full Effects + 3D Neumorphic Welcome Splash"),
                        px + 48, 258, COL_TEXT_MUTED, pw - 96);
 
             fillRoundedRect(renderer_, 358, 326, 360, 52, 26, accent_);
@@ -10680,6 +11332,67 @@ private:
             }
             text_.draw(text_.body(), tr("[A] Restaurar Padrão Agora", "[A] Restore Defaults Now"),
                        358 + 180, 340, COL_WHITE, 0, true);
+        } else {
+            // SECTION 6: GALERIA 3x3 DE 9 LAYOUTS UI COMPLETOS (COPIADOS DAS REFERÊNCIAS!)
+            ensureLayoutAssetsLoaded();
+            text_.draw(text_.heading(), tr("Layouts UI Completos (9 Interfaces Exclusivas)", "Complete UI Layouts (9 Full Interfaces)"),
+                       px + 28, py + 14, COL_TEXT);
+            text_.draw(text_.small(),
+                       tr("Troca o layout INTEIRO do Catálogo! Escolha com [Setas]+[A], toque ou aperte [-] no Catálogo:",
+                          "Switches the ENTIRE Catalog layout! Pick with [D-Pad]+[A], touch, or press [-] in Catalog:"),
+                       px + 28, py + 44, COL_TEXT_MUTED, pw - 56);
+
+            for (int i = 0; i < NUM_UI_LAYOUTS; ++i) {
+                const auto& sp = UI_LAYOUTS[i];
+                int col = i % 3;
+                int row = i / 3;
+                bool active = (config_.uiLayout == i);
+                bool cursor = rightFocused && (designLayoutCursor_ == i);
+
+                int cx = 352 + col * 298;
+                int cy = 152 + row * 100 - (cursor ? lift : 0);
+                int cw = 286;
+                int ch = 92;
+
+                drawSoftCardShadow(renderer_, cx, cy, cw, ch, 16);
+                fillRoundedRect(renderer_, cx, cy, cw, ch, 16, active ? COL_CARD_FOCUS : COL_CARD);
+                if (cursor) {
+                    drawFocusEffect(renderer_, cx, cy, cw, ch, 16, accent_, accentBright_, pulse);
+                } else {
+                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, active ? accent_ : COL_BORDER);
+                }
+
+                int swX = cx + 10, swY = cy + 10, swW = 78, swH = 72;
+                fillGradientRoundedRect(renderer_, swX, swY, swW, swH, 10, sp.colA, sp.colB);
+                if (i == 3) {
+                    fillRect(renderer_, swX + 4,  swY + 8, 17, 56, SDL_Color{11, 99, 184, 255});
+                    fillRect(renderer_, swX + 21, swY + 8, 18, 56, SDL_Color{246, 198, 39, 255});
+                    fillRect(renderer_, swX + 39, swY + 8, 18, 56, SDL_Color{200, 30, 36, 255});
+                    fillRect(renderer_, swX + 57, swY + 8, 17, 56, SDL_Color{13, 107, 68, 255});
+                } else if (i == 5 && layoutBladeTex_[0]) {
+                    SDL_Rect mDst{swX + 4, swY + 4, swW - 8, swH - 8};
+                    SDL_RenderCopy(renderer_, layoutBladeTex_[0], nullptr, &mDst);
+                } else if (i == 4 && layoutHorizonTex_) {
+                    SDL_Rect mDst{swX + 4, swY + 4, swW - 8, swH - 8};
+                    SDL_RenderCopy(renderer_, layoutHorizonTex_, nullptr, &mDst);
+                } else if (i == 6) {
+                    fillRect(renderer_, swX + 4,  swY + 8, 17, 56, SDL_Color{141, 165, 196, 255});
+                    fillRect(renderer_, swX + 21, swY + 8, 18, 56, SDL_Color{242, 172, 168, 255});
+                    fillRect(renderer_, swX + 39, swY + 8, 18, 56, SDL_Color{169, 183, 162, 255});
+                    fillRect(renderer_, swX + 57, swY + 8, 17, 56, SDL_Color{181, 174, 219, 255});
+                } else {
+                    fillRoundedRect(renderer_, swX + 8, swY + 12, swW - 16, 24, 6, SDL_Color{255, 255, 255, 90});
+                    fillRoundedRect(renderer_, swX + 8, swY + 42, 28, 20, 5, SDL_Color{255, 255, 255, 65});
+                    fillRoundedRect(renderer_, swX + 42, swY + 42, 28, 20, 5, SDL_Color{255, 255, 255, 65});
+                }
+
+                text_.draw(text_.small(), isEn() ? sp.nameEn : sp.namePt, cx + 98, cy + 16, COL_TEXT, cw - 126);
+                text_.draw(text_.small(), isEn() ? sp.subEn : sp.subPt, cx + 98, cy + 44, COL_TEXT_MUTED, cw - 108);
+                if (active) {
+                    fillCircle(renderer_, cx + cw - 18, cy + 22, 10, accent_);
+                    text_.draw(text_.small(), "✓", cx + cw - 18, cy + 14, COL_WHITE, 0, true);
+                }
+            }
         }
 
         // =====================================================================
@@ -10737,7 +11450,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.2.0");
+                         "HajinTV v4.3.0");
             return;
         }
 
@@ -10787,7 +11500,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.2.0");
+                         "HajinTV v4.3.0");
             return;
         }
 
@@ -10848,7 +11561,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.2.0");
+                         "HajinTV v4.3.0");
             return;
         }
 
@@ -10904,7 +11617,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.2.0");
+                     "HajinTV v4.3.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -11489,7 +12202,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.2.0");
+                     "HajinTV v4.3.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -12113,7 +12826,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v4.2.0");
+                     "HajinTV v4.3.0");
     }
 
     // =========================================================================
@@ -12231,7 +12944,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v4.2.0");
+                     "HajinTV v4.3.0");
     }
 
     void renderLoadingOverlay(Uint32 now) {
@@ -12302,6 +13015,12 @@ private:
     SDL_Texture* arisEyesStripTex_ = nullptr;
     SDL_Texture* arisMini1Tex_ = nullptr;
     SDL_Texture* arisMini2Tex_ = nullptr;
+    bool layoutAssetsLoaded_ = false;
+    SDL_Texture* layoutBladeTex_[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
+    SDL_Texture* layoutHorizonTex_ = nullptr;
+    SDL_Texture* layoutVisionHeroTex_ = nullptr;
+    int designLayoutCursor_ = 0;
+    int customLayoutIdx_ = 0;
 
     std::unordered_set<std::string> favorites_;
     std::vector<FavoriteItem> favoriteItems_;

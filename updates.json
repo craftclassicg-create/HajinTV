@@ -1,9 +1,27 @@
 {
-  "latest_version": "4.2.0",
+  "latest_version": "4.3.0",
   "required": true,
   "published_at": "2026-12-07",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.2.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.3.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.3.0",
+      "date": "2026-12-07",
+      "title": "9 Layouts UI Completos (Vision Pro, Spatial Cinema, ColorSplit, Horizonte, Lâminas Anime Slash, Pastel, Magazine & Glow 3D)",
+      "novidades": [
+        "Nova galeria 'Layouts UI (9 Interfaces)' em Design & Cores: troque o layout INTEIRO do aplicativo entre 9 interfaces completas além dos 12 temas",
+        "Vision AnimeHub Spatial (Vision Pro + dock lateral + Top 10 + Hero) e Spatial Cinema Pro (janelas duplas obsidian + Who's Watching + painel Trending)",
+        "ColorSplit 4-Colunas expansível, Horizonte Expedição (aurora + cartões translúcidos + telemetria) e Lâminas Anime Slash (5 lâminas diagonais com personagens anime Nano Banana)",
+        "Pastel Accordion 4-Colunas, Poster Magazine Stack (títulos gigantes em palco preto) e Cinema Glow 3D (brilho ambiente dinâmico + notas ★ 9.1)"
+      ],
+      "correcoes": [
+        "Salva ui_layout (0..8) automaticamente em config.ini e permite alternar layouts com 1 toque na aba Design ou [-] no Catálogo"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: romfs/layouts/ (7 artes otimizadas, 246 KB), source/m3u.hpp (ui_layout 0..8), source/main.cpp (8 renderizadores de interface completos + drawSlantedBlade + Galeria 3x3), updates.json, Makefile",
+        "Todos os 9 layouts integrados às capas reais (PosterCache), Ranking, Favoritos, Joy-Con e Touch do Nintendo Switch"
+      ]
+    },
     {
       "version": "4.2.0",
       "date": "2026-12-07",

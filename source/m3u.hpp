@@ -134,6 +134,7 @@ struct AppConfig {
     std::string language = "pt-BR"; // "pt-BR" or "en"
     bool lightTheme = true;         // true = Tema Claro Neumórfico 3D (padrão), false = Tema Preto (OLED)
     int themePreset = 0;            // 0=Neumórfico 3D (Padrão), 1=Preto OLED, 2=Neo-Apple, 3=Vidro Aurora, 4=Bento Pop, 5=Creme & Pink, 6=Sakura Rosa, 7=Nuvem Azul, 8=Vidro Iridescente, 9=Futurista 3D, 10=Matcha Aris, 11=Switch Branco
+    int uiLayout = 0;               // 0=Padrão Vitrine 3D, 1=Vision AnimeHub, 2=Spatial Cinema, 3=ColorSplit 4-Cols, 4=Horizonte Expedição, 5=Lâminas Anime Slash, 6=Pastel Accordion, 7=Poster Magazine, 8=Cinema Glow 3D
     int cornerStyle = 1;            // 0 = Suave, 1 = Arredondado (padrão), 2 = Ultra Redondo
     int effectsMode = 2;            // 0 = Desligados, 1 = Suaves, 2 = Completos (padrão)
     int focusStyle = 0;             // 0 = Brilho Pulsante (Switch), 1 = Borda Limpa, 2 = Sombra 3D
@@ -1412,6 +1413,8 @@ inline AppConfig loadConfig() {
         } else if (k == "theme_preset") {
             cfg.themePreset = parseIntClamped(v, 0, 0, 11);
             cfg.lightTheme = (cfg.themePreset != 1 && cfg.themePreset != 9);
+        } else if (k == "ui_layout") {
+            cfg.uiLayout = parseIntClamped(v, 0, 0, 8);
         } else if (k == "corner_style") {
             cfg.cornerStyle = parseIntClamped(v, 1, 0, 2);
         } else if (k == "effects_mode") {
@@ -1448,6 +1451,7 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "language=" << sanitizeTsvField(cfg.language) << '\n';
     f << "theme_mode=" << (cfg.lightTheme ? "light" : "dark") << '\n';
     f << "theme_preset=" << std::clamp(cfg.themePreset, 0, 11) << '\n';
+    f << "ui_layout=" << std::clamp(cfg.uiLayout, 0, 8) << '\n';
     f << "corner_style=" << std::clamp(cfg.cornerStyle, 0, 2) << '\n';
     f << "effects_mode=" << std::clamp(cfg.effectsMode, 0, 2) << '\n';
     f << "focus_style=" << std::clamp(cfg.focusStyle, 0, 2) << '\n';
@@ -2631,7 +2635,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.2.0";
+constexpr const char* APP_CURRENT_VERSION = "4.3.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2837,6 +2841,14 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.3.0", "2026-12-07", "9 Layouts UI Completos (Vision Pro AnimeHub, Spatial Cinema, ColorSplit, Horizonte, Lâminas Anime Slash, Pastel, Magazine & Glow 3D)",
+         {"Nova seção 'Layouts UI (9 Interfaces)' em Design & Cores: troque o layout INTEIRO do Catálogo entre 9 interfaces copiadas fielmente das referências (além dos 12 temas de cores!)",
+          "1. Vision AnimeHub Spatial (vidro Vision Pro + dock lateral roxo + Top 10 + Hero + You might like) e 2. Spatial Cinema Pro (janelas duplas obsidian + Who's Watching + Trending lateral)",
+          "3. ColorSplit 4-Colunas (Azul/Amarelo/Vermelho/Verde expansível com painel direito branco), 4. Horizonte Expedição (aurora Borealis + cartões translúcidos + telemetria) e 5. Lâminas Anime Slash (5 lâminas diagonais com personagens anime Nano Banana)",
+          "6. Pastel Accordion 4-Colunas expansível, 7. Poster Magazine Stack (títulos gigantes em cartões coloridos no palco preto) e 8. Cinema Glow 3D (carrossel com brilho ambiente dinâmico e notas ★ 9.1)"},
+         {"Troca instantânea de layout também direto no Catálogo com botão [-] ou pela galeria visual 3x3 em Design & Cores"},
+         {"Arquivos alterados: romfs/layouts/ (7 artes Nano Banana + horizonte aurora, 246 KB), source/m3u.hpp (ui_layout 0..8), source/main.cpp (8 renderizadores completos + drawSlantedBlade + Galeria 3x3 de Layouts), updates.json, Makefile",
+          "Todos os 9 layouts funcionam com seus filmes, séries, capas reais (PosterCache), Ranking, Favoritos, Joy-Con e tela de toque no Switch"}},
         {"4.2.0", "2026-12-07", "Novo Design Padrão: Neumórfico 3D (Argila Suave #E8ECF2 + Luz/Sombra Real + Todos os Elementos)",
          {"Novo design padrão do HajinTV: Neumórfico 3D (Neumorphic UI) com superfície porcelana fosca #E8ECF2, luz branca superior-esquerda e sombra cinza-azulada inferior-direita em todos os cartões, botões e menus",
           "Todos os 9 elementos neumórficos nativos em 60 FPS no Switch: Knob rotativo 3D com arco de pontos, Toggles OFF/ON côncavos, Slider horizontal 3D, botões Primary (#7FA8F8) e Secondary, ícones circulares, Barra Search côncava, Checkbox com check azul e Card Element",

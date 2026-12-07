@@ -4,6 +4,17 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **9 Layouts UI Completos Selecionáveis (`v4.3.0`)**:
+  - Nova seção **`Layouts UI (9 Interfaces)`** em **Design & Cores** (além dos **12 Temas** e **10 Aberturas Welcome**): troque o **layout inteiro do aplicativo** entre:
+    1. **`Padrão Neumórfico + Vitrine 3D ★`**
+    2. **`Vision AnimeHub`** (Apple Vision Pro spatial glass + dock vertical roxo + Top 10 + Hero Banner + You might like)
+    3. **`Spatial Cinema Pro`** (janelas duplas obsidian Vision Pro + `Who's Watching` + painel lateral `Trending now`)
+    4. **`ColorSplit 4-Colunas`** (4 colunas vibrantes Azul/Amarelo/Vermelho/Verde expansíveis + painel direito branco)
+    5. **`Horizonte Expedição`** (cenário aurora Borealis + cartões translúcidos expansíveis + barra de telemetria inferior)
+    6. **`Lâminas Anime Slash`** (galeria clara + 5 lâminas diagonais inclinadas com personagens anime Nano Banana que expandem ao focar)
+    7. **`Pastel Accordion 4-Cols`** (4 colunas pastel expansíveis com tipografia gigante atrás do pôster)
+    8. **`Poster Magazine Stack`** (palco preto + cartões vibrantes estilo capa de revista com título gigante no topo)
+    9. **`Cinema Glow 3D`** (brilho ambiente colorido atrás do pôster central + notas `★ 9.1` e temporadas)
 - **Novo Design Padrão `Neumórfico 3D ★` — Todos os Elementos Esculpidos em 3D (`v4.2.0`)**:
   - **Neumorfismo 3D real em todo o app**: superfície porcelana fosca (`#E8ECF2`) com **iluminação dupla direcional** (luz branca suave no topo/esquerda + sombra cinza-azulada embaixo/direita) e destaque **Azul Periwinkle (`#7FA8F8`)**.
   - **Todos os 9 elementos nativos**: **Knob rotativo 3D** com arco de pontos, **Toggles OFF/ON côncavos**, **Slider horizontal 3D**, botões **`Primary`** e **`Secondary`**, **botões de ícone circulares/quadrados**, **barra `Search...` côncava**, **Checkbox `✓`** e **Card Element** com gráfico de barras.
