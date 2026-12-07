@@ -8242,8 +8242,7 @@ private:
                                 kindCol = (idx == 0) ? COL_GOLD : accent_;
                             }
                             sub2Txt = std::string(rBuf) + "  •  " +
-                                      ((epCnt > 0) ? (std::to_string(epCnt) + tr(" eps", " eps")) : tr("Série", "Series"));
-                                          : tr("Ver episódios", "View episodes");
+                                      ((epCnt > 0) ? (std::to_string(epCnt) + tr(" eps", " eps")) : tr("Ver episódios", "View episodes"));
                         } else if (item.kind == SearchResultKind::Channel && item.index < channels_.size()) {
                             const auto& ch = channels_[item.index];
                             kindCol = {239, 68, 68, 255}; // Live Red
