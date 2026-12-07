@@ -1,9 +1,26 @@
 {
-  "latest_version": "3.8.1",
+  "latest_version": "3.8.2",
   "required": true,
   "published_at": "2026-12-06",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.8.1/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.8.2/HajinTV.nro",
   "releases": [
+    {
+      "version": "3.8.2",
+      "date": "2026-12-06",
+      "title": "Botão Circular Lateral de Bloqueio (Cadeado) no Player Clean",
+      "novidades": [
+        "Botão de bloquear tela movido da barra inferior para um botão circular redondo flutuante com cadeado na lateral esquerda do player",
+        "Barra inferior do Player Clean reorganizada com 6 botões simétricos (Episódios, Próximo, Som, Tela, Favorito e Voltar)",
+        "Ao bloquear a tela, apenas o botão circular lateral com cadeado luminoso aparece para desbloquear sem poluir o vídeo"
+      ],
+      "correcoes": [
+        "Evita toques acidentais no botão de bloqueio perto da barra de progresso durante a reprodução"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp (renderPlayer + handleTouch com botão circular lateral em 64,360), updates.json, source/m3u.hpp, Makefile",
+        "Atalho Joy-Con [-] para bloquear e segurar [B] para desbloquear mantidos 100% compatíveis"
+      ]
+    },
     {
       "version": "3.8.1",
       "date": "2026-12-06",

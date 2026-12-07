@@ -2489,7 +2489,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "3.8.1";
+constexpr const char* APP_CURRENT_VERSION = "3.8.2";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2695,6 +2695,12 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"3.8.2", "2026-12-06", "Botão Circular Lateral de Bloqueio (Cadeado) no Player Clean",
+         {"Botão de bloquear tela movido da barra inferior para um botão circular redondo flutuante com cadeado na lateral esquerda do player",
+          "Barra inferior do Player Clean reorganizada com 6 botões simétricos e mais espaço (Episódios, Próximo, Som, Tela, Favorito e Voltar)",
+          "Ao bloquear a tela, apenas o botão circular lateral com cadeado luminoso aparece para desbloquear sem poluir o vídeo"},
+         {"Evita toques acidentais no bloqueio perto da barra de progresso durante a reprodução"},
+         {"Arquivos alterados: source/main.cpp (renderPlayer, handleTouch com hitbox circular lateral 64,360), updates.json, Makefile"}},
         {"3.8.1", "2026-12-06", "Publicação Completa em Releases (GitHub) + Diagnóstico de Alterações no Switch",
          {"Notas de Release completas e automáticas no GitHub Releases com novidades, correções, diagnóstico técnico e SHA-256",
           "Nova seção 'Diagnóstico do que alterou' exibida no Menu de Atualização obrigatório e na aba 'O que tem de novo' no Switch",

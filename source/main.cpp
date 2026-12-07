@@ -5520,9 +5520,11 @@ private:
         if (mode_ == AppMode::Player) {
             if (isMotion) return;
 
-            // Screen Locked: only unlock button responds!
+            // Screen Locked: only the side circular padlock button responds!
             if (screenLocked_) {
-                if (now < showLockHintUntil_ && tx >= 430 && tx <= 850 && ty >= 580 && ty <= 650) {
+                int ldx = tx - 64;
+                int ldy = ty - 360;
+                if (now < showLockHintUntil_ && (ldx * ldx + ldy * ldy) <= 44 * 44) {
                     screenLocked_ = false;
                     showHudUntil_ = now + 4500;
                     setToast(tr("Tela desbloqueada", "Screen unlocked"), 1800);
@@ -5565,6 +5567,17 @@ private:
 
             showHudUntil_ = now + 4500;
 
+            // Side floating circular Lock button (left edge, vertically centered at 64, 360)
+            {
+                int ldx = tx - 64;
+                int ldy = ty - 360;
+                if (ldx * ldx + ldy * ldy <= 36 * 36) {
+                    focusedPlayerBtn_ = static_cast<int>(PlayerControlBtn::Lock);
+                    executePlayerButton(PlayerControlBtn::Lock, now);
+                    return;
+                }
+            }
+
             // Center Play / Rewind / Forward circular buttons
             if (ty >= 310 && ty <= 410) {
                 if (tx >= 470 && tx <= 550) { executePlayerButton(PlayerControlBtn::Rewind, now); return; }
@@ -5580,11 +5593,10 @@ private:
                 return;
             }
 
-            // Bottom clean action buttons row (y: 650..704)
+            // Bottom clean action buttons row (6 balanced buttons; Lock is on the left side!)
             if (ty >= 646 && ty <= 708) {
-                int bx = 36;
-                const PlayerControlBtn rowBtns[7] = {
-                    PlayerControlBtn::Lock,
+                int bx = 28;
+                const PlayerControlBtn rowBtns[6] = {
                     PlayerControlBtn::Episodes,
                     PlayerControlBtn::Next,
                     PlayerControlBtn::Audio,
@@ -5592,14 +5604,14 @@ private:
                     PlayerControlBtn::Favorite,
                     PlayerControlBtn::Back
                 };
-                for (int i = 0; i < 7; ++i) {
-                    int bw = 166;
+                for (int i = 0; i < 6; ++i) {
+                    int bw = 194;
                     if (tx >= bx && tx <= bx + bw) {
                         focusedPlayerBtn_ = static_cast<int>(rowBtns[i]);
                         executePlayerButton(rowBtns[i], now);
                         return;
                     }
-                    bx += bw + 10;
+                    bx += bw + 12;
                 }
                 return;
             }
@@ -6659,10 +6671,10 @@ private:
         fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v3.8.1")
+        // Drawer Header ("☰ Menu   v3.8.2")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v3.8.1";
+        std::string ver = "v3.8.2";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -7088,7 +7100,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v3.8.1");
+            "HajinTV v3.8.2");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -7353,7 +7365,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v3.8.1");
+            "HajinTV v3.8.2");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -7411,7 +7423,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v3.8.1");
+                         "HajinTV v3.8.2");
             return;
         }
 
@@ -7531,7 +7543,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.8.1");
+                     "HajinTV v3.8.2");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -7742,7 +7754,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v3.8.1");
+                         "HajinTV v3.8.2");
             return;
         }
 
@@ -8278,7 +8290,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v3.8.1");
+                     "HajinTV v3.8.2");
     }
 
     void renderHistoryTab() {
@@ -8424,7 +8436,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.8.1");
+                     "HajinTV v3.8.2");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -8910,7 +8922,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v3.8.1");
+                         "HajinTV v3.8.2");
             return;
         }
 
@@ -8966,7 +8978,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v3.8.1");
+                     "HajinTV v3.8.2");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -9534,7 +9546,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.8.1");
+                     "HajinTV v3.8.2");
     }
 
     // Clean Prime Video style Video Player!
@@ -9587,20 +9599,18 @@ private:
             }
         }
 
-        // Screen Locked Overlay (only shows minimal rounded unlock pill on interaction!)
+        // Screen Locked Overlay (only shows minimal circular padlock button on the left side!)
         if (screenLocked_) {
             if (now < showLockHintUntil_) {
-                int bx = 430, by = 584, bw = 420, bh = 58;
-                fillRoundedRect(renderer_, bx, by, bw, bh, 26, {10, 13, 20, 225});
-                strokeRoundedRect(renderer_, bx, by, bw, bh, 26, accent_);
-                drawLockIcon(renderer_, bx + 30, by + 29, true, accent_);
-                text_.draw(text_.small(),
-                           tr("Tela Bloqueada — Toque aqui ou segure [B]",
-                              "Screen Locked — Tap here or hold [B]"),
-                           bx + 54, by + 20, COL_WHITE);
+                const int lx = 64, ly = 360, lr = 32;
+                fillCircle(renderer_, lx, ly, lr + 5, SDL_Color{accent_.r, accent_.g, accent_.b, 55});
+                fillCircle(renderer_, lx, ly, lr, SDL_Color{12, 16, 26, 232});
+                strokeCircle(renderer_, lx, ly, lr, 2, accent_);
+                drawLockIcon(renderer_, lx, ly, true, accent_);
                 if (bHoldStart_ > 0) {
                     double frac = std::clamp(static_cast<double>(now - bHoldStart_) / 800.0, 0.0, 1.0);
-                    fillRoundedRect(renderer_, bx + 20, by + bh - 6, static_cast<int>((bw - 40) * frac), 4, 2, accent_);
+                    fillRoundedRect(renderer_, lx - 24, ly + lr + 10, 48, 5, 2, SDL_Color{32, 38, 54, 210});
+                    fillRoundedRect(renderer_, lx - 24, ly + lr + 10, static_cast<int>(48 * frac), 5, 2, accent_);
                 }
             }
             return;
@@ -9795,13 +9805,24 @@ private:
                        barX, barY + 14, COL_WHITE);
         }
 
-        // Bottom Action Buttons Row (Lock | Episodes | Next | Audio | Aspect | Fav | Back)
+        // Floating circular Padlock button on the left side (pure round icon, no text!)
+        {
+            const int lx = 64, ly = 360, lr = 28;
+            bool lockFoc = (focusedPlayerBtn_ == static_cast<int>(PlayerControlBtn::Lock));
+            if (lockFoc) {
+                fillCircle(renderer_, lx, ly, lr + 5, SDL_Color{accent_.r, accent_.g, accent_.b, 65});
+            }
+            fillCircle(renderer_, lx, ly, lr, lockFoc ? accent_ : SDL_Color{16, 20, 32, 215});
+            strokeCircle(renderer_, lx, ly, lr, 2, lockFoc ? COL_WHITE : SDL_Color{82, 96, 126, 220});
+            drawLockIcon(renderer_, lx, ly, true, lockFoc ? COL_WHITE : accent_);
+        }
+
+        // Bottom Action Buttons Row (6 clean buttons: Episodes | Next | Audio | Aspect | Fav | Back)
         struct BtnSpec { PlayerControlBtn id; std::string label; };
         bool isFav = (playingChannelIdx_ >= 0 && playingChannelIdx_ < static_cast<int>(channels_.size()) &&
                       channels_[playingChannelIdx_].isFavorite);
 
-        BtnSpec rowBtns[7] = {
-            {PlayerControlBtn::Lock,     tr("Bloquear [-]", "Lock [-]")},
+        BtnSpec rowBtns[6] = {
             {PlayerControlBtn::Episodes, tr("Episódios [v]", "Episodes [v]")},
             {PlayerControlBtn::Next,     tr("Próximo", "Next")},
             {PlayerControlBtn::Audio,    player_.isMuted() ? tr("Sem Som", "Muted") : tr("Som [L/R]", "Audio [L/R]")},
@@ -9810,9 +9831,9 @@ private:
             {PlayerControlBtn::Back,     tr("Voltar [B]", "Back [B]")}
         };
 
-        int bx = 36;
-        for (int i = 0; i < 7; ++i) {
-            int bw = 166;
+        int bx = 28;
+        for (int i = 0; i < 6; ++i) {
+            int bw = 194;
             int by = 650;
             int bh = 46;
             bool foc = (focusedPlayerBtn_ == static_cast<int>(rowBtns[i].id));
@@ -9821,16 +9842,10 @@ private:
             fillRoundedRect(renderer_, bx, by, bw, bh, 20, foc ? accent_ : SDL_Color{18, 24, 38, 210});
             strokeRoundedRect(renderer_, bx, by, bw, bh, 20, foc ? COL_WHITE : SDL_Color{56, 70, 98, 220});
 
-            if (rowBtns[i].id == PlayerControlBtn::Lock) {
-                drawLockIcon(renderer_, bx + 22, by + 23, true, foc ? COL_WHITE : accent_);
-                text_.draw(text_.small(), rowBtns[i].label, bx + 40, by + 14,
-                           foc ? COL_WHITE : SDL_Color{210, 218, 232, 255}, bw - 46);
-            } else {
-                SDL_Color tc = dim ? SDL_Color{110, 122, 145, 255}
-                                   : (foc ? COL_WHITE : SDL_Color{210, 218, 232, 255});
-                text_.draw(text_.small(), rowBtns[i].label, bx + bw / 2, by + 14, tc, bw - 14, true);
-            }
-            bx += bw + 10;
+            SDL_Color tc = dim ? SDL_Color{110, 122, 145, 255}
+                               : (foc ? COL_WHITE : SDL_Color{210, 218, 232, 255});
+            text_.draw(text_.small(), rowBtns[i].label, bx + bw / 2, by + 14, tc, bw - 14, true);
+            bx += bw + 12;
         }
     }
 
@@ -10155,7 +10170,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v3.8.1");
+                     "HajinTV v3.8.2");
     }
 
     // =========================================================================
@@ -10273,7 +10288,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v3.8.1");
+                     "HajinTV v3.8.2");
     }
 
     void renderLoadingOverlay(Uint32 now) {
