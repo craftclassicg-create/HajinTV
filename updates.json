@@ -1,9 +1,28 @@
 {
-  "latest_version": "3.8.2",
+  "latest_version": "3.9.0",
   "required": true,
   "published_at": "2026-12-06",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.8.2/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.9.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "3.9.0",
+      "date": "2026-12-06",
+      "title": "Novo Design Futurista 3D UI/UX + Menu Espacial 3D (Galeria 10 Temas)",
+      "novidades": [
+        "Novo 10o tema 'Futurista 3D' com grade espacial em perspectiva 3D animada, brilho neon ciano/violeta e retículos HUD",
+        "Menu oculto (X) transformado em pilha espacial 3D: item focado salta para frente com base 3D neon e holograma 3D giratório",
+        "Cartões com extrusão 3D luminosa e vidro espacial escuro em todas as abas do aplicativo",
+        "Galeria de Temas expandida para grade simétrica 5x2 com 10 estilos completos (mantendo Switch Branco como padrão inicial)",
+        "Portal 3D com cristal holográfico rotativo na abertura Clean quando o tema Futurista 3D estiver ativo"
+      ],
+      "correcoes": [
+        "Preserva múltiplos temas escuros (Preto OLED e Futurista 3D) corretamente em applyThemePalette e config.ini"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp (drawFuturistic3DBackdrop, drawFuturistic3DWireframe, Menu 3D espacial, Galeria 5x2), source/m3u.hpp (theme_preset 0..9)",
+        "Projeção 3D real em tempo real a 60 FPS sem alocação extra de memória no Switch"
+      ]
+    },
     {
       "version": "3.8.2",
       "date": "2026-12-06",

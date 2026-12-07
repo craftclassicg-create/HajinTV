@@ -4,6 +4,8 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Novo Design `Futurista 3D ◈` (Amazing 3D UI/UX + Menu Espacial 3D) (`v3.9.0`)**:
+  - **10º estilo exclusivo na Galeria 5×2 (`Design → Tema & Fundo`)**: fundo cósmico escuro com **grade em perspectiva 3D animada**, **retículos HUD sci-fi**, **cartões flutuantes com extrusão 3D neon** e **menu lateral `(X)` em pilha espacial 3D** com **holograma 3D wireframe rotativo**!
 - **Novo Estilo `Vidro Iridescente ✦` (Glassmorfismo 3D) + Saudação Inteligente (`v3.8.0`)**:
   - **9º tema exclusivo na Galeria 3×3 (`Design → Tema & Fundo`)**: fundo pérola-lavanda com **orbes holográficos líquidos animados** (violeta, magenta, ciano e pêssego) brilhando suavemente através de **cartões de vidro fosco translúcidos** com reflexo especular branco e sombras lavanda.
   - **Saudação inteligente com o perfil do Switch no Catálogo**: exibe automaticamente **`Bom dia` / `Boa tarde` / `Boa noite, <Usuário>`** de acordo com o relógio do console.
