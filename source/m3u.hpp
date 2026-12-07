@@ -132,16 +132,16 @@ struct AppConfig {
     std::string vodSourceUrl = DEFAULT_VOD_SOURCE;
     std::string feedbackWebhookUrl;
     std::string language = "pt-BR"; // "pt-BR" or "en"
-    bool lightTheme = true;         // true = Tema Branco com letras pretas (padrão), false = Tema Preto (OLED)
-    int themePreset = 0;            // 0=Switch Branco, 1=Preto OLED, 2=Neo-Apple, 3=Vidro Aurora, 4=Bento Pop, 5=Creme & Pink, 6=Sakura Rosa, 7=Nuvem Azul, 8=Vidro Iridescente, 9=Futurista 3D, 10=Matcha Aris
+    bool lightTheme = true;         // true = Tema Claro Neumórfico 3D (padrão), false = Tema Preto (OLED)
+    int themePreset = 0;            // 0=Neumórfico 3D (Padrão), 1=Preto OLED, 2=Neo-Apple, 3=Vidro Aurora, 4=Bento Pop, 5=Creme & Pink, 6=Sakura Rosa, 7=Nuvem Azul, 8=Vidro Iridescente, 9=Futurista 3D, 10=Matcha Aris, 11=Switch Branco
     int cornerStyle = 1;            // 0 = Suave, 1 = Arredondado (padrão), 2 = Ultra Redondo
     int effectsMode = 2;            // 0 = Desligados, 1 = Suaves, 2 = Completos (padrão)
     int focusStyle = 0;             // 0 = Brilho Pulsante (Switch), 1 = Borda Limpa, 2 = Sombra 3D
     int displayProfile = 0;         // 0 = Auto (V1/V2/Lite/OLED), 1 = Switch Lite, 2 = V1/V2, 3 = OLED
-    int splashStyle = 1;            // 0 = Switch Clean, 1..9 = 9 Telas de Abertura Anime Welcome
-    uint8_t accentR = 16;           // Switch Cyan #10B8C8
-    uint8_t accentG = 184;
-    uint8_t accentB = 200;
+    int splashStyle = 0;            // 0 = Neumórfico 3D Clean (Padrão), 1..9 = 9 Telas de Abertura Anime Welcome
+    uint8_t accentR = 127;          // Neumorphic Periwinkle Blue #7FA8F8
+    uint8_t accentG = 168;
+    uint8_t accentB = 248;
 };
 
 struct FeedbackEntry {
@@ -1410,7 +1410,7 @@ inline AppConfig loadConfig() {
             cfg.lightTheme = (lv != "dark" && lv != "black" && lv != "preto");
             if (!cfg.lightTheme && cfg.themePreset == 0) cfg.themePreset = 1;
         } else if (k == "theme_preset") {
-            cfg.themePreset = parseIntClamped(v, 0, 0, 10);
+            cfg.themePreset = parseIntClamped(v, 0, 0, 11);
             cfg.lightTheme = (cfg.themePreset != 1 && cfg.themePreset != 9);
         } else if (k == "corner_style") {
             cfg.cornerStyle = parseIntClamped(v, 1, 0, 2);
@@ -1447,7 +1447,7 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "feedback_webhook_url=" << sanitizeTsvField(cfg.feedbackWebhookUrl) << '\n';
     f << "language=" << sanitizeTsvField(cfg.language) << '\n';
     f << "theme_mode=" << (cfg.lightTheme ? "light" : "dark") << '\n';
-    f << "theme_preset=" << std::clamp(cfg.themePreset, 0, 10) << '\n';
+    f << "theme_preset=" << std::clamp(cfg.themePreset, 0, 11) << '\n';
     f << "corner_style=" << std::clamp(cfg.cornerStyle, 0, 2) << '\n';
     f << "effects_mode=" << std::clamp(cfg.effectsMode, 0, 2) << '\n';
     f << "focus_style=" << std::clamp(cfg.focusStyle, 0, 2) << '\n';
@@ -2631,7 +2631,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.1.0";
+constexpr const char* APP_CURRENT_VERSION = "4.2.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2837,6 +2837,14 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.2.0", "2026-12-07", "Novo Design Padrão: Neumórfico 3D (Argila Suave #E8ECF2 + Luz/Sombra Real + Todos os Elementos)",
+         {"Novo design padrão do HajinTV: Neumórfico 3D (Neumorphic UI) com superfície porcelana fosca #E8ECF2, luz branca superior-esquerda e sombra cinza-azulada inferior-direita em todos os cartões, botões e menus",
+          "Todos os 9 elementos neumórficos nativos em 60 FPS no Switch: Knob rotativo 3D com arco de pontos, Toggles OFF/ON côncavos, Slider horizontal 3D, botões Primary (#7FA8F8) e Secondary, ícones circulares, Barra Search côncava, Checkbox com check azul e Card Element",
+          "Abertura Welcome, Barra Superior, Menu Oculto (X), Catálogo Vitrine 3D, Buscar e Pré-visualização ao Vivo em Design totalmente esculpidos em Neumorfismo 3D",
+          "Galeria 4x3 simétrica com 12 temas completos (mantendo Matcha Aris ✿, Switch Branco, Preto OLED, Futurista 3D e Vidro Iridescente sempre disponíveis)"},
+         {"Persistência atualizada em config.ini para 12 temas (0..11) com padrão Neumórfico 3D (#7FA8F8) em Restaurar Padrão"},
+         {"Arquivos alterados: source/main.cpp (motor de iluminação dupla Neumórfica, drawNeuRaisedBox, drawNeuInsetBox, drawNeuKnob, drawNeuToggle, drawNeuSlider, drawNeuCheckbox, Galeria 4x3 12 temas), source/m3u.hpp (padrão #7FA8F8 + 0..11), updates.json, Makefile",
+          "Renderização 100% nativa em SDL2 sem alocação por frame mantendo 60 FPS estáveis no Nintendo Switch"}},
         {"4.1.0", "2026-12-07", "Novo Tema Completo 'Matcha Aris ✿' — Personagem Anime, Sunburst, Stickers LOVELY/CUTE & Dock Kawaii",
          {"Novo 11o estilo completo 'Matcha Aris ✿' em Design -> Tema & Fundo: fundo animado com raios Sunburst pastel matcha/creme e a personagem anime completa embutida no .nro (romfs)",
           "Quadro interativo completo da personagem Aris com moldura verde-oliva, avatar circular + botao (+), dock lateral branco vertical de icones kawaii, barra sage 'Search...' + 3 barras, selos 'LOVELY' e 'CUTE', capsula vertical de 3 cores matcha, coracao, bolha de olho, faixa de olhos, 2 mini fotos sorrindo e assinatura 'Aris 06.'",

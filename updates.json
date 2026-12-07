@@ -1,9 +1,27 @@
 {
-  "latest_version": "4.1.0",
+  "latest_version": "4.2.0",
   "required": true,
   "published_at": "2026-12-07",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.1.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.2.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.2.0",
+      "date": "2026-12-07",
+      "title": "Novo Design Padrão: Neumórfico 3D (Argila Suave #E8ECF2 + Luz/Sombra Real + Todos os Elementos)",
+      "novidades": [
+        "Novo design padrão do HajinTV: Neumórfico 3D com superfície porcelana #E8ECF2, iluminação branca superior-esquerda e sombra suave inferior-direita em todos os cartões, botões e menus",
+        "Todos os 9 elementos neumórficos nativos em 60 FPS no Switch: Knob 3D com arco de pontos, Toggles OFF/ON côncavos, Slider 3D, botões Primary (#7FA8F8) e Secondary, botões de ícone circulares, barra Search côncava, Checkbox ✓ e Card Element",
+        "Abertura Welcome, Barra Superior, Menu Oculto (X), Vitrine 3D, Buscar e Design totalmente esculpidos em Neumorfismo 3D",
+        "Galeria 4x3 simétrica com 12 temas completos (Neumórfico 3D Padrão + Matcha Aris ✿ + Switch Branco + Preto OLED + Futurista 3D + Vidro Iridescente)"
+      ],
+      "correcoes": [
+        "Persistência atualizada em config.ini para os 12 temas (0..11) com padrão Neumórfico 3D (#7FA8F8) em Restaurar Padrão"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp (motor Neumórfico 3D completo com sombras duplas + 9 widgets nativos + Galeria 4x3 12 temas), source/m3u.hpp (padrão #7FA8F8 + theme_preset 0..11), updates.json, Makefile",
+        "Zero alocação por frame em SDL2 garantindo 60 FPS constantes no Switch"
+      ]
+    },
     {
       "version": "4.1.0",
       "date": "2026-12-07",

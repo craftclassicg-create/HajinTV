@@ -4,6 +4,10 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Novo Design Padrão `Neumórfico 3D ★` — Todos os Elementos Esculpidos em 3D (`v4.2.0`)**:
+  - **Neumorfismo 3D real em todo o app**: superfície porcelana fosca (`#E8ECF2`) com **iluminação dupla direcional** (luz branca suave no topo/esquerda + sombra cinza-azulada embaixo/direita) e destaque **Azul Periwinkle (`#7FA8F8`)**.
+  - **Todos os 9 elementos nativos**: **Knob rotativo 3D** com arco de pontos, **Toggles OFF/ON côncavos**, **Slider horizontal 3D**, botões **`Primary`** e **`Secondary`**, **botões de ícone circulares/quadrados**, **barra `Search...` côncava**, **Checkbox `✓`** e **Card Element** com gráfico de barras.
+  - **Galeria 4×3 simétrica com 12 estilos**: `Neumórfico 3D ★` (Padrão), `Preto OLED`, `Neo-Apple`, `Vidro Aurora`, `Bento Pop`, `Creme & Pink`, `Sakura Rosa`, `Nuvem Azul`, `Vidro Iridescente ✦`, `Futurista 3D ◈`, `Matcha Aris ✿` e `Switch Branco`.
 - **Novo Tema Completo `Matcha Aris ✿` com Personagem Anime + Sunburst + Dock Kawaii (`v4.1.0`)**:
   - **11º estilo completo na Galeria 4×3 (`Design → Tema & Fundo`)**: não apenas cores — traz a **personagem anime pastel matcha completa** embutida no `.nro` (`romfs/themes/matcha_aris/`), **fundo animado Sunburst matcha/creme**, **avatar circular `+`**, **dock vertical branco de ícones**, barra sage **`Search...` + 3 barras**, selos **`LOVELY` & `CUTE`**, **cápsula vertical de 3 cores matcha + coração**, **bolha e faixa de zoom nos olhos**, **2 mini fotos de expressões** e assinatura **`Aris 06.`**!
   - Integrado no **Menu `(X)`**, **Abertura Welcome**, **Barra Superior**, **Catálogo** e **Pré-visualização ao Vivo em Design & Cores**.

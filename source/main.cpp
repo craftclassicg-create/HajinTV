@@ -73,12 +73,12 @@ struct ThemePresetSpec {
     SDL_Color accent2;
 };
 
-constexpr int NUM_THEME_PRESETS = 11;
+constexpr int NUM_THEME_PRESETS = 12;
 constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
-    {"Switch Branco ★", "Switch White ★", "Branco + Letras Pretas", "White + Black Text", true,
-     {244, 246, 249, 255}, {255, 255, 255, 255}, {236, 239, 245, 255}, {255, 255, 255, 255},
-     {234, 249, 251, 255}, {216, 221, 230, 255}, {10, 12, 16, 255}, {68, 76, 88, 255}, {112, 120, 134, 255},
-     {16, 184, 200, 255}, {0, 152, 218, 255}},
+    {"Neumórfico 3D ★", "Neumorphic 3D ★", "Argila 3D + Luz/Sombra", "Soft 3D Clay + Shadows", true,
+     {232, 236, 242, 255}, {232, 236, 242, 255}, {225, 230, 238, 255}, {232, 236, 242, 255},
+     {236, 241, 248, 255}, {214, 220, 230, 255}, {76, 86, 104, 255}, {110, 120, 138, 255}, {146, 156, 174, 255},
+     {127, 168, 248, 255}, {104, 148, 242, 255}},
     {"Preto OLED", "OLED Black", "Modo Noturno Profundo", "Deep OLED Dark", false,
      {4, 5, 8, 255}, {10, 12, 16, 255}, {18, 21, 28, 255}, {14, 16, 22, 255},
      {22, 28, 42, 255}, {38, 44, 58, 255}, {250, 252, 255, 255}, {152, 164, 182, 255}, {108, 120, 138, 255},
@@ -118,7 +118,11 @@ constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
     {"Matcha Aris ✿", "Matcha Aris ✿", "Personagem + Sunburst", "Anime Character + Rays", true,
      {247, 251, 234, 255}, {255, 255, 255, 240}, {236, 245, 214, 236}, {255, 255, 255, 244},
      {232, 246, 204, 255}, {142, 152, 108, 255}, {44, 52, 32, 255}, {96, 108, 74, 255}, {134, 144, 110, 255},
-     {148, 174, 106, 255}, {210, 234, 172, 255}}
+     {148, 174, 106, 255}, {210, 234, 172, 255}},
+    {"Switch Branco", "Switch White", "Branco + Letras Pretas", "White + Black Text", true,
+     {244, 246, 249, 255}, {255, 255, 255, 255}, {236, 239, 245, 255}, {255, 255, 255, 255},
+     {234, 249, 251, 255}, {216, 221, 230, 255}, {10, 12, 16, 255}, {68, 76, 88, 255}, {112, 120, 134, 255},
+     {16, 184, 200, 255}, {0, 152, 218, 255}}
 };
 
 struct WelcomeStyleSpec {
@@ -1443,8 +1447,12 @@ void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int radius, SD
             SDL_RenderDrawLine(r, x0, y + h - 1 - i, x1, y + h - 1 - i);
         }
     }
-    // Frosted spatial glass top specular rim highlight when Vidro Iridescente or Futurista 3D theme is active!
-    if (g_themePreset == 8 && c.a < 245 && c.a >= 165 && w >= 80 && h >= 32 && w > 2 * rad + 4) {
+    // Frosted spatial glass or 3D Neumorphic specular top-left rim bevel!
+    if (g_themePreset == 0 && c.r >= 224 && c.g >= 228 && c.b >= 234 && c.a >= 240 && w >= 36 && h >= 22 && w > 2 * rad + 4) {
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 200);
+        SDL_RenderDrawLine(r, x + rad + 1, y + 1, x + w - 2 - rad, y + 1);
+        if (h > 2 * rad + 4) SDL_RenderDrawLine(r, x + 1, y + rad + 1, x + 1, y + h - 2 - rad);
+    } else if (g_themePreset == 8 && c.a < 245 && c.a >= 165 && w >= 80 && h >= 32 && w > 2 * rad + 4) {
         SDL_SetRenderDrawColor(r, 255, 255, 255, 195);
         SDL_RenderDrawLine(r, x + rad + 2, y + 1, x + w - 3 - rad, y + 1);
     } else if (g_themePreset == 9 && c.a < 245 && c.a >= 165 && w >= 72 && h >= 30 && w > 2 * rad + 4) {
@@ -1516,9 +1524,17 @@ void drawFocusEffect(SDL_Renderer* r, int x, int y, int w, int h, int radius,
     }
 }
 
-// Pinterest & Nano Banana soft floating paper shadow (60 FPS zero-allocation!)
+// Dual-Light 3D Neumorphic + Pinterest/Glass/3D soft floating shadow (60 FPS zero-allocation!)
 void drawSoftCardShadow(SDL_Renderer* r, int x, int y, int w, int h, int radius) {
     if (g_effectsMode == 0) return;
+    if (g_themePreset == 0) {
+        // Authentic 3D Neumorphism: Top-Left pure white light glow + Bottom-Right cool clay drop shadow!
+        fillRoundedRect(r, x - 6, y - 6, w, h, radius + 1, SDL_Color{255, 255, 255, 105});
+        fillRoundedRect(r, x - 3, y - 3, w, h, radius,     SDL_Color{255, 255, 255, 195});
+        fillRoundedRect(r, x + 6, y + 6, w, h, radius + 1, SDL_Color{166, 178, 198, 46});
+        fillRoundedRect(r, x + 3, y + 3, w, h, radius,     SDL_Color{166, 178, 198, 88});
+        return;
+    }
     if (g_themePreset == 8) {
         fillRoundedRect(r, x + 2, y + 5, w, h, radius, SDL_Color{104, 88, 168, 22});
         fillRoundedRect(r, x + 4, y + 10, w, h, radius + 1, SDL_Color{132, 92, 184, 11});
@@ -1534,6 +1550,116 @@ void drawSoftCardShadow(SDL_Renderer* r, int x, int y, int w, int h, int radius)
     Uint8 a2 = g_lightTheme ? Uint8(9)  : Uint8(28);
     fillRoundedRect(r, x + 2, y + 4, w, h, radius, SDL_Color{0, 0, 0, a1});
     fillRoundedRect(r, x + 4, y + 8, w, h, radius + 1, SDL_Color{0, 0, 0, a2});
+}
+
+// =========================================================================
+// AUTHENTIC 3D NEUMORPHIC UI ELEMENTS KIT (Raised, Inset, Knob, Toggle, Slider, Checkbox, Card!)
+// =========================================================================
+void drawNeuRaisedBox(SDL_Renderer* r, int x, int y, int w, int h, int radius, SDL_Color fill) {
+    fillRoundedRect(r, x - 5, y - 5, w, h, radius + 1, SDL_Color{255, 255, 255, 115});
+    fillRoundedRect(r, x - 2, y - 2, w, h, radius,     SDL_Color{255, 255, 255, 215});
+    fillRoundedRect(r, x + 5, y + 5, w, h, radius + 1, SDL_Color{164, 176, 196, 52});
+    fillRoundedRect(r, x + 2, y + 2, w, h, radius,     SDL_Color{164, 176, 196, 98});
+    fillRoundedRect(r, x, y, w, h, radius, fill);
+    strokeRoundedRect(r, x, y, w, h, radius, SDL_Color{255, 255, 255, 145});
+}
+
+void drawNeuInsetBox(SDL_Renderer* r, int x, int y, int w, int h, int radius, SDL_Color fill) {
+    fillRoundedRect(r, x, y, w, h, radius, fill);
+    // Top-left recessed concave inner shadow
+    strokeRoundedRect(r, x, y, w, h, radius, SDL_Color{174, 184, 202, 170});
+    if (w > 4 && h > 4) {
+        strokeRoundedRect(r, x + 1, y + 1, w - 2, h - 2, std::max(2, radius - 1), SDL_Color{184, 194, 212, 115});
+        SDL_SetRenderDrawColor(r, 174, 184, 202, 85);
+        int rad = scaleUiRadius(radius, w, h);
+        if (w > 2 * rad + 4) SDL_RenderDrawLine(r, x + rad, y + 2, x + w - 1 - rad, y + 2);
+        // Bottom-right bright inner light bounce
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 225);
+        if (w > 2 * rad + 4) SDL_RenderDrawLine(r, x + rad, y + h - 1, x + w - 1 - rad, y + h - 1);
+        if (h > 2 * rad + 4) SDL_RenderDrawLine(r, x + w - 1, y + rad, x + w - 1, y + h - 1 - rad);
+    }
+}
+
+void drawNeuCircleRaised(SDL_Renderer* r, int cx, int cy, int rad, SDL_Color fill) {
+    fillCircle(r, cx - 4, cy - 4, rad, SDL_Color{255, 255, 255, 120});
+    fillCircle(r, cx - 2, cy - 2, rad, SDL_Color{255, 255, 255, 215});
+    fillCircle(r, cx + 4, cy + 4, rad, SDL_Color{164, 176, 196, 56});
+    fillCircle(r, cx + 2, cy + 2, rad, SDL_Color{164, 176, 196, 102});
+    fillCircle(r, cx, cy, rad, fill);
+    strokeCircle(r, cx, cy, rad, 1, SDL_Color{255, 255, 255, 170});
+}
+
+void drawNeuKnob(SDL_Renderer* r, int cx, int cy, int rad, double val01, SDL_Color accent) {
+    // Semi-circular dot arc around the 3D rotary dial (11 crisp dots; active dot glows accent blue!)
+    int numDots = 11;
+    int activeIdx = std::clamp(static_cast<int>(std::round(val01 * (numDots - 1))), 0, numDots - 1);
+    for (int i = 0; i < numDots; ++i) {
+        double frac = static_cast<double>(i) / static_cast<double>(numDots - 1);
+        double ang = (-215.0 + frac * 250.0) * 3.1415926535 / 180.0;
+        int dx = cx + static_cast<int>(std::cos(ang) * (rad + 10));
+        int dy = cy + static_cast<int>(std::sin(ang) * (rad + 10));
+        bool act = (i == activeIdx);
+        fillCircle(r, dx, dy, act ? 3 : 2, act ? accent : SDL_Color{168, 178, 196, 220});
+    }
+    drawNeuCircleRaised(r, cx, cy, rad, SDL_Color{234, 238, 244, 255});
+    // Inner subtle dial rim & recessed indicator notch
+    strokeCircle(r, cx, cy, std::max(4, rad - 4), 1, SDL_Color{216, 222, 232, 160});
+    double nAng = (-215.0 + val01 * 250.0) * 3.1415926535 / 180.0;
+    int nx0 = cx + static_cast<int>(std::cos(nAng) * (rad * 0.42));
+    int ny0 = cy + static_cast<int>(std::sin(nAng) * (rad * 0.42));
+    int nx1 = cx + static_cast<int>(std::cos(nAng) * (rad * 0.72));
+    int ny1 = cy + static_cast<int>(std::sin(nAng) * (rad * 0.72));
+    SDL_SetRenderDrawColor(r, 132, 144, 164, 240);
+    SDL_RenderDrawLine(r, nx0, ny0, nx1, ny1);
+    SDL_RenderDrawLine(r, nx0 + 1, ny0, nx1 + 1, ny1);
+}
+
+void drawNeuToggle(SDL_Renderer* r, int x, int y, int w, int h, bool on, SDL_Color accent) {
+    int rad = h / 2;
+    SDL_Color trackCol = on ? accent : SDL_Color{224, 230, 238, 255};
+    drawNeuInsetBox(r, x, y, w, h, rad, trackCol);
+    if (on) {
+        // Soft inner luminous top sheen inside ON blue track
+        strokeRoundedRect(r, x + 1, y + 1, w - 2, h - 2, std::max(2, rad - 1),
+                          SDL_Color{255, 255, 255, 90});
+    }
+    int knobR = std::max(6, h / 2 - 4);
+    int kx = on ? (x + w - rad) : (x + rad);
+    int ky = y + rad;
+    drawNeuCircleRaised(r, kx, ky, knobR, SDL_Color{238, 242, 248, 255});
+}
+
+void drawNeuSlider(SDL_Renderer* r, int x, int y, int w, int h, double val01, SDL_Color accent) {
+    val01 = std::clamp(val01, 0.0, 1.0);
+    int rad = std::max(3, h / 2);
+    drawNeuInsetBox(r, x, y, w, h, rad, SDL_Color{222, 228, 238, 255});
+    int fillW = static_cast<int>(w * val01);
+    if (fillW > 4) {
+        fillRoundedRect(r, x + 1, y + 1, std::max(h, fillW) - 2, h - 2, std::max(2, rad - 1), accent);
+    }
+    int knobR = std::max(8, h + 2);
+    int kx = x + std::clamp(fillW, knobR / 2, w - knobR / 2);
+    int ky = y + h / 2;
+    drawNeuCircleRaised(r, kx, ky, knobR, SDL_Color{238, 242, 248, 255});
+}
+
+void drawNeuCheckbox(SDL_Renderer* r, int x, int y, int sz, bool checked, SDL_Color accent) {
+    drawNeuRaisedBox(r, x, y, sz, sz, std::max(8, sz / 4), SDL_Color{234, 238, 244, 255});
+    if (checked) {
+        int cx = x + sz / 2;
+        int cy = y + sz / 2;
+        SDL_SetRenderDrawColor(r, accent.r, accent.g, accent.b, 255);
+        for (int t = -1; t <= 1; ++t) {
+            SDL_RenderDrawLine(r, cx - 7, cy + t, cx - 2, cy + 5 + t);
+            SDL_RenderDrawLine(r, cx - 2, cy + 5 + t, cx + 8, cy - 6 + t);
+        }
+    }
+}
+
+void drawNeuCardBarsIcon(SDL_Renderer* r, int cx, int cy, SDL_Color col) {
+    fillRoundedRect(r, cx - 12, cy + 2, 5, 10, 2, col);
+    fillRoundedRect(r, cx - 3,  cy - 4, 5, 16, 2, col);
+    fillRoundedRect(r, cx + 6,  cy - 10, 5, 22, 2, col);
 }
 
 // Vibrant rounded gradient fill for Nano Banana Category Tiles & Pinterest Day/Night headers
@@ -2531,18 +2657,18 @@ private:
         config_.effectsMode = 2;
         config_.focusStyle = 0;
         config_.displayProfile = 0;
-        config_.splashStyle = 1;
-        config_.accentR = 16;
-        config_.accentG = 184;
-        config_.accentB = 200;
+        config_.splashStyle = 0;
+        config_.accentR = 127;
+        config_.accentG = 168;
+        config_.accentB = 248;
         selectedPresetIdx_ = 0;
         designThemeCursor_ = 0;
-        designSplashCursor_ = 1;
+        designSplashCursor_ = 0;
         applyAccentFromConfig();
         hajin::saveConfig(config_);
         text_.clearCache();
-        setToast(tr("Padrão restaurado: Switch Branco, Letras Pretas, Arredondado e Efeitos!",
-                    "Defaults restored: Switch White, Black Text, Rounded & Effects!"), 2600);
+        setToast(tr("Padrão restaurado: Neumórfico 3D (#E8ECF2 + Azul Periwinkle #7FA8F8)!",
+                    "Defaults restored: 3D Neumorphic (#E8ECF2 + Periwinkle Blue #7FA8F8)!"), 2600);
     }
 
     std::string displaySwitchUsername() const {
@@ -5625,7 +5751,7 @@ private:
             }
 
             if (designSection_ == 0) {
-                // Galeria 4x3 de 11 Estilos de Design (Switch Branco, Preto OLED + 9 Estilos incl. Matcha Aris ✿ em destaque!)
+                // Galeria 4x3 simétrica de 12 Estilos de Design (Neumórfico 3D Padrão + 11 Estilos incl. Matcha Aris & Switch Branco!)
                 if (kDir & HidNpadButton_AnyLeft) {
                     if (designThemeCursor_ % 4 == 0) {
                         focusPane_ = FocusPane::Groups;
@@ -5635,12 +5761,9 @@ private:
                 } else if (kDir & HidNpadButton_AnyRight) {
                     designThemeCursor_ = (designThemeCursor_ + 1) % NUM_THEME_PRESETS;
                 } else if (kDir & HidNpadButton_AnyUp) {
-                    if (designThemeCursor_ >= 4) designThemeCursor_ -= 4;
-                    else designThemeCursor_ = std::min(NUM_THEME_PRESETS - 1, designThemeCursor_ + 8);
+                    designThemeCursor_ = (designThemeCursor_ + NUM_THEME_PRESETS - 4) % NUM_THEME_PRESETS;
                 } else if (kDir & HidNpadButton_AnyDown) {
-                    if (designThemeCursor_ + 4 < NUM_THEME_PRESETS) designThemeCursor_ += 4;
-                    else if (designThemeCursor_ == 7) designThemeCursor_ = 10;
-                    else designThemeCursor_ = designThemeCursor_ % 4;
+                    designThemeCursor_ = (designThemeCursor_ + 4) % NUM_THEME_PRESETS;
                 } else if (kDown & HidNpadButton_A) {
                     setThemePreset(designThemeCursor_);
                 } else if (kDown & HidNpadButton_ZL) {
@@ -6839,7 +6962,7 @@ private:
                     int col = (tx - 352) / 223;
                     int row = (ty - 152) / 100;
                     if (col >= 0 && col < 4 && row >= 0 && row < 3) {
-                        int idx = (row == 2 && col >= 2) ? 10 : (row * 4 + col);
+                        int idx = row * 4 + col;
                         if (idx >= 0 && idx < NUM_THEME_PRESETS) {
                             setThemePreset(idx);
                             return;
@@ -7677,6 +7800,14 @@ private:
                     fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, SDL_Color{COL_BG.r, COL_BG.g, COL_BG.b, static_cast<Uint8>(fo * 255.0)});
                 }
                 return;
+            } else if (g_themePreset == 0) {
+                // DEFAULT: Sculpted 3D Neumorphic Porcelain Welcome Stage (#E8ECF2 + Dual Light/Shadow Card + Slider!)
+                fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, SDL_Color{232, 236, 242, 255});
+                int cardW = 640, cardH = 340;
+                int cardX = cx - cardW / 2, cardY = cy - cardH / 2 + 12;
+                drawNeuRaisedBox(renderer_, cardX, cardY, cardW, cardH, 28, SDL_Color{232, 236, 242, 255});
+                drawNeuKnob(renderer_, cardX + 68, cardY + 68, 24, std::clamp(t * 0.85, 0.1, 0.85), accent_);
+                drawNeuToggle(renderer_, cardX + cardW - 102, cardY + 52, 68, 32, true, accent_);
             } else {
                 fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
                 drawFloatingParticles(renderer_, 0, 0, SCREEN_W, SCREEN_H, now, accent_);
@@ -7725,9 +7856,14 @@ private:
             int pbW = 320;
             int pbX = cx - pbW / 2;
             int pbY = cy + 96;
-            fillRoundedRect(renderer_, pbX, pbY, pbW, 8, 4, COL_PANEL);
-            int fillW = static_cast<int>(pbW * easeOutCubic(std::clamp(t / 0.86, 0.0, 1.0)));
-            if (fillW > 0) fillRoundedRect(renderer_, pbX, pbY, std::max(8, fillW), 8, 4, accent_);
+            double loadFrac = easeOutCubic(std::clamp(t / 0.86, 0.0, 1.0));
+            if (g_themePreset == 0) {
+                drawNeuSlider(renderer_, pbX, pbY - 2, pbW, 12, loadFrac, accent_);
+            } else {
+                fillRoundedRect(renderer_, pbX, pbY, pbW, 8, 4, COL_PANEL);
+                int fillW = static_cast<int>(pbW * loadFrac);
+                if (fillW > 0) fillRoundedRect(renderer_, pbX, pbY, std::max(8, fillW), 8, 4, accent_);
+            }
             text_.drawAlpha(text_.small(),
                             tr("Filmes, Séries e TV no Nintendo Switch  •  Aperte qualquer botão",
                                "Movies, Series & TV on Nintendo Switch  •  Press any button"),
@@ -7820,15 +7956,23 @@ private:
             int cy = 36;
 
             if (active) {
-                Uint8 auraA = static_cast<Uint8>(42 + tabPulse * 46);
-                fillCircle(renderer_, cx, cy, 24, SDL_Color{accent_.r, accent_.g, accent_.b, auraA});
-                fillCircle(renderer_, cx, cy, 20, accent_);
-            } else {
-                if (g_effectsMode > 0 && g_lightTheme) {
-                    fillCircle(renderer_, cx + 1, cy + 3, 19, SDL_Color{0, 0, 0, 14});
+                if (g_themePreset == 0) {
+                    drawNeuCircleRaised(renderer_, cx, cy, 20, accent_);
+                } else {
+                    Uint8 auraA = static_cast<Uint8>(42 + tabPulse * 46);
+                    fillCircle(renderer_, cx, cy, 24, SDL_Color{accent_.r, accent_.g, accent_.b, auraA});
+                    fillCircle(renderer_, cx, cy, 20, accent_);
                 }
-                fillCircle(renderer_, cx, cy, 19, COL_SURFACE);
-                strokeCircle(renderer_, cx, cy, 19, 1, COL_BORDER);
+            } else {
+                if (g_themePreset == 0) {
+                    drawNeuCircleRaised(renderer_, cx, cy, 19, COL_SURFACE);
+                } else {
+                    if (g_effectsMode > 0 && g_lightTheme) {
+                        fillCircle(renderer_, cx + 1, cy + 3, 19, SDL_Color{0, 0, 0, 14});
+                    }
+                    fillCircle(renderer_, cx, cy, 19, COL_SURFACE);
+                    strokeCircle(renderer_, cx, cy, 19, 1, COL_BORDER);
+                }
             }
 
             SDL_Color icCol = active ? COL_WHITE : COL_TEXT_MUTED;
@@ -7922,10 +8066,10 @@ private:
         fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v4.1.0")
+        // Drawer Header ("☰ Menu   v4.2.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.1.0";
+        std::string ver = "v4.2.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -8006,14 +8150,23 @@ private:
                     fillRoundedRect(renderer_, rx + 5, ry + 6, rw, rh, 12, SDL_Color{138, 76, 255, 85});
                     fillRoundedRect(renderer_, rx + 2, ry + 3, rw, rh, 12, SDL_Color{0, 229, 255, 95});
                 }
-                fillRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_CARD_FOCUS);
-                drawFocusEffect(renderer_, rx, ry, rw, rh, 12, accent_, accentBright_, uiPulse(now, 220.0));
+                if (g_themePreset == 0) {
+                    drawNeuRaisedBox(renderer_, rx, ry, rw, rh, 14, COL_CARD_FOCUS);
+                    drawFocusEffect(renderer_, rx, ry, rw, rh, 14, accent_, accentBright_, uiPulse(now, 220.0));
+                } else {
+                    fillRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_CARD_FOCUS);
+                    drawFocusEffect(renderer_, rx, ry, rw, rh, 12, accent_, accentBright_, uiPulse(now, 220.0));
+                }
             } else {
                 if (is3DMenu) {
                     fillRoundedRect(renderer_, rx + 3, ry + 4, rw, rh, 12, SDL_Color{0, 140, 210, 32});
                 }
-                fillRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_CARD);
-                strokeRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_BORDER);
+                if (g_themePreset == 0) {
+                    drawNeuRaisedBox(renderer_, rx, ry, rw, rh, 14, COL_CARD);
+                } else {
+                    fillRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_CARD);
+                    strokeRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_BORDER);
+                }
             }
 
             // Left circular icon badge
@@ -8043,7 +8196,57 @@ private:
 
         // LEFT FLOATING PREVIEW CARD beside the drawer (or FULL Matcha Aris Character Board when themePreset == 10!)
         if (t > 0.25) {
-            if (g_themePreset == 10) {
+            if (g_themePreset == 0) {
+            // LIVE NEUMORPHIC UI ELEMENTS SHOWCASE (EXACT recreation of all 9 elements from the reference kit!)
+            text_.draw(text_.body(), tr("NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE",
+                                        "NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE"),
+                       pvX + 18, pvY + 10, COL_TEXT);
+            double demoAnim = 0.5 + 0.35 * std::sin(static_cast<double>(now) / 900.0);
+
+            // 1. 3D Rotary Knob with dot arc (left)
+            drawNeuKnob(renderer_, pvX + 68, pvY + 84, 30, demoAnim, accent_);
+            text_.draw(text_.small(), "KNOB", pvX + 68, pvY + 132, COL_TEXT_DIM, 0, true);
+
+            // 2. Toggle OFF + Toggle ON + Home Icon Button (top-mid)
+            drawNeuToggle(renderer_, pvX + 136, pvY + 52, 74, 34, false, accent_);
+            text_.draw(text_.small(), "OFF", pvX + 173, pvY + 91, COL_TEXT_DIM, 0, true);
+            drawNeuToggle(renderer_, pvX + 226, pvY + 52, 74, 34, true, accent_);
+            text_.draw(text_.small(), "ON", pvX + 263, pvY + 91, accentBright_, 0, true);
+            drawNeuRaisedBox(renderer_, pvX + 318, pvY + 46, 46, 46, 13, COL_SURFACE);
+            drawGridIcon(renderer_, pvX + 341, pvY + 69, COL_TEXT);
+
+            // 3. Horizontal Slider (bottom-left-mid)
+            drawNeuSlider(renderer_, pvX + 136, pvY + 128, 228, 12, demoAnim, accent_);
+            text_.draw(text_.small(), "SLIDER", pvX + 250, pvY + 150, COL_TEXT_DIM, 0, true);
+
+            // 4. Primary Button (Periwinkle Blue) + Secondary Button (Matte Clay)
+            drawNeuRaisedBox(renderer_, pvX + 388, pvY + 46, 138, 44, 14, accent_);
+            text_.draw(text_.body(), "Primary", pvX + 457, pvY + 57, COL_WHITE, 0, true);
+            drawNeuRaisedBox(renderer_, pvX + 542, pvY + 46, 138, 44, 14, COL_SURFACE);
+            text_.draw(text_.body(), "Secondary", pvX + 611, pvY + 57, COL_TEXT, 0, true);
+
+            // 5. Bottom Row: Heart Circle Button + Concave Search Bar + Checkbox ✓
+            drawNeuCircleRaised(renderer_, pvX + 412, pvY + 134, 22, COL_SURFACE);
+            drawHeartIcon(renderer_, pvX + 412, pvY + 134, COL_TEXT_MUTED);
+            drawNeuInsetBox(renderer_, pvX + 450, pvY + 114, 170, 40, 14, COL_PANEL);
+            drawSearchIcon(renderer_, pvX + 468, pvY + 133, 6, COL_TEXT_DIM);
+            text_.draw(text_.small(), "Search...", pvX + 484, pvY + 125, COL_TEXT_DIM);
+            drawNeuCheckbox(renderer_, pvX + 636, pvY + 114, 42, true, accent_);
+
+            // 6. Right Card Element with 3 Bars Icon
+            int ceX = pvX + 700, ceY = pvY + 46, ceW = pvW - 718, ceH = 114;
+            drawNeuRaisedBox(renderer_, ceX, ceY, ceW, ceH, 18, COL_SURFACE);
+            drawNeuCardBarsIcon(renderer_, ceX + ceW / 2, ceY + 38, COL_TEXT_MUTED);
+            text_.draw(text_.small(), "Card Element", ceX + ceW / 2, ceY + 64, COL_TEXT, ceW - 14, true);
+            text_.draw(text_.small(), "Clean • Modern", ceX + ceW / 2, ceY + 86, COL_TEXT_DIM, ceW - 14, true);
+
+            renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
+                            "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
+                         "HajinTV v4.2.0");
+            return;
+        }
+
+        if (g_themePreset == 10) {
                 int boardSz = 446;
                 int bx = drawerX - boardSz - 28;
                 int by = 114;
@@ -8062,12 +8265,17 @@ private:
                 if (is3DMenu) {
                     fillRoundedRect(renderer_, cx + 8, cy + 10, cw, ch, 16, SDL_Color{138, 76, 255, static_cast<Uint8>(72 * t)});
                     fillRoundedRect(renderer_, cx + 4, cy + 5, cw, ch, 16, SDL_Color{0, 229, 255, static_cast<Uint8>(85 * t)});
+                } else if (g_themePreset == 0) {
+                    drawSoftCardShadow(renderer_, cx, cy, cw, ch, 20);
                 } else {
                     fillRoundedRect(renderer_, cx + 4, cy + 6, cw, ch, 16, {0, 0, 0, static_cast<Uint8>(38 * t)});
                 }
-                fillRoundedRect(renderer_, cx, cy, cw, ch, 16, COL_CARD);
-                strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, is3DMenu ? accent_ : COL_BORDER);
+                fillRoundedRect(renderer_, cx, cy, cw, ch, g_themePreset == 0 ? 20 : 16, COL_CARD);
+                if (g_themePreset != 0) strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, is3DMenu ? accent_ : COL_BORDER);
                 fillRoundedRect(renderer_, cx + 22, cy + 16, 42, 4, 2, accent_);
+                if (g_themePreset == 0) {
+                    drawNeuCardBarsIcon(renderer_, cx + cw - 36, cy + 36, COL_TEXT_MUTED);
+                }
                 if (is3DMenu) {
                     drawFuturistic3DWireframe(renderer_, cx + cw - 44, cy + 44, 26, now, accent_, SDL_Color{138, 76, 255, 255});
                 }
@@ -8382,7 +8590,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.1.0");
+            "HajinTV v4.2.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -8400,7 +8608,11 @@ private:
 
         int bx = 240, by = 136, bw = 800, bh = 48;
         bool barFocused = (searchFocusZone_ == 0);
-        fillRoundedRect(renderer_, bx, by, bw, bh, 24, COL_CARD);
+        if (g_themePreset == 0) {
+            drawNeuInsetBox(renderer_, bx, by, bw, bh, 24, COL_PANEL);
+        } else {
+            fillRoundedRect(renderer_, bx, by, bw, bh, 24, COL_CARD);
+        }
         if (barFocused) {
             Uint8 glowA = static_cast<Uint8>(20 + pulse * 24);
             fillRoundedRect(renderer_, bx + 1, by + 1, bw - 2, bh - 2, 23,
@@ -8675,7 +8887,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.1.0");
+            "HajinTV v4.2.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -8733,7 +8945,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.1.0");
+                         "HajinTV v4.2.0");
             return;
         }
 
@@ -8853,7 +9065,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.1.0");
+                     "HajinTV v4.2.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -8888,7 +9100,57 @@ private:
                                           : ((hr >= 12 && hr < 18) ? tr("Boa tarde, ", "Good Afternoon, ")
                                                                    : tr("Boa noite, ", "Good Evening, "));
             std::string greetLine = std::string(todGreeting) + displaySwitchUsername();
-            if (g_themePreset == 10) {
+            if (g_themePreset == 0) {
+            // LIVE NEUMORPHIC UI ELEMENTS SHOWCASE (EXACT recreation of all 9 elements from the reference kit!)
+            text_.draw(text_.body(), tr("NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE",
+                                        "NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE"),
+                       pvX + 18, pvY + 10, COL_TEXT);
+            double demoAnim = 0.5 + 0.35 * std::sin(static_cast<double>(now) / 900.0);
+
+            // 1. 3D Rotary Knob with dot arc (left)
+            drawNeuKnob(renderer_, pvX + 68, pvY + 84, 30, demoAnim, accent_);
+            text_.draw(text_.small(), "KNOB", pvX + 68, pvY + 132, COL_TEXT_DIM, 0, true);
+
+            // 2. Toggle OFF + Toggle ON + Home Icon Button (top-mid)
+            drawNeuToggle(renderer_, pvX + 136, pvY + 52, 74, 34, false, accent_);
+            text_.draw(text_.small(), "OFF", pvX + 173, pvY + 91, COL_TEXT_DIM, 0, true);
+            drawNeuToggle(renderer_, pvX + 226, pvY + 52, 74, 34, true, accent_);
+            text_.draw(text_.small(), "ON", pvX + 263, pvY + 91, accentBright_, 0, true);
+            drawNeuRaisedBox(renderer_, pvX + 318, pvY + 46, 46, 46, 13, COL_SURFACE);
+            drawGridIcon(renderer_, pvX + 341, pvY + 69, COL_TEXT);
+
+            // 3. Horizontal Slider (bottom-left-mid)
+            drawNeuSlider(renderer_, pvX + 136, pvY + 128, 228, 12, demoAnim, accent_);
+            text_.draw(text_.small(), "SLIDER", pvX + 250, pvY + 150, COL_TEXT_DIM, 0, true);
+
+            // 4. Primary Button (Periwinkle Blue) + Secondary Button (Matte Clay)
+            drawNeuRaisedBox(renderer_, pvX + 388, pvY + 46, 138, 44, 14, accent_);
+            text_.draw(text_.body(), "Primary", pvX + 457, pvY + 57, COL_WHITE, 0, true);
+            drawNeuRaisedBox(renderer_, pvX + 542, pvY + 46, 138, 44, 14, COL_SURFACE);
+            text_.draw(text_.body(), "Secondary", pvX + 611, pvY + 57, COL_TEXT, 0, true);
+
+            // 5. Bottom Row: Heart Circle Button + Concave Search Bar + Checkbox ✓
+            drawNeuCircleRaised(renderer_, pvX + 412, pvY + 134, 22, COL_SURFACE);
+            drawHeartIcon(renderer_, pvX + 412, pvY + 134, COL_TEXT_MUTED);
+            drawNeuInsetBox(renderer_, pvX + 450, pvY + 114, 170, 40, 14, COL_PANEL);
+            drawSearchIcon(renderer_, pvX + 468, pvY + 133, 6, COL_TEXT_DIM);
+            text_.draw(text_.small(), "Search...", pvX + 484, pvY + 125, COL_TEXT_DIM);
+            drawNeuCheckbox(renderer_, pvX + 636, pvY + 114, 42, true, accent_);
+
+            // 6. Right Card Element with 3 Bars Icon
+            int ceX = pvX + 700, ceY = pvY + 46, ceW = pvW - 718, ceH = 114;
+            drawNeuRaisedBox(renderer_, ceX, ceY, ceW, ceH, 18, COL_SURFACE);
+            drawNeuCardBarsIcon(renderer_, ceX + ceW / 2, ceY + 38, COL_TEXT_MUTED);
+            text_.draw(text_.small(), "Card Element", ceX + ceW / 2, ceY + 64, COL_TEXT, ceW - 14, true);
+            text_.draw(text_.small(), "Clean • Modern", ceX + ceW / 2, ceY + 86, COL_TEXT_DIM, ceW - 14, true);
+
+            renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
+                            "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
+                         "HajinTV v4.2.0");
+            return;
+        }
+
+        if (g_themePreset == 10) {
                 ensureArisAssetsLoaded();
                 int gw = std::clamp(text_.measureWidth(text_.small(), greetLine) + 178, 286, 420);
                 int gx = SCREEN_W - 28 - gw;
@@ -9131,7 +9393,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.1.0");
+                         "HajinTV v4.2.0");
             return;
         }
 
@@ -9361,7 +9623,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.1.0");
+                         "HajinTV v4.2.0");
             return;
         }
 
@@ -9931,7 +10193,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.1.0");
+                     "HajinTV v4.2.0");
     }
 
     void renderHistoryTab() {
@@ -10077,7 +10339,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.1.0");
+                     "HajinTV v4.2.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -10184,26 +10446,25 @@ private:
         bool rightFocused = (focusPane_ == FocusPane::Items);
 
         if (designSection_ == 0) {
-            // SECTION 0: GALERIA 4x3 DE 11 ESTILOS DE DESIGN (incl. Cartão Destaque 'Matcha Aris ✿' com a personagem!)
+            // SECTION 0: GALERIA 4x3 SIMÉTRICA DE 12 ESTILOS (Neumórfico 3D Padrão + 11 Estilos incl. Matcha Aris & Switch Branco!)
             ensureArisAssetsLoaded();
-            text_.draw(text_.heading(), tr("Estilos de Design & Temas (11 Opções)", "Design Styles & Themes (11 Presets)"),
+            text_.draw(text_.heading(), tr("Estilos de Design & Temas (12 Opções)", "Design Styles & Themes (12 Presets)"),
                        px + 28, py + 14, COL_TEXT);
             text_.draw(text_.small(),
-                       tr("Inicia no Switch Branco (Letras Pretas). Escolha qualquer estilo na grade 4x3 com [Setas]+[A] ou toque:",
-                          "Starts in Switch White (Black Text). Pick any style in the 4x3 grid with [D-Pad]+[A] or touch:"),
+                       tr("Padrão: Neumórfico 3D (Argila + Luz/Sombra Real). Escolha qualquer estilo na grade 4x3 com [Setas]+[A] ou toque:",
+                          "Default: 3D Neumorphic (Soft Clay + Real Light/Shadow). Pick any style in the 4x3 grid with [D-Pad]+[A] or touch:"),
                        px + 28, py + 44, COL_TEXT_MUTED, pw - 56);
 
             for (int i = 0; i < NUM_THEME_PRESETS; ++i) {
                 const auto& pr = THEME_PRESETS[i];
                 int col = i % 4;
                 int row = i / 4;
-                bool isArisCard = (i == 10);
                 bool active = (g_themePreset == i);
                 bool cursor = rightFocused && (designThemeCursor_ == i);
 
                 int cx = 352 + col * 223;
                 int cy = 152 + row * 100 - (cursor ? lift : 0);
-                int cw = isArisCard ? 435 : 212;
+                int cw = 212;
                 int ch = 92;
 
                 drawSoftCardShadow(renderer_, cx, cy, cw, ch, 16);
@@ -10211,73 +10472,46 @@ private:
                                 SDL_Color{pr.surface.r, pr.surface.g, pr.surface.b, 255});
                 if (cursor) {
                     drawFocusEffect(renderer_, cx, cy, cw, ch, 16, pr.accent, accentBright_, pulse);
-                } else {
+                } else if (g_themePreset != 0 || active) {
                     strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, active ? pr.accent : pr.border);
                     if (active) strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, ch - 2, 15, pr.accent);
                 }
 
-                if (isArisCard) {
-                    // FEATURED DOUBLE-WIDE CARD: Matcha Aris ✿ with real portrait, sunburst, LOVELY/CUTE & 3 matcha dots!
-                    fillRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, ch - 12, 12, SDL_Color{242, 249, 224, 255});
-                    if (arisHeroTex_) {
-                        fillRoundedRect(renderer_, cx + 12, cy + 10, 72, 72, 14, SDL_Color{128, 138, 96, 255});
-                        SDL_Rect hDst{cx + 15, cy + 13, 66, 66};
-                        SDL_RenderCopy(renderer_, arisHeroTex_, nullptr, &hDst);
-                    }
-                    if (arisMini1Tex_) {
-                        SDL_Rect m1{cx + 90, cy + 44, 34, 34};
-                        SDL_RenderCopy(renderer_, arisMini1Tex_, nullptr, &m1);
-                    }
-                    if (arisMini2Tex_) {
-                        SDL_Rect m2{cx + 128, cy + 44, 34, 34};
-                        SDL_RenderCopy(renderer_, arisMini2Tex_, nullptr, &m2);
-                    }
-                    // Mini LOVELY & CUTE stickers
-                    fillRoundedRect(renderer_, cx + 90, cy + 14, 58, 20, 10, SDL_Color{148, 166, 106, 255});
-                    text_.draw(text_.small(), "LOVELY", cx + 119, cy + 15, COL_WHITE, 0, true);
-                    fillRoundedRect(renderer_, cx + 152, cy + 14, 48, 20, 10, COL_WHITE);
-                    strokeRoundedRect(renderer_, cx + 152, cy + 14, 48, 20, 10, SDL_Color{148, 166, 106, 255});
-                    text_.draw(text_.small(), "CUTE", cx + 176, cy + 15, SDL_Color{118, 130, 82, 255}, 0, true);
-
-                    text_.draw(text_.body(), isEn() ? pr.nameEn : pr.namePt, cx + 212, cy + 16, pr.text, 170);
-                    text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 212, cy + 42, pr.muted, 200);
-                    // 3 Matcha swatch dots + "Aris 06."
-                    fillCircle(renderer_, cx + 220, cy + 70, 6, SDL_Color{212, 218, 182, 255});
-                    fillCircle(renderer_, cx + 236, cy + 70, 6, SDL_Color{142, 152, 108, 255});
-                    fillCircle(renderer_, cx + 252, cy + 70, 6, SDL_Color{206, 226, 188, 255});
-                    text_.draw(text_.small(), "Aris • 06.", cx + 268, cy + 62, SDL_Color{124, 138, 88, 255});
-
-                    if (!active) {
-                        fillRoundedRect(renderer_, cx + cw - 60, cy + 12, 48, 20, 10, SDL_Color{148, 174, 106, 255});
-                        text_.draw(text_.small(), tr("NOVO", "NEW"), cx + cw - 36, cy + 13, COL_WHITE, 0, true);
-                    } else {
-                        fillCircle(renderer_, cx + cw - 22, cy + 24, 11, pr.accent);
-                        text_.draw(text_.small(), "✓", cx + cw - 22, cy + 16, COL_WHITE, 0, true);
-                    }
+                // Left compact mini visual swatch + right title/subtitle
+                int swX = cx + 8, swY = cy + 9, swW = 62, swH = 74;
+                fillRoundedRect(renderer_, swX, swY, swW, swH, 11, pr.bg);
+                if (i == 0) {
+                    // Mini 3D Neumorphic Knob + Toggle ON + Primary Pill!
+                    drawNeuCircleRaised(renderer_, swX + 22, swY + 24, 12, SDL_Color{234, 238, 244, 255});
+                    fillCircle(renderer_, swX + 22, swY + 8, 2, pr.accent);
+                    drawNeuToggle(renderer_, swX + 10, swY + 46, 42, 18, true, pr.accent);
+                } else if (i == 8) {
+                    fillCircle(renderer_, swX + 31, swY + 36, 18, SDL_Color{124, 92, 255, 220});
+                    fillCircle(renderer_, swX + 39, swY + 30, 12, SDL_Color{244, 86, 182, 210});
+                    fillRoundedRect(renderer_, swX + 12, swY + 22, 38, 28, 7, SDL_Color{255, 255, 255, 205});
+                } else if (i == 9) {
+                    SDL_SetRenderDrawColor(renderer_, 0, 229, 255, 80);
+                    SDL_RenderDrawLine(renderer_, swX + 4, swY + 52, swX + swW - 4, swY + 52);
+                    drawFuturistic3DWireframe(renderer_, swX + 31, swY + 32, 18, now, pr.accent, pr.accent2);
+                } else if (i == 10 && arisHeroTex_) {
+                    fillRoundedRect(renderer_, swX + 3, swY + 6, 56, 62, 10, SDL_Color{128, 138, 96, 255});
+                    SDL_Rect hDst{swX + 5, swY + 8, 52, 58};
+                    SDL_RenderCopy(renderer_, arisHeroTex_, nullptr, &hDst);
                 } else {
-                    // Left compact mini visual swatch + right title/subtitle
-                    int swX = cx + 8, swY = cy + 9, swW = 62, swH = 74;
-                    fillRoundedRect(renderer_, swX, swY, swW, swH, 11, pr.bg);
-                    if (i == 8) {
-                        fillCircle(renderer_, swX + 31, swY + 36, 18, SDL_Color{124, 92, 255, 220});
-                        fillCircle(renderer_, swX + 39, swY + 30, 12, SDL_Color{244, 86, 182, 210});
-                        fillRoundedRect(renderer_, swX + 12, swY + 22, 38, 28, 7, SDL_Color{255, 255, 255, 205});
-                    } else if (i == 9) {
-                        SDL_SetRenderDrawColor(renderer_, 0, 229, 255, 80);
-                        SDL_RenderDrawLine(renderer_, swX + 4, swY + 52, swX + swW - 4, swY + 52);
-                        drawFuturistic3DWireframe(renderer_, swX + 31, swY + 32, 18, now, pr.accent, pr.accent2);
-                    } else {
-                        fillGradientRoundedRect(renderer_, swX + 6, swY + 8, swW - 12, 34, 8, pr.accent, pr.accent2);
-                        fillCircle(renderer_, swX + 16, swY + 56, 6, pr.accent);
-                        fillCircle(renderer_, swX + 31, swY + 56, 6, pr.accent2);
-                        fillCircle(renderer_, swX + 46, swY + 56, 6, pr.text);
-                    }
-                    text_.draw(text_.small(), isEn() ? pr.nameEn : pr.namePt, cx + 78, cy + 18, pr.text, cw - 104);
-                    text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 78, cy + 44, pr.muted, cw - 88);
-                    if (active) {
-                        fillCircle(renderer_, cx + cw - 17, cy + 24, 10, pr.accent);
-                        text_.draw(text_.small(), "✓", cx + cw - 17, cy + 16, COL_WHITE, 0, true);
-                    }
+                    fillGradientRoundedRect(renderer_, swX + 6, swY + 8, swW - 12, 34, 8, pr.accent, pr.accent2);
+                    fillCircle(renderer_, swX + 16, swY + 56, 6, pr.accent);
+                    fillCircle(renderer_, swX + 31, swY + 56, 6, pr.accent2);
+                    fillCircle(renderer_, swX + 46, swY + 56, 6, pr.text);
+                }
+                text_.draw(text_.small(), isEn() ? pr.nameEn : pr.namePt, cx + 78, cy + 18, pr.text, cw - 104);
+                text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 78, cy + 44, pr.muted, cw - 88);
+                if (i == 0 && !active) {
+                    fillRoundedRect(renderer_, cx + cw - 58, cy + 64, 50, 18, 9, pr.accent);
+                    text_.draw(text_.small(), tr("PADRÃO", "DEFAULT"), cx + cw - 33, cy + 65, COL_WHITE, 0, true);
+                }
+                if (active) {
+                    fillCircle(renderer_, cx + cw - 17, cy + 24, 10, pr.accent);
+                    text_.draw(text_.small(), "✓", cx + cw - 17, cy + 16, COL_WHITE, 0, true);
                 }
             }
 
@@ -10600,7 +10834,57 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.1.0");
+                         "HajinTV v4.2.0");
+            return;
+        }
+
+        if (g_themePreset == 0) {
+            // LIVE NEUMORPHIC UI ELEMENTS SHOWCASE (EXACT recreation of all 9 elements from the reference kit!)
+            text_.draw(text_.body(), tr("NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE",
+                                        "NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE"),
+                       pvX + 18, pvY + 10, COL_TEXT);
+            double demoAnim = 0.5 + 0.35 * std::sin(static_cast<double>(now) / 900.0);
+
+            // 1. 3D Rotary Knob with dot arc (left)
+            drawNeuKnob(renderer_, pvX + 68, pvY + 84, 30, demoAnim, accent_);
+            text_.draw(text_.small(), "KNOB", pvX + 68, pvY + 132, COL_TEXT_DIM, 0, true);
+
+            // 2. Toggle OFF + Toggle ON + Home Icon Button (top-mid)
+            drawNeuToggle(renderer_, pvX + 136, pvY + 52, 74, 34, false, accent_);
+            text_.draw(text_.small(), "OFF", pvX + 173, pvY + 91, COL_TEXT_DIM, 0, true);
+            drawNeuToggle(renderer_, pvX + 226, pvY + 52, 74, 34, true, accent_);
+            text_.draw(text_.small(), "ON", pvX + 263, pvY + 91, accentBright_, 0, true);
+            drawNeuRaisedBox(renderer_, pvX + 318, pvY + 46, 46, 46, 13, COL_SURFACE);
+            drawGridIcon(renderer_, pvX + 341, pvY + 69, COL_TEXT);
+
+            // 3. Horizontal Slider (bottom-left-mid)
+            drawNeuSlider(renderer_, pvX + 136, pvY + 128, 228, 12, demoAnim, accent_);
+            text_.draw(text_.small(), "SLIDER", pvX + 250, pvY + 150, COL_TEXT_DIM, 0, true);
+
+            // 4. Primary Button (Periwinkle Blue) + Secondary Button (Matte Clay)
+            drawNeuRaisedBox(renderer_, pvX + 388, pvY + 46, 138, 44, 14, accent_);
+            text_.draw(text_.body(), "Primary", pvX + 457, pvY + 57, COL_WHITE, 0, true);
+            drawNeuRaisedBox(renderer_, pvX + 542, pvY + 46, 138, 44, 14, COL_SURFACE);
+            text_.draw(text_.body(), "Secondary", pvX + 611, pvY + 57, COL_TEXT, 0, true);
+
+            // 5. Bottom Row: Heart Circle Button + Concave Search Bar + Checkbox ✓
+            drawNeuCircleRaised(renderer_, pvX + 412, pvY + 134, 22, COL_SURFACE);
+            drawHeartIcon(renderer_, pvX + 412, pvY + 134, COL_TEXT_MUTED);
+            drawNeuInsetBox(renderer_, pvX + 450, pvY + 114, 170, 40, 14, COL_PANEL);
+            drawSearchIcon(renderer_, pvX + 468, pvY + 133, 6, COL_TEXT_DIM);
+            text_.draw(text_.small(), "Search...", pvX + 484, pvY + 125, COL_TEXT_DIM);
+            drawNeuCheckbox(renderer_, pvX + 636, pvY + 114, 42, true, accent_);
+
+            // 6. Right Card Element with 3 Bars Icon
+            int ceX = pvX + 700, ceY = pvY + 46, ceW = pvW - 718, ceH = 114;
+            drawNeuRaisedBox(renderer_, ceX, ceY, ceW, ceH, 18, COL_SURFACE);
+            drawNeuCardBarsIcon(renderer_, ceX + ceW / 2, ceY + 38, COL_TEXT_MUTED);
+            text_.draw(text_.small(), "Card Element", ceX + ceW / 2, ceY + 64, COL_TEXT, ceW - 14, true);
+            text_.draw(text_.small(), "Clean • Modern", ceX + ceW / 2, ceY + 86, COL_TEXT_DIM, ceW - 14, true);
+
+            renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
+                            "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
+                         "HajinTV v4.2.0");
             return;
         }
 
@@ -10661,7 +10945,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.1.0");
+                         "HajinTV v4.2.0");
             return;
         }
 
@@ -10717,7 +11001,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.1.0");
+                     "HajinTV v4.2.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -11302,7 +11586,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.1.0");
+                     "HajinTV v4.2.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -11926,7 +12210,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v4.1.0");
+                     "HajinTV v4.2.0");
     }
 
     // =========================================================================
@@ -12044,7 +12328,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v4.1.0");
+                     "HajinTV v4.2.0");
     }
 
     void renderLoadingOverlay(Uint32 now) {
