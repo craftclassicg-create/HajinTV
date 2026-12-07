@@ -8690,7 +8690,7 @@ private:
         // Drawer Header ("☰ Menu   v4.2.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.4.1";
+        std::string ver = "v4.4.2";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -8698,64 +8698,19 @@ private:
         struct MenuSpec {
             const char* titlePt;
             const char* titleEn;
-            const char* descPt;
-            const char* descEn;
-            const char* b1Pt; const char* b1En;
-            const char* b2Pt; const char* b2En;
-            const char* b3Pt; const char* b3En;
             const char* glyph;
         };
         static const MenuSpec specs[NUM_MENU_ITEMS] = {
-            {"Catálogo", "Catalog",
-             "Hub completo de filmes e séries.", "Complete movies & series hub.",
-             "- Filmes, Séries e Animes", "- Movies, Series & Anime",
-             "- Doramas, Novelas e Kids", "- Dramas, Novelas & Kids",
-             "- Continue assistindo & Em alta", "- Continue watching & Trending", "C"},
-            {"Ao Vivo", "Live TV",
-             "Canais ao vivo com guia EPG real.", "Live TV channels with real EPG.",
-             "- Painel lateral translúcido", "- Translucent channels sidebar",
-             "- Troca rápida de fonte [-]", "- Quick source switch [-]",
-             "- Modo tela cheia limpo", "- Clean fullscreen mode", "TV"},
-            {"Eventos", "Events",
-             "Jogos e esportes ao vivo agora.", "Live sports matches right now.",
-             "- Ao vivo agora, Hoje e Amanhã", "- Live now, Today & Tomorrow",
-             "- Pulo direto pro canal exato", "- Direct jump to live channel",
-             "- Atualizado via epg.json", "- Updated via epg.json", "EV"},
-            {"Histórico", "Watch History",
-             "Retome de onde parou a qualquer hora.", "Resume where you left off anytime.",
-             "- Salvo automaticamente a cada 10s", "- Auto-saved every 10 seconds",
-             "- Continuar assistindo e Vistos", "- Continue watching & Watched",
-             "- Retomar [A] ou do zero [Y]", "- Resume [A] or restart [Y]", "H"},
-            {"Configurar Listas", "Manage Sources",
-             "Endereços Saimo, M3U e cabeçalhos.", "Saimo URLs, M3U & headers.",
-             "- Canais (canais-saimo.pages.dev)", "- Channels URL source",
-             "- VOD (filmes-saimo.pages.dev)", "- Movies & Series URL source",
-             "- Listas M3U, SD, User-Agent", "- M3U, SD files & User-Agent", "CF"},
-            {"Tema & Cores", "Theme & Colors",
-             "Personalize o tema, cores e efeitos.", "Customize theme, colors & effects.",
-             "- Tema Branco (Letras Pretas) / Preto", "- White Theme (Black Text) / Black",
-             "- Roda de cores + 8 cores rápidas", "- Color wheel + 8 quick colors",
-             "- Cantos arredondados e Efeitos Switch", "- Rounded corners & Switch effects", "DS"},
-            {"Procurar Atualização", "Check Updates",
-             "Verifique e instale novas versões OTA.", "Check & install new OTA versions.",
-             "- Checagem automática ao abrir o app", "- Automatic check on app startup",
-             "- Download direto do HajinTV.nro", "- Direct HajinTV.nro OTA download",
-             "- Reinício automático na nova versão", "- Auto-relaunch into new version", "UP"},
-            {"O que tem de novo", "What's New",
-             "Veja todos os updates que lançamos.", "View all updates we released.",
-             "- Histórico completo de versões", "- Full version release history",
-             "- Novidades de cada atualização", "- New features in each release",
-             "- Lista de erros corrigidos", "- Complete bug-fix changelog", "NW"},
-            {"Avaliar & Feedback", "Rate & Feedback",
-             "Envie sua nota e dicas de melhoria.", "Share your rating & improvement tips.",
-             "- Avaliação de 1 a 5 estrelas", "- 1 to 5 star satisfaction rating",
-             "- Dicas de melhoria & bugs", "- Improvement tips & bug reports",
-             "- Exige Login na conta HajinTV", "- Requires HajinTV account login", "★"},
-            {"Conta & Admin 🛡", "Account & Admin 🛡",
-             "Login, Cadastro e Painel de Moderação.", "Sign In, Register & Admin Moderation.",
-             "- Cadastro/Login p/ comentar séries", "- Sign in to comment on series",
-             "- Verificação de palavrões & denúncias", "- Profanity & report verification",
-             "- Tags, avisos, suspensão e banimento", "- Tags, warnings, mute days & ban", "🛡"}
+            {"Catálogo", "Catalog", "C"},
+            {"Ao Vivo", "Live TV", "TV"},
+            {"Eventos", "Events", "EV"},
+            {"Histórico", "Watch History", "H"},
+            {"Configurar Listas", "Manage Sources", "CF"},
+            {"Tema & Cores", "Theme & Colors", "DS"},
+            {"Procurar Atualização", "Check Updates", "UP"},
+            {"O que tem de novo", "What's New", "NW"},
+            {"Melhorias & Feedback", "Improvements & Feedback", "★"},
+            {"Conta & Admin 🛡", "Account & Admin 🛡", "🛡"}
         };
 
         // 10 Clean Rounded Menu Rows (with Amazing 3D Spatial Perspective Stack when Futurista 3D is active!)
@@ -8820,54 +8775,7 @@ private:
         int bw = text_.measureWidth(text_.small(), backStr);
         text_.draw(text_.small(), backStr, drawerX + drawerW - 28 - bw, SCREEN_H - 44, COL_TEXT_MUTED);
 
-        // LEFT FLOATING PREVIEW CARD beside the drawer (or FULL Matcha Aris Character Board when themePreset == 10!)
-        if (t > 0.25) {
-            if (g_themePreset == 10) {
-                int boardSz = 446;
-                int bx = drawerX - boardSz - 28;
-                int by = 114;
-                renderArisCharacterBoard(bx, by, boardSz, now, true);
-            } else {
-                Uint32 fEl = now - menuFocusTick_;
-                double cardT = (fEl < 180) ? easeOutCubic(static_cast<double>(fEl) / 180.0) : 1.0;
-                int slideY = static_cast<int>((1.0 - cardT) * 14.0);
-                const auto& sp = specs[std::clamp(menuSelectedIdx_, 0, NUM_MENU_ITEMS - 1)];
-
-                int cw = 346, ch = 224;
-                int cx = drawerX - cw - 24;
-                int cy = 140 + slideY;
-
-                // Subtle drop shadow (or Futuristic 3D Holo Deck + Rotating 3D Crystal!)
-                if (is3DMenu) {
-                    fillRoundedRect(renderer_, cx + 8, cy + 10, cw, ch, 16, SDL_Color{138, 76, 255, static_cast<Uint8>(72 * t)});
-                    fillRoundedRect(renderer_, cx + 4, cy + 5, cw, ch, 16, SDL_Color{0, 229, 255, static_cast<Uint8>(85 * t)});
-                } else if (g_themePreset == 0) {
-                    drawSoftCardShadow(renderer_, cx, cy, cw, ch, 20);
-                } else {
-                    fillRoundedRect(renderer_, cx + 4, cy + 6, cw, ch, 16, {0, 0, 0, static_cast<Uint8>(38 * t)});
-                }
-                fillRoundedRect(renderer_, cx, cy, cw, ch, g_themePreset == 0 ? 20 : 16, COL_CARD);
-                if (g_themePreset != 0) strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, is3DMenu ? accent_ : COL_BORDER);
-                fillRoundedRect(renderer_, cx + 22, cy + 16, 42, 4, 2, accent_);
-                if (g_themePreset == 0) {
-                    drawNeuCardBarsIcon(renderer_, cx + cw - 36, cy + 36, COL_TEXT_MUTED);
-                }
-                if (is3DMenu) {
-                    drawFuturistic3DWireframe(renderer_, cx + cw - 44, cy + 44, 26, now, accent_, SDL_Color{138, 76, 255, 255});
-                }
-
-                text_.draw(text_.heading(), tr(sp.titlePt, sp.titleEn), cx + 22, cy + 28, COL_TEXT, cw - (is3DMenu ? 94 : 44));
-                text_.draw(text_.small(), tr(sp.descPt, sp.descEn), cx + 22, cy + 60, COL_TEXT_MUTED, cw - 44);
-
-                fillRect(renderer_, cx + 22, cy + 90, cw - 44, 1, COL_BORDER);
-                text_.draw(text_.small(), tr(sp.b1Pt, sp.b1En), cx + 22, cy + 106, COL_TEXT_MUTED, cw - 44);
-                text_.draw(text_.small(), tr(sp.b2Pt, sp.b2En), cx + 22, cy + 134, COL_TEXT_MUTED, cw - 44);
-                text_.draw(text_.small(), tr(sp.b3Pt, sp.b3En), cx + 22, cy + 162, COL_TEXT_MUTED, cw - 44);
-
-                text_.draw(text_.small(), tr("[A] Abrir esta tela", "[A] Open this screen"),
-                           cx + 22, cy + 194, accentBright_);
-            }
-        }
+        // Clean slide-out menu only (no floating square on the left — selecting [A] opens the target tab directly!)
     }
 
     void renderBrowser(Uint32 now) {
@@ -9006,7 +8914,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.4.1");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.4.2");
             return;
         }
 
@@ -9036,7 +8944,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.4.1");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.4.2");
             return;
         }
 
@@ -9070,7 +8978,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.4.1");
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.4.2");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -9097,7 +9005,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.4.1");
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.4.2");
         }
     }
 
@@ -9358,7 +9266,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.4.1");
+            "HajinTV v4.4.2");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -9655,7 +9563,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.4.1");
+            "HajinTV v4.4.2");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -9713,7 +9621,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.4.1");
+                         "HajinTV v4.4.2");
             return;
         }
 
@@ -9833,7 +9741,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.1");
+                     "HajinTV v4.4.2");
     }
 
     // =========================================================================
@@ -10282,7 +10190,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v4.4.1");
+                     "HajinTV v4.4.2");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -10564,7 +10472,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.4.1");
+                         "HajinTV v4.4.2");
             return;
         }
 
@@ -10794,7 +10702,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.4.1");
+                         "HajinTV v4.4.2");
             return;
         }
 
@@ -11364,7 +11272,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.4.1");
+                     "HajinTV v4.4.2");
     }
 
     void renderHistoryTab() {
@@ -11510,7 +11418,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.1");
+                     "HajinTV v4.4.2");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -12068,7 +11976,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.4.1");
+                         "HajinTV v4.4.2");
             return;
         }
 
@@ -12118,7 +12026,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.4.1");
+                         "HajinTV v4.4.2");
             return;
         }
 
@@ -12179,7 +12087,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.4.1");
+                         "HajinTV v4.4.2");
             return;
         }
 
@@ -12235,7 +12143,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.4.1");
+                     "HajinTV v4.4.2");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -12616,7 +12524,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.4.1");
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.4.2");
             return;
         }
 
@@ -12904,7 +12812,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.1");
+                     "HajinTV v4.4.2");
     }
 
     // Clean Prime Video style Video Player!
@@ -13528,7 +13436,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v4.4.1");
+                     "HajinTV v4.4.2");
     }
 
     // =========================================================================
@@ -13646,7 +13554,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v4.4.1");
+                     "HajinTV v4.4.2");
     }
 
     void renderLoadingOverlay(Uint32 now) {

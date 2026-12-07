@@ -1,9 +1,23 @@
 {
-  "latest_version": "4.4.1",
+  "latest_version": "4.4.2",
   "required": true,
   "published_at": "2026-12-07",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.1/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.2/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.4.2",
+      "date": "2026-12-07",
+      "title": "Menu (X) limpo sem quadrado lateral flutuante",
+      "novidades": [
+        "Removido o quadrado flutuante lateral do Menu (X): agora abre apenas o menu limpo e ao escolher qualquer opção com [A] vai direto para a aba de configurações"
+      ],
+      "correcoes": [
+        "Elimina sobreposição visual indesejada ao navegar pelo Menu (X)"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp (renderSlideOutMenu), source/m3u.hpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "4.4.1",
       "date": "2026-12-07",
