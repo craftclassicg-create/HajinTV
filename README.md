@@ -4,6 +4,11 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Abertura Welcome Personalizada com Nome do Switch + 10 Estilos Anime (`v3.7.0`)**:
+  - **Nome do usuário real do Nintendo Switch**: ao abrir o HajinTV, lê automaticamente o perfil ativo do console (`libnx account`) e exibe **`Bem-vindo <Usuário>`** (PT-BR) ou **`Welcome <Usuário>`** (EN) na tela de abertura.
+  - **Fonte estilo sticker/bolha anime**: tipografia encorpada com sombra suave, halo branco espesso, contorno colorido e brilho no texto de abertura.
+  - **10 estilos selecionáveis embutidos no `.nro` (`romfs/welcome/`)**: **`Switch Branco Clean`** + **9 banners anime exclusivos** (`Jardim Esmeralda ★`, `Idol Rosa & Estrela`, `Fada Matcha`, `Noite Gótica`, `Chibi Vintage`, `Mangá Clássico`, `Céu Estrelado`, `Doce Mel & Laranja`, `Sol Amarelo & Pinguim`), decodificados nativamente via **FFmpeg** com liberação automática de memória após a abertura.
+  - **Nova seção `Abertura (Welcome)` na aba `Design`**: grade visual **5×2** com pré-visualização ao vivo (mostrando a arte real + seu nome do Switch) e botão **`[Y] Testar Abertura`** em tela cheia.
 - **Galeria de 8 Estilos de Design (6 Novos Temas do Pinterest) (`v3.6.0`)**:
   - Mantém o **Switch Branco (Letras Pretas)** como padrão inicial e adiciona uma **galeria visual 4×2** em **`Design → Tema & Fundo`** com **8 estilos prontos** para alternar quando quiser: **`Switch Branco ★`**, **`Preto OLED`**, **`Neo-Apple`** (vidro lilás suave), **`Vidro Aurora`** (azul/índigo translúcido), **`Bento Pop`** (branco nítido + coral vibrante), **`Creme & Pink`** (creme acolhedor + rosa magenta), **`Sakura Rosa`** (nuvem branca + rosa sakura) e **`Nuvem Azul`** (céu pastel azul & rosa).
   - Todos os 8 estilos funcionam com a **Roda de Cores HSV**, **Cantos**, **Efeitos** e **Perfis Switch V1/Lite/V2/OLED**.

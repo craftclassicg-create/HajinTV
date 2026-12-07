@@ -1,9 +1,24 @@
 {
-  "latest_version": "3.6.0",
+  "latest_version": "3.7.0",
   "required": true,
   "published_at": "2026-12-06",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.6.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.7.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "3.7.0",
+      "date": "2026-12-06",
+      "title": "Abertura Welcome Personalizada com Nome do Switch + 10 Estilos Anime",
+      "novidades": [
+        "Leitura automática do nome de usuário do perfil do Nintendo Switch na abertura ('Bem-vindo' / 'Welcome')",
+        "Fonte estilizada estilo sticker/bolha anime com borda branca espessa, contorno colorido e brilho",
+        "10 estilos selecionáveis de abertura (Switch Branco Clean + 9 banners anime exclusivos embutidos no app)",
+        "Nova seção 'Abertura (Welcome)' na aba Design com grade visual 5x2 e botão [Y] Testar Abertura"
+      ],
+      "correcoes": [
+        "Decodificação nativa via FFmpeg + ROMFS com liberação imediata de memória após a tela de abertura",
+        "Fallback automático seguro caso o console esteja sem perfil pré-selecionado"
+      ]
+    },
     {
       "version": "3.6.0",
       "date": "2026-12-06",

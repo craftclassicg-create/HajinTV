@@ -21,13 +21,14 @@ BUILD		:=	build
 SOURCES		:=	source
 DATA		:=
 INCLUDES	:=	source
+ROMFS		:=	romfs
 
 #---------------------------------------------------------------------------------
 # Application metadata for NACP / NRO
 #---------------------------------------------------------------------------------
 export APP_TITLE	:=	HajinTV
 export APP_AUTHOR	:=	Hajin
-export APP_VERSION	:=	3.6.0
+export APP_VERSION	:=	3.7.0
 
 #---------------------------------------------------------------------------------
 # Explicitly define devkitPro Switch portlibs and libnx roots

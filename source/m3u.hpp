@@ -127,6 +127,7 @@ struct AppConfig {
     int effectsMode = 2;            // 0 = Desligados, 1 = Suaves, 2 = Completos (padrão)
     int focusStyle = 0;             // 0 = Brilho Pulsante (Switch), 1 = Borda Limpa, 2 = Sombra 3D
     int displayProfile = 0;         // 0 = Auto (V1/V2/Lite/OLED), 1 = Switch Lite, 2 = V1/V2, 3 = OLED
+    int splashStyle = 1;            // 0 = Switch Clean, 1..9 = 9 Telas de Abertura Anime Welcome
     uint8_t accentR = 16;           // Switch Cyan #10B8C8
     uint8_t accentG = 184;
     uint8_t accentB = 200;
@@ -1331,6 +1332,8 @@ inline AppConfig loadConfig() {
             cfg.focusStyle = parseIntClamped(v, 0, 0, 2);
         } else if (k == "display_profile") {
             cfg.displayProfile = parseIntClamped(v, 0, 0, 3);
+        } else if (k == "splash_style") {
+            cfg.splashStyle = parseIntClamped(v, 1, 0, 9);
         } else if (k == "accent_r") {
             cfg.accentR = static_cast<uint8_t>(parseIntClamped(v, 16, 0, 255));
         } else if (k == "accent_g") {
@@ -1361,6 +1364,7 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "effects_mode=" << std::clamp(cfg.effectsMode, 0, 2) << '\n';
     f << "focus_style=" << std::clamp(cfg.focusStyle, 0, 2) << '\n';
     f << "display_profile=" << std::clamp(cfg.displayProfile, 0, 3) << '\n';
+    f << "splash_style=" << std::clamp(cfg.splashStyle, 0, 9) << '\n';
     f << "accent_r=" << static_cast<int>(cfg.accentR) << '\n';
     f << "accent_g=" << static_cast<int>(cfg.accentG) << '\n';
     f << "accent_b=" << static_cast<int>(cfg.accentB) << '\n';
@@ -2485,7 +2489,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "3.6.0";
+constexpr const char* APP_CURRENT_VERSION = "3.7.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2688,6 +2692,13 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"3.7.0", "2026-12-06", "Abertura Welcome Personalizada com Nome do Switch + 10 Estilos Anime",
+         {"Leitura automática do nome de usuário do perfil do Nintendo Switch na abertura ('Bem-vindo' / 'Welcome')",
+          "Fonte estilizada estilo sticker/bolha anime com borda branca espessa, contorno colorido e brilho",
+          "10 estilos selecionáveis de abertura (Switch Branco Clean + 9 banners anime exclusivos embutidos no app)",
+          "Nova seção 'Abertura (Welcome)' na aba Design com grade visual 5x2 e botão [Y] Testar Abertura"},
+         {"Decodificação nativa via FFmpeg + ROMFS com liberação imediata de memória após a tela de abertura",
+          "Fallback automático seguro caso o console esteja sem perfil pré-selecionado"}},
         {"3.6.0", "2026-12-06", "6 Novos Estilos de Design Inspirados no Pinterest (Galeria 8 Temas)",
          {"Galeria visual 4x2 na aba Design -> Tema & Fundo com 8 estilos prontos (inicia sempre no Switch Branco)",
           "6 novos temas exclusivos: Neo-Apple, Vidro Aurora, Bento Pop, Creme & Pink, Sakura Rosa e Nuvem Azul",

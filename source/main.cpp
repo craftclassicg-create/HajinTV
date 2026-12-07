@@ -107,6 +107,179 @@ constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
      {84, 158, 255, 255}, {244, 143, 177, 255}}
 };
 
+struct WelcomeStyleSpec {
+    const char* namePt;
+    const char* nameEn;
+    const char* subPt;
+    const char* subEn;
+    const char* romfsPath;
+    bool textOnLeft;
+    bool darkBg;
+    SDL_Color bgTop;
+    SDL_Color bgBot;
+    SDL_Color fillCol;
+    SDL_Color borderCol;
+    SDL_Color userCol;
+    SDL_Color userBorder;
+    SDL_Color accent;
+};
+
+constexpr int NUM_WELCOME_STYLES = 10;
+constexpr WelcomeStyleSpec WELCOME_STYLES[NUM_WELCOME_STYLES] = {
+    {"Switch Branco Clean", "Switch White Clean", "Minimalista Switch OS", "Minimal Switch OS",
+     nullptr, false, false,
+     {244, 246, 249, 255}, {232, 244, 248, 255},
+     {16, 184, 200, 255}, {12, 92, 118, 255},
+     {24, 34, 48, 255}, {16, 184, 200, 255}, {16, 184, 200, 255}},
+    {"Jardim Esmeralda ★", "Emerald Garden ★", "Anime Lírios & Sakura", "Anime Lilies & Sakura",
+     "romfs:/welcome/welcome_1.jpg", false, false,
+     {236, 250, 240, 255}, {255, 236, 244, 255},
+     {122, 198, 98, 255}, {36, 106, 46, 255},
+     {246, 120, 164, 255}, {178, 52, 98, 255}, {92, 182, 82, 255}},
+    {"Idol Rosa & Estrela", "Starlight Idol Pink", "Pop Kawaii Rosa & Ouro", "Kawaii Pink & Gold Pop",
+     "romfs:/welcome/welcome_2.jpg", false, false,
+     {255, 238, 244, 255}, {255, 248, 224, 255},
+     {252, 134, 182, 255}, {178, 42, 106, 255},
+     {250, 184, 62, 255}, {172, 96, 18, 255}, {244, 102, 158, 255}},
+    {"Fada Matcha", "Matcha Fairy", "Fada Pastel Verde-Chá", "Pastel Matcha Fairy",
+     "romfs:/welcome/welcome_3.jpg", false, false,
+     {238, 246, 228, 255}, {252, 252, 242, 255},
+     {146, 182, 112, 255}, {62, 92, 48, 255},
+     {222, 198, 116, 255}, {104, 112, 56, 255}, {132, 168, 98, 255}},
+    {"Noite Gótica", "Gothic Night", "Editorial Dark & Marfim", "Editorial Dark & Ivory",
+     "romfs:/welcome/welcome_4.jpg", false, true,
+     {14, 15, 20, 255}, {24, 22, 30, 255},
+     {248, 240, 212, 255}, {20, 18, 24, 255},
+     {236, 196, 210, 255}, {38, 28, 36, 255}, {242, 230, 192, 255}},
+    {"Chibi Vintage", "Vintage Chibi", "Chibi Retrô Prata & Flor", "Retro Silver Chibi",
+     "romfs:/welcome/welcome_5.jpg", false, false,
+     {226, 230, 236, 255}, {244, 246, 250, 255},
+     {148, 162, 180, 255}, {52, 62, 76, 255},
+     {114, 154, 198, 255}, {48, 68, 98, 255}, {112, 134, 164, 255}},
+    {"Mangá Clássico", "Classic Manga", "Painel Mangá Preto & Branco", "Black & White Manga Panel",
+     "romfs:/welcome/welcome_6.jpg", false, false,
+     {250, 250, 250, 255}, {236, 236, 240, 255},
+     {24, 26, 32, 255}, {10, 10, 14, 255},
+     {232, 66, 94, 255}, {28, 22, 30, 255}, {232, 66, 94, 255}},
+    {"Céu Estrelado", "Starry Sky Chibi", "Nuvens Azuis & Estrelas", "Blue Clouds & Stars",
+     "romfs:/welcome/welcome_7.jpg", false, false,
+     {184, 220, 255, 255}, {240, 248, 255, 255},
+     {108, 174, 250, 255}, {42, 98, 188, 255},
+     {76, 144, 238, 255}, {32, 78, 158, 255}, {84, 158, 255, 255}},
+    {"Doce Mel & Laranja", "Sweet Honey Orange", "Anime Laranja Vibrante", "Vibrant Tangerine Anime",
+     "romfs:/welcome/welcome_8.jpg", true, false,
+     {255, 248, 236, 255}, {255, 226, 186, 255},
+     {252, 156, 48, 255}, {174, 72, 12, 255},
+     {246, 114, 44, 255}, {142, 52, 14, 255}, {248, 144, 38, 255}},
+    {"Sol Amarelo & Pinguim", "Sunny Penguin", "Amarelo Solar & Pinguim", "Sunny Yellow & Penguin",
+     "romfs:/welcome/welcome_9.jpg", true, false,
+     {255, 253, 240, 255}, {255, 240, 184, 255},
+     {255, 198, 52, 255}, {198, 114, 16, 255},
+     {246, 144, 52, 255}, {166, 82, 14, 255}, {244, 178, 34, 255}}
+};
+
+std::string fetchSwitchUsername() {
+    std::string nick;
+    if (R_SUCCEEDED(accountInitialize(AccountServiceType_Application))) {
+        AccountUid uid{};
+        bool hasUid = R_SUCCEEDED(accountGetPreselectedUser(&uid)) && accountUidIsValid(&uid);
+        if (!hasUid) {
+            hasUid = R_SUCCEEDED(accountGetLastOpenedUser(&uid)) && accountUidIsValid(&uid);
+        }
+        if (!hasUid) {
+            AccountUid uids[8]{};
+            s32 total = 0;
+            if (R_SUCCEEDED(accountListAllUsers(uids, 8, &total)) && total > 0 && accountUidIsValid(&uids[0])) {
+                uid = uids[0];
+                hasUid = true;
+            }
+        }
+        if (hasUid) {
+            AccountProfile profile{};
+            if (R_SUCCEEDED(accountGetProfile(&profile, uid))) {
+                AccountProfileBase base{};
+                if (R_SUCCEEDED(accountProfileGet(&profile, nullptr, &base))) {
+                    base.nickname[sizeof(base.nickname) - 1] = '\0';
+                    nick = hajin::trim(std::string(base.nickname));
+                }
+                accountProfileClose(&profile);
+            }
+        }
+        accountExit();
+    }
+    return nick;
+}
+
+SDL_Texture* loadImageTextureFFmpeg(SDL_Renderer* renderer, const char* path) {
+    if (!renderer || !path || !path[0]) return nullptr;
+    AVFormatContext* fmt = nullptr;
+    if (avformat_open_input(&fmt, path, nullptr, nullptr) != 0 || !fmt) return nullptr;
+    if (avformat_find_stream_info(fmt, nullptr) < 0) {
+        avformat_close_input(&fmt);
+        return nullptr;
+    }
+    int vStream = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (vStream < 0) {
+        avformat_close_input(&fmt);
+        return nullptr;
+    }
+    AVCodecParameters* par = fmt->streams[vStream]->codecpar;
+    const AVCodec* codec = avcodec_find_decoder(par->codec_id);
+    if (!codec) {
+        avformat_close_input(&fmt);
+        return nullptr;
+    }
+    AVCodecContext* ctx = avcodec_alloc_context3(codec);
+    if (!ctx) {
+        avformat_close_input(&fmt);
+        return nullptr;
+    }
+    SDL_Texture* tex = nullptr;
+    if (avcodec_parameters_to_context(ctx, par) >= 0 && avcodec_open2(ctx, codec, nullptr) >= 0) {
+        AVPacket* pkt = av_packet_alloc();
+        AVFrame* frame = av_frame_alloc();
+        bool decoded = false;
+        while (pkt && frame && av_read_frame(fmt, pkt) >= 0) {
+            if (pkt->stream_index == vStream) {
+                if (avcodec_send_packet(ctx, pkt) >= 0 && avcodec_receive_frame(ctx, frame) == 0) {
+                    decoded = true;
+                    av_packet_unref(pkt);
+                    break;
+                }
+            }
+            av_packet_unref(pkt);
+        }
+        if (!decoded && frame) {
+            avcodec_send_packet(ctx, nullptr);
+            if (avcodec_receive_frame(ctx, frame) == 0) decoded = true;
+        }
+        if (decoded && frame && frame->width > 0 && frame->height > 0) {
+            int w = frame->width;
+            int h = frame->height;
+            SwsContext* sws = sws_getContext(
+                w, h, static_cast<AVPixelFormat>(frame->format),
+                w, h, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
+            if (sws) {
+                std::vector<uint8_t> rgba(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);
+                uint8_t* dstData[4] = {rgba.data(), nullptr, nullptr, nullptr};
+                int dstLinesize[4] = {w * 4, 0, 0, 0};
+                sws_scale(sws, frame->data, frame->linesize, 0, h, dstData, dstLinesize);
+                tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h);
+                if (tex) {
+                    SDL_UpdateTexture(tex, nullptr, rgba.data(), w * 4);
+                    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+                }
+                sws_freeContext(sws);
+            }
+        }
+        if (frame) av_frame_free(&frame);
+        if (pkt) av_packet_free(&pkt);
+    }
+    avcodec_free_context(&ctx);
+    avformat_close_input(&fmt);
+    return tex;
+}
+
 double uiPulse(Uint32 now, double periodMs = 240.0) {
     if (g_effectsMode == 0) return 0.5;
     double wave = std::sin(static_cast<double>(now) / periodMs);
@@ -371,16 +544,22 @@ public:
             return TTF_OpenFontRW(rw, 1, ptSize);
         };
 
+        fontSplashTitle_ = openSize(56);
+        fontSplashSub_   = openSize(32);
+        if (fontSplashTitle_) TTF_SetFontStyle(fontSplashTitle_, TTF_STYLE_BOLD);
+        if (fontSplashSub_)   TTF_SetFontStyle(fontSplashSub_, TTF_STYLE_BOLD);
         fontHero_    = openSize(32);
         fontTitle_   = openSize(25);
         fontHeading_ = openSize(20);
         fontBody_    = openSize(17);
         fontSmall_   = openSize(14);
-        return fontHero_ && fontTitle_ && fontHeading_ && fontBody_ && fontSmall_;
+        return fontSplashTitle_ && fontSplashSub_ && fontHero_ && fontTitle_ && fontHeading_ && fontBody_ && fontSmall_;
     }
 
     void shutdown() {
         clearCache();
+        if (fontSplashTitle_) { TTF_CloseFont(fontSplashTitle_); fontSplashTitle_ = nullptr; }
+        if (fontSplashSub_)   { TTF_CloseFont(fontSplashSub_);   fontSplashSub_ = nullptr; }
         if (fontHero_)    { TTF_CloseFont(fontHero_);    fontHero_ = nullptr; }
         if (fontTitle_)   { TTF_CloseFont(fontTitle_);   fontTitle_ = nullptr; }
         if (fontHeading_) { TTF_CloseFont(fontHeading_); fontHeading_ = nullptr; }
@@ -388,6 +567,8 @@ public:
         if (fontSmall_)   { TTF_CloseFont(fontSmall_);   fontSmall_ = nullptr; }
     }
 
+    TTF_Font* splashTitle() const { return fontSplashTitle_; }
+    TTF_Font* splashSub() const { return fontSplashSub_; }
     TTF_Font* hero() const { return fontHero_; }
     TTF_Font* title() const { return fontTitle_; }
     TTF_Font* heading() const { return fontHeading_; }
@@ -457,6 +638,119 @@ public:
         SDL_Rect dst{centerX ? (x - entry.w / 2) : x, y, entry.w, entry.h};
         SDL_RenderCopy(renderer_, entry.tex, nullptr, &dst);
         return entry.w;
+    }
+
+    int drawAlpha(TTF_Font* font,
+                  const std::string& text,
+                  int x,
+                  int y,
+                  SDL_Color color,
+                  Uint8 alpha,
+                  int maxWidth = 0,
+                  bool centerX = false) {
+        if (!font || !renderer_ || text.empty() || alpha == 0) return 0;
+
+        const std::string* dispPtr = &text;
+        std::string ellipStorage;
+        if (maxWidth > 0) {
+            ellipStorage = ellipsizeCached(font, text, maxWidth);
+            if (ellipStorage.empty()) return 0;
+            dispPtr = &ellipStorage;
+        }
+        const std::string& display = *dispPtr;
+
+        if (cache_.size() > 320) {
+            evictOldestTextures(64);
+        }
+
+        SDL_Color solidCol{color.r, color.g, color.b, 255};
+        char keyPrefix[64];
+        std::snprintf(keyPrefix, sizeof(keyPrefix), "%p:%02x%02x%02x%02x:",
+                      static_cast<void*>(font), solidCol.r, solidCol.g, solidCol.b, solidCol.a);
+        std::string key;
+        key.reserve(std::strlen(keyPrefix) + display.size());
+        key.append(keyPrefix);
+        key.append(display);
+
+        auto it = cache_.find(key);
+        CachedText entry;
+        if (it == cache_.end()) {
+            SDL_Surface* surf = TTF_RenderUTF8_Blended(font, display.c_str(), solidCol);
+            if (!surf) return 0;
+            SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer_, surf);
+            entry.tex = tex;
+            entry.w = surf->w;
+            entry.h = surf->h;
+            entry.lastUsedFrame = frameCounter_;
+            SDL_FreeSurface(surf);
+            if (!tex) return 0;
+            cache_.emplace(std::move(key), entry);
+        } else {
+            it->second.lastUsedFrame = frameCounter_;
+            entry = it->second;
+        }
+
+        SDL_SetTextureAlphaMod(entry.tex, alpha);
+        SDL_Rect dst{centerX ? (x - entry.w / 2) : x, y, entry.w, entry.h};
+        SDL_RenderCopy(renderer_, entry.tex, nullptr, &dst);
+        SDL_SetTextureAlphaMod(entry.tex, 255);
+        return entry.w;
+    }
+
+    int drawStickerText(TTF_Font* font,
+                        const std::string& text,
+                        int cx,
+                        int y,
+                        SDL_Color fillCol,
+                        SDL_Color borderCol,
+                        SDL_Color outerPuffCol,
+                        int maxWidth,
+                        Uint8 alpha,
+                        bool compact = false) {
+        if (!font || !renderer_ || text.empty() || alpha == 0) return 0;
+        const int rOuter = compact ? 4 : 7;
+        const int rInner = compact ? 2 : 3;
+
+        // 1) Soft drop shadow
+        Uint8 shAlpha = static_cast<Uint8>((static_cast<int>(alpha) * 78) / 255);
+        drawAlpha(font, text, cx + (compact ? 2 : 4), y + (compact ? 4 : 7),
+                  SDL_Color{22, 26, 38, 255}, shAlpha, maxWidth, true);
+
+        // 2) Chunky white/pastel anime sticker outer halo
+        if (outerPuffCol.a > 0) {
+            static constexpr int kOuter12[12][2] = {
+                {100, 0}, {87, 50}, {50, 87}, {0, 100}, {-50, 87}, {-87, 50},
+                {-100, 0}, {-87, -50}, {-50, -87}, {0, -100}, {50, -87}, {87, -50}
+            };
+            for (int i = 0; i < 12; ++i) {
+                int ox = (kOuter12[i][0] * rOuter) / 100;
+                int oy = (kOuter12[i][1] * rOuter) / 100;
+                drawAlpha(font, text, cx + ox, y + oy, outerPuffCol, alpha, maxWidth, true);
+            }
+        }
+
+        // 3) Bold colored inner sticker outline
+        static constexpr int kInner8[8][2] = {
+            {100, 0}, {71, 71}, {0, 100}, {-71, 71},
+            {-100, 0}, {-71, -71}, {0, -100}, {71, -71}
+        };
+        for (int i = 0; i < 8; ++i) {
+            int ox = (kInner8[i][0] * rInner) / 100;
+            int oy = (kInner8[i][1] * rInner) / 100;
+            drawAlpha(font, text, cx + ox, y + oy, borderCol, alpha, maxWidth, true);
+        }
+
+        // 4) Glossy anime bubble fill + subtle top highlight
+        int w = drawAlpha(font, text, cx, y, fillCol, alpha, maxWidth, true);
+        SDL_Color glossCol{
+            static_cast<Uint8>(std::min(255, static_cast<int>(fillCol.r) + 52)),
+            static_cast<Uint8>(std::min(255, static_cast<int>(fillCol.g) + 52)),
+            static_cast<Uint8>(std::min(255, static_cast<int>(fillCol.b) + 52)),
+            255
+        };
+        Uint8 glAlpha = static_cast<Uint8>((static_cast<int>(alpha) * 76) / 255);
+        drawAlpha(font, text, cx, y - 1, glossCol, glAlpha, maxWidth, true);
+        return w;
     }
 
     int measureWidth(TTF_Font* font, const std::string& text) const {
@@ -535,6 +829,8 @@ private:
     }
 
     SDL_Renderer* renderer_ = nullptr;
+    TTF_Font* fontSplashTitle_ = nullptr;
+    TTF_Font* fontSplashSub_ = nullptr;
     TTF_Font* fontHero_ = nullptr;
     TTF_Font* fontTitle_ = nullptr;
     TTF_Font* fontHeading_ = nullptr;
@@ -1120,8 +1416,13 @@ public:
             }
         }
 
-        // Start cinematic HajinTV opening splash animation (respects Effects setting!)
-        splashActive_ = (g_effectsMode > 0);
+        // Read active Nintendo Switch user profile nickname for personalized Welcome opening!
+        switchUsername_ = fetchSwitchUsername();
+        designSplashCursor_ = std::clamp(config_.splashStyle, 0, NUM_WELCOME_STYLES - 1);
+        ensureSplashBgLoaded(config_.splashStyle);
+
+        // Start personalized Welcome opening splash animation
+        splashActive_ = true;
         splashStartTick_ = SDL_GetTicks();
         tabIndicatorX_ = tabPosX(static_cast<int>(currentTab_));
         tabAnimStartTick_ = splashStartTick_;
@@ -1199,6 +1500,9 @@ public:
                 if (elapsed >= SPLASH_DURATION_MS || kDown != 0) {
                     splashActive_ = false;
                     tabAnimStartTick_ = now;
+                    if (!(currentTab_ == AppTab::Visual && designSection_ == 3)) {
+                        releaseSplashBg();
+                    }
                 }
             } else if (!loader_.active.load()) {
                 if (mode_ == AppMode::Browser) {
@@ -1227,6 +1531,9 @@ public:
             if (splashActive_) {
                 renderSplashIntro(now);
             } else {
+                if (!(currentTab_ == AppTab::Visual && designSection_ == 3) && splashBgTex_) {
+                    releaseSplashBg();
+                }
                 if (mode_ == AppMode::Browser) {
                     renderBrowser(now);
                 } else if (mode_ == AppMode::SeriesDetail) {
@@ -1278,6 +1585,7 @@ public:
         loader_.cancelAndJoin();
         if (feedbackWorker_.joinable()) feedbackWorker_.join();
         player_.shutdown();
+        releaseSplashBg();
         if (colorWheelTex_) { SDL_DestroyTexture(colorWheelTex_); colorWheelTex_ = nullptr; }
         text_.shutdown();
         if (renderer_) { SDL_DestroyRenderer(renderer_); renderer_ = nullptr; }
@@ -1295,7 +1603,7 @@ private:
     static constexpr int WHEEL_CX = 480;
     static constexpr int WHEEL_CY = 286;
     static constexpr int WHEEL_RADIUS = 102;
-    static constexpr Uint32 SPLASH_DURATION_MS = 1950;
+    static constexpr Uint32 SPLASH_DURATION_MS = 2650;
 
     static constexpr int TAB_W = 98;
     static int tabPosX(int tabIdx) {
@@ -1435,16 +1743,60 @@ private:
         config_.effectsMode = 2;
         config_.focusStyle = 0;
         config_.displayProfile = 0;
+        config_.splashStyle = 1;
         config_.accentR = 16;
         config_.accentG = 184;
         config_.accentB = 200;
         selectedPresetIdx_ = 0;
         designThemeCursor_ = 0;
+        designSplashCursor_ = 1;
         applyAccentFromConfig();
         hajin::saveConfig(config_);
         text_.clearCache();
         setToast(tr("Padrão restaurado: Switch Branco, Letras Pretas, Arredondado e Efeitos!",
                     "Defaults restored: Switch White, Black Text, Rounded & Effects!"), 2600);
+    }
+
+    std::string displaySwitchUsername() const {
+        if (!switchUsername_.empty()) return switchUsername_;
+        return tr("Jogador", "Player");
+    }
+
+    void releaseSplashBg() {
+        if (splashBgTex_) {
+            SDL_DestroyTexture(splashBgTex_);
+            splashBgTex_ = nullptr;
+        }
+        splashBgLoadedStyle_ = -1;
+    }
+
+    void ensureSplashBgLoaded(int styleIdx) {
+        int clamped = std::clamp(styleIdx, 0, NUM_WELCOME_STYLES - 1);
+        if (splashBgLoadedStyle_ == clamped) return;
+        releaseSplashBg();
+        splashBgLoadedStyle_ = clamped;
+        const char* path = WELCOME_STYLES[clamped].romfsPath;
+        if (path && renderer_) {
+            splashBgTex_ = loadImageTextureFFmpeg(renderer_, path);
+        }
+    }
+
+    void setSplashStyle(int styleIdx) {
+        int clamped = std::clamp(styleIdx, 0, NUM_WELCOME_STYLES - 1);
+        config_.splashStyle = clamped;
+        designSplashCursor_ = clamped;
+        ensureSplashBgLoaded(clamped);
+        hajin::saveConfig(config_);
+        const auto& ws = WELCOME_STYLES[clamped];
+        setToast(std::string(tr("Abertura selecionada: ", "Welcome style: ")) +
+                     (isEn() ? ws.nameEn : ws.namePt),
+                 2200);
+    }
+
+    void replayWelcomeSplash() {
+        ensureSplashBgLoaded(config_.splashStyle);
+        splashActive_ = true;
+        splashStartTick_ = SDL_GetTicks();
     }
 
     void setAccentRgb(uint8_t r, uint8_t g, uint8_t b, bool saveNow) {
@@ -4074,10 +4426,14 @@ private:
             return true;
         }
 
-        // Nintendo Switch OS Layout "Design" Tab (Tema Branco/Preto, Cores, Cantos, Efeitos, Idioma & Reset)
+        // Nintendo Switch OS Layout "Design" Tab (Tema, Cores, Cantos, Abertura Welcome, Idioma & Reset)
         if (currentTab_ == AppTab::Visual) {
             if (kDown & HidNpadButton_Y) {
-                setLightThemeMode(!config_.lightTheme);
+                if (designSection_ == 3) {
+                    replayWelcomeSplash();
+                } else {
+                    setLightThemeMode(!config_.lightTheme);
+                }
                 return true;
             }
             if (kDown & HidNpadButton_Minus) {
@@ -4087,19 +4443,23 @@ private:
 
             if (focusPane_ == FocusPane::Groups) {
                 if (kDir & HidNpadButton_AnyUp) {
-                    designSection_ = (designSection_ + 4) % 5;
+                    designSection_ = (designSection_ + 5) % 6;
                 } else if (kDir & HidNpadButton_AnyDown) {
-                    designSection_ = (designSection_ + 1) % 5;
+                    designSection_ = (designSection_ + 1) % 6;
                 } else if (kDown & HidNpadButton_ZL) {
-                    designSection_ = (designSection_ + 4) % 5;
+                    designSection_ = (designSection_ + 5) % 6;
                 } else if (kDown & HidNpadButton_ZR) {
-                    designSection_ = (designSection_ + 1) % 5;
+                    designSection_ = (designSection_ + 1) % 6;
                 } else if ((kDir & HidNpadButton_AnyRight) || (kDown & HidNpadButton_A)) {
-                    if (designSection_ == 4 && (kDown & HidNpadButton_A)) {
+                    if (designSection_ == 5 && (kDown & HidNpadButton_A)) {
                         resetDesignDefaults();
                     } else {
                         focusPane_ = FocusPane::Items;
                         if (designSection_ == 1) visualFocus_ = VisualFocus::ColorWheel;
+                        if (designSection_ == 3) {
+                            designSplashCursor_ = std::clamp(config_.splashStyle, 0, NUM_WELCOME_STYLES - 1);
+                            ensureSplashBgLoaded(designSplashCursor_);
+                        }
                     }
                 }
                 return true;
@@ -4128,7 +4488,7 @@ private:
                 } else if (kDown & HidNpadButton_A) {
                     setThemePreset(designThemeCursor_);
                 } else if (kDown & HidNpadButton_ZL) {
-                    designSection_ = 4;
+                    designSection_ = 5;
                     focusPane_ = FocusPane::Groups;
                 } else if (kDown & HidNpadButton_ZR) {
                     designSection_ = 1;
@@ -4198,6 +4558,31 @@ private:
                     else setDisplayProfile((config_.displayProfile + (isLeft ? 3 : 1)) % 4);
                 }
             } else if (designSection_ == 3) {
+                // Abertura Welcome (Galeria 5x2 de 10 Estilos Anime + Switch Clean!)
+                if (kDir & HidNpadButton_AnyLeft) {
+                    if (designSplashCursor_ % 5 == 0) {
+                        focusPane_ = FocusPane::Groups;
+                    } else {
+                        --designSplashCursor_;
+                        ensureSplashBgLoaded(designSplashCursor_);
+                    }
+                } else if (kDir & HidNpadButton_AnyRight) {
+                    designSplashCursor_ = (designSplashCursor_ + 1) % NUM_WELCOME_STYLES;
+                    ensureSplashBgLoaded(designSplashCursor_);
+                } else if (kDir & HidNpadButton_AnyUp) {
+                    designSplashCursor_ = (designSplashCursor_ + 5) % NUM_WELCOME_STYLES;
+                    ensureSplashBgLoaded(designSplashCursor_);
+                } else if (kDir & HidNpadButton_AnyDown) {
+                    designSplashCursor_ = (designSplashCursor_ + 5) % NUM_WELCOME_STYLES;
+                    ensureSplashBgLoaded(designSplashCursor_);
+                } else if (kDown & HidNpadButton_A) {
+                    setSplashStyle(designSplashCursor_);
+                } else if (kDown & HidNpadButton_ZL) {
+                    designSection_ = 2;
+                } else if (kDown & HidNpadButton_ZR) {
+                    designSection_ = 4;
+                }
+            } else if (designSection_ == 4) {
                 // Idioma: Português (BR) / English (US)
                 if ((kDir & HidNpadButton_AnyLeft) || (kDir & HidNpadButton_AnyRight) ||
                     (kDown & HidNpadButton_A)) {
@@ -4207,7 +4592,7 @@ private:
                     setToast(tr("Idioma alterado para Português (Brasil)",
                                 "Language changed to English (US)"), 2500);
                 }
-            } else if (designSection_ == 4) {
+            } else if (designSection_ == 5) {
                 // Restaurar Padrão Switch Branco
                 if (kDown & HidNpadButton_A) {
                     resetDesignDefaults();
@@ -5055,6 +5440,9 @@ private:
             if (!isMotion) {
                 splashActive_ = false;
                 tabAnimStartTick_ = now;
+                if (!(currentTab_ == AppTab::Visual && designSection_ == 3)) {
+                    releaseSplashBg();
+                }
             }
             return;
         }
@@ -5222,14 +5610,24 @@ private:
             }
             if (isMotion) return;
 
-            // Left Switch OS Sidebar (x: 24..314, 5 sections starting y=128, pitch 66)
-            if (tx >= 24 && tx <= 314 && ty >= 124 && ty <= 456) {
-                int idx = (ty - 128) / 66;
-                if (idx >= 0 && idx < 5) {
+            // Left Switch OS Sidebar (x: 24..314, 6 sections starting y=122, pitch 58)
+            if (tx >= 24 && tx <= 314 && ty >= 120 && ty <= 470) {
+                int idx = (ty - 122) / 58;
+                if (idx >= 0 && idx < 6) {
                     designSection_ = idx;
                     focusPane_ = FocusPane::Groups;
+                    if (designSection_ == 3) {
+                        designSplashCursor_ = std::clamp(config_.splashStyle, 0, NUM_WELCOME_STYLES - 1);
+                        ensureSplashBgLoaded(designSplashCursor_);
+                    }
                     return;
                 }
+            }
+
+            // Bottom-right "Testar Abertura" button inside Section 3 Live Welcome Preview
+            if (designSection_ == 3 && tx >= 690 && tx <= 1226 && ty >= 566 && ty <= 638) {
+                replayWelcomeSplash();
+                return;
             }
 
             // Right Switch OS Detail Panel controls
@@ -5280,7 +5678,25 @@ private:
                             }
                         }
                     }
-                } else if (designSection_ == 3 && ty >= 192 && ty <= 324) {
+                } else if (designSection_ == 3) {
+                    // Top-right "[Y] Testar Abertura" pill
+                    if (tx >= 980 && tx <= 1236 && ty >= 96 && ty <= 142) {
+                        replayWelcomeSplash();
+                        return;
+                    }
+                    // 5x2 Grid of 10 Welcome Opening styles
+                    if (ty >= 156 && ty <= 444) {
+                        int col = (tx - 352) / 178;
+                        int row = (ty - 158) / 142;
+                        if (col >= 0 && col < 5 && row >= 0 && row < 2) {
+                            int idx = row * 5 + col;
+                            if (idx >= 0 && idx < NUM_WELCOME_STYLES) {
+                                setSplashStyle(idx);
+                                return;
+                            }
+                        }
+                    }
+                } else if (designSection_ == 4 && ty >= 192 && ty <= 324) {
                     if (tx >= 354 && tx <= 778) {
                         config_.language = "pt-BR";
                         hajin::saveConfig(config_);
@@ -5295,7 +5711,7 @@ private:
                         setToast("Language changed to English (US)", 2200);
                         return;
                     }
-                } else if (designSection_ == 4 && ty >= 322 && ty <= 382 && tx >= 354 && tx <= 740) {
+                } else if (designSection_ == 5 && ty >= 322 && ty <= 382 && tx >= 354 && tx <= 740) {
                     resetDesignDefaults();
                     return;
                 }
@@ -5907,77 +6323,133 @@ private:
     void renderSplashIntro(Uint32 now) {
         Uint32 elapsed = now - splashStartTick_;
         double t = std::clamp(static_cast<double>(elapsed) / static_cast<double>(SPLASH_DURATION_MS), 0.0, 1.0);
+        int styleIdx = std::clamp(config_.splashStyle, 0, NUM_WELCOME_STYLES - 1);
+        const auto& ws = WELCOME_STYLES[styleIdx];
+        ensureSplashBgLoaded(styleIdx);
 
-        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
-        drawFloatingParticles(renderer_, 0, 0, SCREEN_W, SCREEN_H, now, accent_);
+        std::string greetTxt = isEn() ? "Welcome" : "Bem-vindo";
+        std::string userTxt = displaySwitchUsername();
 
-        // Expanding glowing ambient rings from center
-        int cx = SCREEN_W / 2;
-        int cy = SCREEN_H / 2 - 20;
-        for (int ring = 0; ring < 3; ++ring) {
-            double rt = std::clamp((t - ring * 0.12) / 0.72, 0.0, 1.0);
-            if (rt <= 0.0) continue;
-            double e = easeOutCubic(rt);
-            int rad = static_cast<int>(40 + e * (260 + ring * 95));
-            Uint8 alpha = static_cast<Uint8>((1.0 - rt) * 115.0);
-            strokeCircle(renderer_, cx, cy, rad, 3, SDL_Color{accent_.r, accent_.g, accent_.b, alpha});
+        if (styleIdx == 0 || !splashBgTex_) {
+            // Style 0: Switch Branco Clean (personalized Welcome + Switch Username in chunky sticker font!)
+            fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
+            drawFloatingParticles(renderer_, 0, 0, SCREEN_W, SCREEN_H, now, accent_);
+
+            int cx = SCREEN_W / 2;
+            int cy = SCREEN_H / 2 - 20;
+            for (int ring = 0; ring < 3; ++ring) {
+                double rt = std::clamp((t - ring * 0.10) / 0.72, 0.0, 1.0);
+                if (rt <= 0.0) continue;
+                double e = easeOutCubic(rt);
+                int rad = static_cast<int>(50 + e * (280 + ring * 95));
+                Uint8 alpha = static_cast<Uint8>((1.0 - rt) * 110.0);
+                strokeCircle(renderer_, cx, cy, rad, 3, SDL_Color{accent_.r, accent_.g, accent_.b, alpha});
+            }
+
+            double auraT = easeOutCubic(std::min(1.0, t / 0.40));
+            fillCircle(renderer_, cx, cy, static_cast<int>(96 + auraT * 100),
+                       SDL_Color{accent_.r, accent_.g, accent_.b, static_cast<Uint8>(auraT * 36.0)});
+
+            // Top brand pill
+            double pillT = easeOutCubic(std::clamp(t / 0.25, 0.0, 1.0));
+            int pillW = 228;
+            fillRoundedRect(renderer_, cx - pillW / 2, cy - 124, pillW, 34, 17, COL_SURFACE);
+            strokeRoundedRect(renderer_, cx - pillW / 2, cy - 124, pillW, 34, 17, accent_);
+            text_.drawAlpha(text_.small(), std::string("HAJIN TV  •  v") + hajin::APP_CURRENT_VERSION,
+                            cx, cy - 116, accentBright_, static_cast<Uint8>(pillT * 255.0), 0, true);
+
+            // Animated chunky anime sticker "Bem-vindo" / "Welcome"
+            double titleT = (g_effectsMode == 0) ? 1.0 : easeOutBack(std::clamp((t - 0.05) / 0.36, 0.0, 1.0));
+            int slideY = static_cast<int>((1.0 - titleT) * 44.0);
+            Uint8 titleA = static_cast<Uint8>(std::clamp(t / 0.20, 0.0, 1.0) * 255.0);
+            SDL_Color puffCol = g_lightTheme ? COL_WHITE : SDL_Color{28, 34, 48, 255};
+            SDL_Color borderCol = g_lightTheme ? mixColor(accent_, SDL_Color{8, 24, 38, 255}, 0.48)
+                                               : mixColor(accent_, COL_WHITE, 0.35);
+            text_.drawStickerText(text_.splashTitle(), greetTxt, cx, cy - 68 + slideY,
+                                  accent_, borderCol, puffCol, 760, titleA);
+
+            // Switch Username right below in chunky sticker style
+            double nameT = (g_effectsMode == 0) ? 1.0 : easeOutBack(std::clamp((t - 0.16) / 0.36, 0.0, 1.0));
+            int nameSlide = static_cast<int>((1.0 - nameT) * 32.0);
+            Uint8 nameA = static_cast<Uint8>(std::clamp((t - 0.12) / 0.22, 0.0, 1.0) * 255.0);
+            SDL_Color userFill = g_lightTheme ? SDL_Color{24, 30, 44, 255} : COL_WHITE;
+            text_.drawStickerText(text_.splashSub(), userTxt, cx, cy + 16 + nameSlide,
+                                  userFill, accent_, puffCol, 760, nameA, true);
+
+            // Progress bar & subtle hint
+            int pbW = 320;
+            int pbX = cx - pbW / 2;
+            int pbY = cy + 96;
+            fillRoundedRect(renderer_, pbX, pbY, pbW, 8, 4, COL_PANEL);
+            int fillW = static_cast<int>(pbW * easeOutCubic(std::clamp(t / 0.86, 0.0, 1.0)));
+            if (fillW > 0) fillRoundedRect(renderer_, pbX, pbY, std::max(8, fillW), 8, 4, accent_);
+            text_.drawAlpha(text_.small(),
+                            tr("Filmes, Séries e TV no Nintendo Switch  •  Aperte qualquer botão",
+                               "Movies, Series & TV on Nintendo Switch  •  Press any button"),
+                            cx, pbY + 22, COL_TEXT_MUTED, nameA, 0, true);
+        } else {
+            // Styles 1..9: Full-bleed Anime Character Welcome Banner (ROMFS + FFmpeg!)
+            fillGradientRoundedRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, 0, ws.bgTop, ws.bgBot);
+
+            // Subtle easeOutCubic cinematic zoom-in (1.035 -> 1.000)
+            double zoom = (g_effectsMode == 0) ? 1.0 : (1.035 - 0.035 * easeOutCubic(std::clamp(t / 0.72, 0.0, 1.0)));
+            int dstW = static_cast<int>(SCREEN_W * zoom);
+            int dstH = static_cast<int>(SCREEN_H * zoom);
+            SDL_Rect bgDst{(SCREEN_W - dstW) / 2, (SCREEN_H - dstH) / 2, dstW, dstH};
+            SDL_RenderCopy(renderer_, splashBgTex_, nullptr, &bgDst);
+
+            // Soft floating sparkles over banner
+            drawFloatingParticles(renderer_, 0, 0, SCREEN_W, SCREEN_H, now, ws.accent);
+
+            int textCx = ws.textOnLeft ? 360 : 885;
+            int baseY = 236;
+
+            // Subtle soft readability pill behind brand tag
+            double pillT = easeOutCubic(std::clamp(t / 0.24, 0.0, 1.0));
+            Uint8 pillA = static_cast<Uint8>(pillT * 240.0);
+            int brandW = 224;
+            SDL_Color pillBg = ws.darkBg ? SDL_Color{20, 18, 28, 210} : SDL_Color{255, 255, 255, 225};
+            SDL_Color pillTxt = ws.darkBg ? ws.fillCol : ws.borderCol;
+            fillRoundedRect(renderer_, textCx - brandW / 2, baseY - 62, brandW, 32, 16, pillBg);
+            strokeRoundedRect(renderer_, textCx - brandW / 2, baseY - 62, brandW, 32, 16, ws.accent);
+            text_.drawAlpha(text_.small(), std::string("HAJIN TV  •  v") + hajin::APP_CURRENT_VERSION,
+                            textCx, baseY - 54, pillTxt, pillA, 0, true);
+
+            // Main chunky anime bubble-sticker "Bem-vindo" / "Welcome"
+            double titleT = (g_effectsMode == 0) ? 1.0 : easeOutBack(std::clamp((t - 0.06) / 0.36, 0.0, 1.0));
+            int titleSlide = static_cast<int>((1.0 - titleT) * 44.0);
+            Uint8 titleA = static_cast<Uint8>(std::clamp(t / 0.20, 0.0, 1.0) * 255.0);
+            SDL_Color outerPuff = ws.darkBg ? SDL_Color{248, 240, 212, 0} : COL_WHITE;
+            text_.drawStickerText(text_.splashTitle(), greetTxt, textCx, baseY - 8 + titleSlide,
+                                  ws.fillCol, ws.borderCol, outerPuff, 560, titleA);
+
+            // Switch User Profile Nickname in matching secondary sticker color!
+            double nameT = (g_effectsMode == 0) ? 1.0 : easeOutBack(std::clamp((t - 0.16) / 0.36, 0.0, 1.0));
+            int nameSlide = static_cast<int>((1.0 - nameT) * 34.0);
+            Uint8 nameA = static_cast<Uint8>(std::clamp((t - 0.12) / 0.22, 0.0, 1.0) * 255.0);
+            text_.drawStickerText(text_.splashSub(), userTxt, textCx, baseY + 80 + nameSlide,
+                                  ws.userCol, ws.userBorder, outerPuff, 540, nameA, true);
+
+            // Sleek rounded bottom progress pill on the text side
+            int pbW = 300;
+            int pbX = textCx - pbW / 2;
+            int pbY = baseY + 154;
+            fillRoundedRect(renderer_, pbX - 4, pbY - 4, pbW + 8, 16, 8, pillBg);
+            int fillW = static_cast<int>(pbW * easeOutCubic(std::clamp(t / 0.86, 0.0, 1.0)));
+            if (fillW > 0) fillRoundedRect(renderer_, pbX, pbY, std::max(8, fillW), 8, 4, ws.accent);
+
+            // Subtle skip hint pill
+            std::string skipTxt = tr("Aperte qualquer botão para entrar", "Press any button to enter");
+            int skipW = text_.measureWidth(text_.small(), skipTxt) + 28;
+            fillRoundedRect(renderer_, textCx - skipW / 2, pbY + 24, skipW, 26, 13, pillBg);
+            text_.drawAlpha(text_.small(), skipTxt, textCx, pbY + 29, pillTxt, nameA, 0, true);
         }
 
-        // Soft glowing aura behind logo
-        double auraT = easeOutCubic(std::min(1.0, t / 0.45));
-        int auraR = static_cast<int>(90 + auraT * 95);
-        Uint8 auraA = static_cast<Uint8>(auraT * 42.0);
-        fillCircle(renderer_, cx, cy, auraR, SDL_Color{accent_.r, accent_.g, accent_.b, auraA});
-
-        // Cinematic accent vertical bar & logo slide-in
-        double logoT = easeOutBack(std::clamp((t - 0.08) / 0.42, 0.0, 1.0));
-        int slideY = static_cast<int>((1.0 - logoT) * 42.0);
-
-        int wHajin = text_.measureWidth(text_.hero(), "HAJIN");
-        int wTv = text_.measureWidth(text_.hero(), "TV");
-        int totalW = 16 + wHajin + 8 + wTv;
-        int startX = cx - totalW / 2;
-        int logoY = cy - 28 + slideY;
-
-        int barH = static_cast<int>(46 * std::clamp(logoT, 0.0, 1.0));
-        fillRoundedRect(renderer_, startX, logoY + (46 - barH) / 2, 10, barH, 5, accent_);
-
-        text_.draw(text_.hero(), "HAJIN", startX + 20, logoY + 2, COL_TEXT);
-        text_.draw(text_.hero(), "TV", startX + 20 + wHajin + 6, logoY + 2, accent_);
-
-        // Light sweep across the logo between t = 0.35 and 0.72
-        if (t >= 0.32 && t <= 0.75) {
-            double st = (t - 0.32) / 0.43;
-            int sweepX = startX - 20 + static_cast<int>(st * (totalW + 60));
-            fillRect(renderer_, sweepX, logoY - 4, 24, 54, {255, 255, 255, 55});
-            fillRect(renderer_, sweepX + 8, logoY - 4, 8, 54, {255, 255, 255, 110});
-        }
-
-        // Subtitle fade-in
-        if (t >= 0.30) {
-            double subT = easeOutCubic(std::clamp((t - 0.30) / 0.30, 0.0, 1.0));
-            Uint8 subA = static_cast<Uint8>(subT * 235.0);
-            text_.draw(text_.body(),
-                       tr("Filmes, Séries e TV na Nintendo Switch",
-                          "Movies, Series & TV on Nintendo Switch"),
-                       cx, cy + 44 + static_cast<int>((1.0 - subT) * 14.0),
-                       SDL_Color{COL_TEXT_MUTED.r, COL_TEXT_MUTED.g, COL_TEXT_MUTED.b, subA}, 0, true);
-        }
-
-        // Animated glowing progress bar below subtitle
-        int pbW = 280;
-        int pbX = cx - pbW / 2;
-        int pbY = cy + 92;
-        fillRoundedRect(renderer_, pbX, pbY, pbW, 6, 3, COL_PANEL);
-        int fillW = static_cast<int>(pbW * easeOutCubic(std::clamp(t / 0.85, 0.0, 1.0)));
-        if (fillW > 0) fillRoundedRect(renderer_, pbX, pbY, std::max(6, fillW), 6, 3, accent_);
-        fillCircle(renderer_, pbX + fillW, pbY + 3, 5, COL_TEXT);
-
-        // Smooth fade-out curtain in the last 20%
-        if (t > 0.80) {
-            double fo = (t - 0.80) / 0.20;
+        // Smooth fade-out curtain in the last 16%
+        if (t > 0.84) {
+            double fo = (t - 0.84) / 0.16;
             Uint8 fadeA = static_cast<Uint8>(fo * 255.0);
-            fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {COL_BG.r, COL_BG.g, COL_BG.b, fadeA});
+            fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, SDL_Color{COL_BG.r, COL_BG.g, COL_BG.b, fadeA});
         }
     }
 
@@ -6097,10 +6569,10 @@ private:
         fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v3.6.0")
+        // Drawer Header ("☰ Menu   v3.7.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v3.6.0";
+        std::string ver = "v3.7.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -6521,7 +6993,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v3.6.0");
+            "HajinTV v3.7.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -6784,7 +7256,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v3.6.0");
+            "HajinTV v3.7.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -6842,7 +7314,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v3.6.0");
+                         "HajinTV v3.7.0");
             return;
         }
 
@@ -6962,7 +7434,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.6.0");
+                     "HajinTV v3.7.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -7147,7 +7619,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v3.6.0");
+                         "HajinTV v3.7.0");
             return;
         }
 
@@ -7683,7 +8155,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v3.6.0");
+                     "HajinTV v3.7.0");
     }
 
     void renderHistoryTab() {
@@ -7829,7 +8301,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.6.0");
+                     "HajinTV v3.7.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -7845,30 +8317,33 @@ private:
         strokeRoundedRect(renderer_, sx, sy, sw, sh, 20,
                           focusPane_ == FocusPane::Groups ? accent_ : COL_BORDER);
 
-        text_.draw(text_.small(), tr("DESIGN SWITCH", "SWITCH DESIGN"), sx + 20, sy + 14, accentBright_);
+        text_.draw(text_.small(), tr("DESIGN SWITCH", "SWITCH DESIGN"), sx + 20, sy + 12, accentBright_);
 
-        const char* secTitlePt[5] = {"Tema & Fundo", "Cores do Sistema", "Cantos & Efeitos", "Idioma", "Restaurar Padrão"};
-        const char* secTitleEn[5] = {"Theme & Mode", "System Colors", "Corners & Effects", "Language", "Reset Defaults"};
-        const char* secSubPt[5] = {
+        int curSplash = std::clamp(config_.splashStyle, 0, NUM_WELCOME_STYLES - 1);
+        const char* secTitlePt[6] = {"Tema & Fundo", "Cores do Sistema", "Cantos & Efeitos", "Abertura (Welcome)", "Idioma", "Restaurar Padrão"};
+        const char* secTitleEn[6] = {"Theme & Mode", "System Colors", "Corners & Effects", "Welcome Splash", "Language", "Reset Defaults"};
+        const char* secSubPt[6] = {
             THEME_PRESETS[g_themePreset].namePt,
             "Roda HSV + 8 cores",
             g_effectsMode == 2 ? "Arredondado • Efeitos" : (g_effectsMode == 1 ? "Efeitos suaves" : "Sem animações"),
+            WELCOME_STYLES[curSplash].namePt,
             isEn() ? "English (US)" : "Português (BR)",
             "Branco + Arredondado"
         };
-        const char* secSubEn[5] = {
+        const char* secSubEn[6] = {
             THEME_PRESETS[g_themePreset].nameEn,
             "HSV Wheel + 8 colors",
             g_effectsMode == 2 ? "Rounded • Full FX" : (g_effectsMode == 1 ? "Subtle FX" : "No animations"),
+            WELCOME_STYLES[curSplash].nameEn,
             isEn() ? "English (US)" : "Português (BR)",
             "White + Rounded"
         };
 
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 6; ++i) {
             int rx = sx + 12;
-            int ry = 128 + i * 66;
+            int ry = 122 + i * 58;
             int rw = sw - 24;
-            int rh = 58;
+            int rh = 52;
             bool sel = (designSection_ == i);
             bool foc = sel && (focusPane_ == FocusPane::Groups);
 
@@ -7881,22 +8356,22 @@ private:
             }
             // Iconic Nintendo Switch vertical indicator bar on active section
             if (sel) {
-                fillRoundedRect(renderer_, rx + 6, ry + 11, 4, rh - 22, 2, accent_);
+                fillRoundedRect(renderer_, rx + 6, ry + 10, 4, rh - 20, 2, accent_);
             }
 
             text_.draw(text_.body(), isEn() ? secTitleEn[i] : secTitlePt[i],
-                       rx + 20, ry + 8, sel ? COL_TEXT : COL_TEXT_MUTED, rw - 32);
+                       rx + 20, ry + 6, sel ? COL_TEXT : COL_TEXT_MUTED, rw - 32);
             text_.draw(text_.small(), isEn() ? secSubEn[i] : secSubPt[i],
-                       rx + 20, ry + 32, sel ? accentBright_ : COL_TEXT_DIM, rw - 32);
+                       rx + 20, ry + 28, sel ? accentBright_ : COL_TEXT_DIM, rw - 32);
         }
 
         // Bottom summary card inside Left Sidebar
-        fillRoundedRect(renderer_, sx + 12, 472, sw - 24, 178, 16, COL_PANEL);
-        strokeRoundedRect(renderer_, sx + 12, 472, sw - 24, 178, 16, COL_BORDER);
-        text_.draw(text_.small(), tr("ESTILO ATUAL", "ACTIVE STYLE"), sx + 26, 486, accentBright_);
-        fillCircle(renderer_, sx + 40, 528, 12, accent_);
-        strokeCircle(renderer_, sx + 40, 528, 12, 1, COL_TEXT);
-        text_.draw(text_.body(), colorToHex(accent_), sx + 60, 518, COL_TEXT);
+        fillRoundedRect(renderer_, sx + 12, 476, sw - 24, 174, 16, COL_PANEL);
+        strokeRoundedRect(renderer_, sx + 12, 476, sw - 24, 174, 16, COL_BORDER);
+        text_.draw(text_.small(), tr("ESTILO ATUAL", "ACTIVE STYLE"), sx + 26, 488, accentBright_);
+        fillCircle(renderer_, sx + 40, 526, 11, accent_);
+        strokeCircle(renderer_, sx + 40, 526, 11, 1, COL_TEXT);
+        text_.draw(text_.body(), colorToHex(accent_), sx + 60, 516, COL_TEXT);
 
         const char* cornerNamesPt[3] = {"Suave", "Arredondado", "Ultra Redondo"};
         const char* cornerNamesEn[3] = {"Subtle", "Rounded", "Ultra Round"};
@@ -7905,21 +8380,21 @@ private:
         text_.draw(text_.small(),
                    std::string(tr("Tema: ", "Theme: ")) +
                        (isEn() ? THEME_PRESETS[g_themePreset].nameEn : THEME_PRESETS[g_themePreset].namePt),
-                   sx + 26, 556, COL_TEXT_MUTED, sw - 52);
+                   sx + 26, 550, COL_TEXT_MUTED, sw - 52);
         text_.draw(text_.small(),
-                   std::string(tr("Cantos: ", "Corners: ")) +
-                       (isEn() ? cornerNamesEn[g_cornerStyle] : cornerNamesPt[g_cornerStyle]),
-                   sx + 26, 582, COL_TEXT_MUTED, sw - 52);
+                   std::string(tr("Abertura: ", "Splash: ")) +
+                       (isEn() ? WELCOME_STYLES[curSplash].nameEn : WELCOME_STYLES[curSplash].namePt),
+                   sx + 26, 574, COL_TEXT_MUTED, sw - 52);
         const char* dispNames[4] = {"Auto", "Lite 5.5\"", "V1 / V2", "OLED 7\""};
         bool dockedNow = (appletGetOperationMode() == AppletOperationMode_Console);
         text_.draw(text_.small(),
                    std::string(tr("Efeitos: ", "Effects: ")) +
                        (isEn() ? fxNamesEn[g_effectsMode] : fxNamesPt[g_effectsMode]),
-                   sx + 26, 602, COL_TEXT_MUTED, sw - 52);
+                   sx + 26, 598, COL_TEXT_MUTED, sw - 52);
         text_.draw(text_.small(),
                    std::string("Switch: ") + dispNames[g_displayProfile] +
                        (dockedNow ? " (TV)" : tr(" (Portátil)", " (Handheld)")),
-                   sx + 26, 624, accentBright_, sw - 52);
+                   sx + 26, 622, accentBright_, sw - 52);
 
         // =====================================================================
         // RIGHT PANE: Nintendo Switch Detail Workspace + Live Preview Strip
@@ -8116,7 +8591,78 @@ private:
             }
 
         } else if (designSection_ == 3) {
-            // SECTION 3: IDIOMA
+            // SECTION 3: ABERTURA WELCOME (10 ESTILOS ANIME + SWITCH CLEAN + NOME DO SWITCH!)
+            text_.draw(text_.heading(),
+                       tr("Abertura Welcome com Seu Nome (10 Estilos)", "Personalized Welcome Splash (10 Styles)"),
+                       px + 28, py + 14, COL_TEXT);
+            text_.draw(text_.small(),
+                       std::string(tr("Perfil Switch: ", "Switch Profile: ")) + displaySwitchUsername() +
+                           tr("  •  Escolha um estilo [Setas]+[A] ou aperte [Y] para testar!",
+                              "  •  Pick a style [D-Pad]+[A] or press [Y] to preview!"),
+                       px + 28, py + 44, COL_TEXT_MUTED, pw - 290);
+
+            // Top-right quick replay button "[Y] Testar Abertura"
+            int tbX = px + pw - 248, tbY = py + 12, tbW = 224, tbH = 38;
+            fillRoundedRect(renderer_, tbX, tbY, tbW, tbH, 19, accent_);
+            text_.draw(text_.small(), tr("[Y] Testar Abertura", "[Y] Replay Splash"),
+                       tbX + tbW / 2, tbY + 10, COL_WHITE, 0, true);
+
+            for (int i = 0; i < NUM_WELCOME_STYLES; ++i) {
+                const auto& ws = WELCOME_STYLES[i];
+                int col = i % 5;
+                int row = i / 5;
+                bool active = (curSplash == i);
+                bool cursor = rightFocused && (designSplashCursor_ == i);
+
+                int cx = 352 + col * 178;
+                int cy = 158 + row * 142 - (cursor ? lift : 0);
+                int cw = 168;
+                int ch = 130;
+
+                drawSoftCardShadow(renderer_, cx, cy, cw, ch, 16);
+                fillRoundedRect(renderer_, cx, cy, cw, ch, 16, ws.darkBg ? SDL_Color{22, 22, 30, 255} : COL_CARD);
+                if (cursor) {
+                    drawFocusEffect(renderer_, cx, cy, cw, ch, 16, ws.accent, accentBright_, pulse);
+                } else {
+                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, active ? ws.accent : COL_BORDER);
+                    if (active) strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, ch - 2, 15, ws.accent);
+                }
+
+                // Mini stylized welcome art card swatch
+                fillGradientRoundedRect(renderer_, cx + 8, cy + 8, cw - 16, 66, 11, ws.bgTop, ws.bgBot);
+                if (i == 0) {
+                    fillRoundedRect(renderer_, cx + 44, cy + 22, 80, 14, 7, ws.fillCol);
+                    fillRoundedRect(renderer_, cx + 56, cy + 42, 56, 10, 5, ws.userCol);
+                } else {
+                    int charX = ws.textOnLeft ? (cx + cw - 36) : (cx + 36);
+                    int barX  = ws.textOnLeft ? (cx + 16) : (cx + 68);
+                    fillCircle(renderer_, charX, cy + 40, 21, ws.accent);
+                    fillCircle(renderer_, charX, cy + 35, 11, COL_WHITE);
+                    fillRoundedRect(renderer_, barX, cy + 20, 80, 16, 8, ws.fillCol);
+                    strokeRoundedRect(renderer_, barX, cy + 20, 80, 16, 8, ws.borderCol);
+                    fillRoundedRect(renderer_, barX + 10, cy + 42, 60, 11, 5, ws.userCol);
+                }
+
+                // Style # badge
+                char numBuf[12];
+                std::snprintf(numBuf, sizeof(numBuf), "#%d", i + 1);
+                fillRoundedRect(renderer_, cx + 12, cy + 12, 28, 18, 9,
+                                ws.darkBg ? SDL_Color{18, 18, 26, 220} : SDL_Color{255, 255, 255, 225});
+                text_.draw(text_.small(), numBuf, cx + 26, cy + 12, ws.borderCol, 0, true);
+
+                // Style name & subtitle
+                SDL_Color lblCol = ws.darkBg ? COL_WHITE : COL_TEXT;
+                SDL_Color subCol = ws.darkBg ? SDL_Color{180, 184, 198, 255} : COL_TEXT_MUTED;
+                text_.draw(text_.small(), isEn() ? ws.nameEn : ws.namePt, cx + 10, cy + 82, lblCol, cw - 36);
+                text_.draw(text_.small(), isEn() ? ws.subEn : ws.subPt, cx + 10, cy + 103, subCol, cw - 20);
+                if (active) {
+                    fillCircle(renderer_, cx + cw - 17, cy + 91, 10, ws.accent);
+                    text_.draw(text_.small(), "✓", cx + cw - 17, cy + 83, COL_WHITE, 0, true);
+                }
+            }
+
+        } else if (designSection_ == 4) {
+            // SECTION 4: IDIOMA
             text_.draw(text_.heading(), tr("Idioma / Language", "Language / Idioma"),
                        px + 28, py + 20, COL_TEXT);
             text_.draw(text_.small(),
@@ -8144,7 +8690,7 @@ private:
             drawLangCard(796, "English (US)", "Complete interface in US English", isEn());
 
         } else {
-            // SECTION 4: RESTAURAR PADRÃO SWITCH BRANCO
+            // SECTION 5: RESTAURAR PADRÃO SWITCH BRANCO
             text_.draw(text_.heading(), tr("Restaurar Padrão Switch Branco", "Restore Switch White Defaults"),
                        px + 28, py + 20, COL_TEXT);
             text_.draw(text_.small(),
@@ -8161,8 +8707,8 @@ private:
                           "• Clean White Theme with Black Text + Switch Cyan Accent (#10B8C8)"),
                        px + 48, 228, COL_TEXT_MUTED, pw - 96);
             text_.draw(text_.small(),
-                       tr("• Cantos Arredondados + Efeitos Completos + Brilho Pulso Switch",
-                          "• Rounded Corners + Full Effects + Switch Pulse Focus Glow"),
+                       tr("• Cantos Arredondados + Efeitos Completos + Abertura Jardim Esmeralda",
+                          "• Rounded Corners + Full Effects + Emerald Garden Welcome Splash"),
                        px + 48, 258, COL_TEXT_MUTED, pw - 96);
 
             fillRoundedRect(renderer_, 358, 326, 360, 52, 26, accent_);
@@ -8174,11 +8720,63 @@ private:
         }
 
         // =====================================================================
-        // ALWAYS-VISIBLE LIVE SWITCH OS PREVIEW STRIP (Bottom of Right Pane)
+        // ALWAYS-VISIBLE LIVE PREVIEW STRIP (Bottom of Right Pane)
         // =====================================================================
         int pvX = px + 24, pvY = 456, pvW = pw - 48, pvH = 192;
         fillRoundedRect(renderer_, pvX, pvY, pvW, pvH, 18, COL_BG);
         strokeRoundedRect(renderer_, pvX, pvY, pvW, pvH, 18, COL_BORDER);
+
+        if (designSection_ == 3) {
+            // LIVE WELCOME SPLASH PREVIEW (Shows the REAL anime artwork + Switch username in sticker font!)
+            int previewIdx = rightFocused ? std::clamp(designSplashCursor_, 0, NUM_WELCOME_STYLES - 1) : curSplash;
+            const auto& pws = WELCOME_STYLES[previewIdx];
+            ensureSplashBgLoaded(previewIdx);
+
+            int imgX = pvX + 12, imgY = pvY + 10, imgW = 306, imgH = 172;
+            fillGradientRoundedRect(renderer_, imgX, imgY, imgW, imgH, 12, pws.bgTop, pws.bgBot);
+            if (previewIdx > 0 && splashBgTex_) {
+                SDL_Rect dst{imgX, imgY, imgW, imgH};
+                SDL_RenderCopy(renderer_, splashBgTex_, nullptr, &dst);
+            }
+            strokeRoundedRect(renderer_, imgX, imgY, imgW, imgH, 12, pws.accent);
+
+            // Overlay live miniature chunky sticker "Bem-vindo" + Switch Username!
+            int mCx = (previewIdx == 0) ? (imgX + imgW / 2)
+                                        : (pws.textOnLeft ? (imgX + 86) : (imgX + 214));
+            SDL_Color mPuff = pws.darkBg ? SDL_Color{248, 240, 212, 0} : COL_WHITE;
+            text_.drawStickerText(text_.heading(), isEn() ? "Welcome" : "Bem-vindo",
+                                  mCx, imgY + 56, pws.fillCol, pws.borderCol, mPuff, 150, 255, true);
+            text_.drawStickerText(text_.body(), displaySwitchUsername(),
+                                  mCx, imgY + 90, pws.userCol, pws.userBorder, mPuff, 148, 255, true);
+
+            // Right details + big Replay button
+            int dx = imgX + imgW + 24;
+            text_.draw(text_.heading(),
+                       std::string(isEn() ? pws.nameEn : pws.namePt) +
+                           (previewIdx == curSplash ? tr("  (Ativo)", "  (Active)") : ""),
+                       dx, pvY + 18, COL_TEXT, pvW - imgW - 56);
+            text_.draw(text_.small(),
+                       std::string(tr("Saudação: \"", "Greeting: \"")) +
+                           (isEn() ? "Welcome " : "Bem-vindo ") + displaySwitchUsername() + "\"",
+                       dx, pvY + 52, accentBright_, pvW - imgW - 56);
+            text_.draw(text_.small(),
+                       tr("Pega automaticamente o nome do usuário ativo do Nintendo Switch ao abrir o app.",
+                          "Automatically reads your active Nintendo Switch user profile name on launch."),
+                       dx, pvY + 78, COL_TEXT_MUTED, pvW - imgW - 56);
+
+            fillRoundedRect(renderer_, dx, pvY + 114, 340, 48, 24, pws.accent);
+            text_.draw(text_.body(), tr("[Y] Testar Abertura em Tela Cheia", "[Y] Test Full-Screen Splash"),
+                       dx + 170, pvY + 126, COL_WHITE, 0, true);
+            if (previewIdx != curSplash) {
+                text_.draw(text_.small(), tr("Aperte [A] para salvar este estilo", "Press [A] to save this style"),
+                           dx + 358, pvY + 130, COL_TEXT_MUTED);
+            }
+
+            renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
+                            "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
+                         "HajinTV v3.7.0");
+            return;
+        }
 
         text_.draw(text_.body(), tr("Pré-visualização ao Vivo (Layout Switch)", "Live Preview (Switch Layout)"),
                    pvX + 18, pvY + 14, COL_TEXT);
@@ -8232,7 +8830,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v3.6.0");
+                     "HajinTV v3.7.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -8800,7 +9398,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.6.0");
+                     "HajinTV v3.7.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -9412,7 +10010,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v3.6.0");
+                     "HajinTV v3.7.0");
     }
 
     // =========================================================================
@@ -9510,7 +10108,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v3.6.0");
+                     "HajinTV v3.7.0");
     }
 
     void renderLoadingOverlay(Uint32 now) {
@@ -9565,9 +10163,13 @@ private:
     bool colorDirty_ = false;
     VisualFocus visualFocus_ = VisualFocus::ColorWheel;
     int selectedPresetIdx_ = 0;
-    int designSection_ = 0;   // 0=Tema, 1=Cores, 2=Cantos&Efeitos, 3=Idioma, 4=Restaurar
-    int designEffectRow_ = 0; // 0=Cantos, 1=Efeitos, 2=Brilho de Foco, 3=Tela Switch
-    int designThemeCursor_ = 0; // 0..7 in 4x2 Theme Gallery
+    int designSection_ = 0;      // 0=Tema, 1=Cores, 2=Cantos&Efeitos, 3=Abertura(Welcome), 4=Idioma, 5=Restaurar
+    int designEffectRow_ = 0;    // 0=Cantos, 1=Efeitos, 2=Brilho de Foco, 3=Tela Switch
+    int designThemeCursor_ = 0;  // 0..7 in 4x2 Theme Gallery
+    int designSplashCursor_ = 1; // 0..9 in 5x2 Welcome Opening Gallery
+    std::string switchUsername_;
+    SDL_Texture* splashBgTex_ = nullptr;
+    int splashBgLoadedStyle_ = -1;
 
     std::unordered_set<std::string> favorites_;
     std::vector<FavoriteItem> favoriteItems_;
@@ -9790,6 +10392,7 @@ int main(int argc, char* argv[]) {
 
     socketInitializeDefault();
     plInitialize(PlServiceType_User);
+    bool romfsOk = R_SUCCEEDED(romfsInit());
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
         {
@@ -9802,6 +10405,7 @@ int main(int argc, char* argv[]) {
         }
 
     curl_global_cleanup();
+    if (romfsOk) romfsExit();
     plExit();
     socketExit();
     return 0;
