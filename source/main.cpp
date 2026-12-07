@@ -397,6 +397,12 @@ void drawCoverPoster(SDL_Renderer* r, SDL_Texture* tex, int texW, int texH,
 
 class PosterCache {
 public:
+    struct MediaMeta {
+        std::string summary;
+        std::string year;
+        float rating = 0.0f;
+    };
+
     void start() {
         if (running_.load()) return;
         hajin::ensureDirectories();
@@ -491,6 +497,14 @@ public:
         return nullptr;
     }
 
+    bool getMeta(const std::string& key, MediaMeta& out) {
+        std::lock_guard<std::mutex> lk(mtx_);
+        auto it = metaMap_.find(key);
+        if (it == metaMap_.end()) return false;
+        out = it->second;
+        return true;
+    }
+
 private:
     static constexpr size_t MAX_TEXTURES = 48;
 
@@ -583,12 +597,60 @@ private:
         return (res == CURLE_OK && code >= 200 && code < 300 && !out.empty());
     }
 
-    static std::string lookupTvMazePoster(CURL* curl, const std::string& title) {
+    static std::string stripHtmlAndUnescape(const std::string& raw) {
+        std::string out;
+        out.reserve(raw.size());
+        bool inTag = false;
+        for (size_t i = 0; i < raw.size(); ++i) {
+            char c = raw[i];
+            if (c == '\\' && i + 1 < raw.size()) {
+                char nxt = raw[++i];
+                if (nxt == 'n' || nxt == 'r' || nxt == 't') out.push_back(' ');
+                else if (nxt == '"' || nxt == '/' || nxt == '\\') out.push_back(nxt);
+                continue;
+            }
+            if (c == '<') { inTag = true; continue; }
+            if (c == '>') { inTag = false; continue; }
+            if (!inTag) out.push_back(c);
+        }
+        return hajin::trim(out);
+    }
+
+    static std::string lookupTvMazePoster(CURL* curl, const std::string& title, MediaMeta& metaOut) {
         std::string clean = stripYearSuffix(title);
         if (clean.size() < 2) return "";
         std::string apiUrl = "https://api.tvmaze.com/singlesearch/shows?q=" + urlEncodeSimple(clean);
         std::string json;
         if (!curlFetchSmall(curl, apiUrl, json)) return "";
+
+        // Extract premiered year ("premiered":"2024-10-10")
+        size_t prPos = json.find("\"premiered\":\"");
+        if (prPos != std::string::npos && prPos + 17 <= json.size()) {
+            std::string yr = json.substr(prPos + 13, 4);
+            if (yr.size() == 4 && std::isdigit(static_cast<unsigned char>(yr[0]))) metaOut.year = yr;
+        }
+        // Extract rating ("average":8.2)
+        size_t rtPos = json.find("\"average\":");
+        if (rtPos != std::string::npos) {
+            size_t numPos = rtPos + 10;
+            while (numPos < json.size() && json[numPos] == ' ') ++numPos;
+            if (numPos < json.size() && std::isdigit(static_cast<unsigned char>(json[numPos]))) {
+                metaOut.rating = static_cast<float>(std::atof(json.c_str() + numPos));
+            }
+        }
+        // Extract summary ("summary":"<p>...</p>")
+        size_t smPos = json.find("\"summary\":\"");
+        if (smPos != std::string::npos) {
+            size_t p = smPos + 11;
+            std::string rawSum;
+            while (p < json.size()) {
+                if (json[p] == '"' && (p == 0 || json[p - 1] != '\\')) break;
+                rawSum.push_back(json[p++]);
+                if (rawSum.size() > 600) break;
+            }
+            metaOut.summary = stripHtmlAndUnescape(rawSum);
+        }
+
         size_t imgPos = json.find("\"image\"");
         if (imgPos == std::string::npos) return "";
         size_t medPos = json.find("\"medium\"", imgPos);
@@ -598,7 +660,6 @@ private:
         size_t q2 = json.find('"', q1 + 1);
         if (q2 == std::string::npos || q2 <= q1 + 1) return "";
         std::string rawUrl = json.substr(q1 + 1, q2 - q1 - 1);
-        // Unescape JSON slashes if any
         std::string unesc;
         unesc.reserve(rawUrl.size());
         for (size_t i = 0; i < rawUrl.size(); ++i) {
@@ -636,8 +697,14 @@ private:
 
             if (!hasFile && curl && !stopFlag_.load()) {
                 std::string imgUrl = req.directUrl;
+                MediaMeta fetchedMeta;
                 if (imgUrl.empty() && req.allowTvMaze) {
-                    imgUrl = lookupTvMazePoster(curl, req.title);
+                    imgUrl = lookupTvMazePoster(curl, req.title, fetchedMeta);
+                    if (!fetchedMeta.summary.empty() || !fetchedMeta.year.empty() || fetchedMeta.rating > 0.0f) {
+                        std::lock_guard<std::mutex> lk(mtx_);
+                        if (metaMap_.size() > 128) metaMap_.clear();
+                        metaMap_[req.key] = std::move(fetchedMeta);
+                    }
                 }
                 if (!imgUrl.empty() && !stopFlag_.load()) {
                     std::string bytes;
@@ -702,6 +769,7 @@ private:
     std::unordered_set<std::string> failedKeys_;
     std::deque<ReadyItem> ready_;
     std::unordered_map<std::string, TexEntry> textures_;
+    std::unordered_map<std::string, MediaMeta> metaMap_;
     uint64_t frameCounter_ = 0;
 };
 
@@ -802,14 +870,19 @@ struct SearchResultItem {
 
 enum class CatalogSubView {
     Hub = 0,
-    Movies = 1,
-    Series = 2,
-    Animes = 3,
-    Doramas = 4,
-    Novelas = 5,
-    Kids = 6
+    TopRanked = 1,
+    Year2026 = 2,
+    Series = 3,
+    Movies = 4,
+    Kids = 5,
+    Horror = 6,
+    Comedy = 7,
+    Action = 8,
+    Animes = 9,
+    Doramas = 10,
+    Novelas = 11
 };
-constexpr int NUM_CATALOG_SUBS = 7;
+constexpr int NUM_CATALOG_SUBS = 12;
 
 struct CatalogItem {
     bool isSeries = false;
@@ -857,7 +930,8 @@ struct SeriesGroup {
     std::vector<size_t> episodeIndices; // Sorted by season, episode, title
     bool isRemoteSaimo = false;
     bool episodesLoaded = true;
-    uint8_t specialCatFlags = 0;
+    uint32_t specialCatFlags = 0;
+    float baseRating = 7.6f;
     int remoteEpisodeCount = 0;
     hajin::SaimoSeriesRef saimoRef;
 };
@@ -2235,13 +2309,18 @@ private:
 
     const char* catalogSubLabel(CatalogSubView sub) const {
         switch (sub) {
-            case CatalogSubView::Hub:     return tr("Catálogo", "Catalog");
-            case CatalogSubView::Movies:  return tr("Filmes", "Movies");
-            case CatalogSubView::Series:  return tr("Séries", "Series");
-            case CatalogSubView::Animes:  return "Animes";
-            case CatalogSubView::Doramas: return "Doramas";
-            case CatalogSubView::Novelas: return tr("Novelas", "Novelas");
-            case CatalogSubView::Kids:    return "Kids";
+            case CatalogSubView::Hub:       return tr("Destaques", "Featured");
+            case CatalogSubView::TopRanked: return tr("★ Melhores", "★ Top");
+            case CatalogSubView::Year2026:  return "2026";
+            case CatalogSubView::Series:    return tr("Séries", "Series");
+            case CatalogSubView::Movies:    return tr("Filmes", "Movies");
+            case CatalogSubView::Kids:      return tr("Desenho", "Cartoons");
+            case CatalogSubView::Horror:    return tr("Terror", "Horror");
+            case CatalogSubView::Comedy:    return tr("Comédia", "Comedy");
+            case CatalogSubView::Action:    return tr("Ação", "Action");
+            case CatalogSubView::Animes:    return "Animes";
+            case CatalogSubView::Doramas:   return "Doramas";
+            case CatalogSubView::Novelas:   return tr("Novelas", "Novelas");
         }
         return "";
     }
@@ -2720,9 +2799,12 @@ private:
                 keyToIndex[key] = idx;
                 SeriesGroup sg;
                 sg.name = std::move(sName);
+                sg.year = hajin::extractYearFromTitle(sg.name);
                 sg.group = ch.group;
                 sg.poster = ch.logo;
-                sg.specialCatFlags = ch.specialCatFlags ? ch.specialCatFlags : hajin::computeSpecialCatFlags(sg.group);
+                sg.baseRating = ch.baseRating;
+                sg.specialCatFlags = ch.specialCatFlags ? ch.specialCatFlags
+                                                        : hajin::computeThemeFlags(sg.group, sg.name, sg.year);
                 sg.episodeIndices.push_back(i);
                 allSeries_.push_back(std::move(sg));
             } else {
@@ -2760,10 +2842,11 @@ private:
 
             SeriesGroup sg;
             sg.name = ref.year.empty() ? ref.name : (ref.name + " (" + ref.year + ")");
-            sg.year = ref.year;
+            sg.year = ref.year.empty() ? hajin::extractYearFromTitle(ref.name) : ref.year;
             sg.group = ref.group.empty() ? "Séries" : ref.group;
             sg.poster = ref.poster;
-            sg.specialCatFlags = hajin::computeSpecialCatFlags(sg.group);
+            sg.baseRating = ref.baseRating;
+            sg.specialCatFlags = hajin::computeThemeFlags(sg.group, ref.name, sg.year);
             sg.isRemoteSaimo = true;
             sg.episodesLoaded = false;
             sg.remoteEpisodeCount = ref.episodeCount;
@@ -2888,27 +2971,89 @@ private:
         }
     }
 
+    float computeItemRating(bool isSeries, size_t idx) {
+        if (isSeries && idx < allSeries_.size()) {
+            const auto& sg = allSeries_[idx];
+            float score = sg.baseRating;
+            PosterCache::MediaMeta meta;
+            if (posterCache_.getMeta("s:" + sg.name, meta) && meta.rating > 1.0f) {
+                score = (score + meta.rating) * 0.5f;
+            }
+            if (isSeriesFavorite(sg)) score += 1.5f;
+            if (sg.year == "2026") score += 0.3f;
+            if (!sg.poster.empty()) score += 0.2f;
+            return std::clamp(score, 1.0f, 10.0f);
+        }
+        if (!isSeries && idx < channels_.size()) {
+            const auto& ch = channels_[idx];
+            float score = ch.baseRating;
+            if (ch.isFavorite) score += 1.5f;
+            if (const auto* h = findHistoryByUrl(ch.url)) {
+                if (h->completed || h->positionSec > 30.0) score += 0.4f;
+            }
+            if (!ch.logo.empty()) score += 0.2f;
+            return std::clamp(score, 1.0f, 10.0f);
+        }
+        return 7.5f;
+    }
+
+    int drawWrappedText(TTF_Font* font, const std::string& text, int x, int y,
+                        int maxWidth, int lineHeight, int maxLines, SDL_Color col) {
+        if (!font || text.empty() || maxLines <= 0) return 0;
+        std::vector<std::string> words;
+        size_t pos = 0;
+        while (pos < text.size()) {
+            while (pos < text.size() && text[pos] == ' ') ++pos;
+            if (pos >= text.size()) break;
+            size_t end = text.find(' ', pos);
+            if (end == std::string::npos) end = text.size();
+            words.push_back(text.substr(pos, end - pos));
+            pos = end;
+        }
+        std::string cur;
+        int drawn = 0;
+        for (size_t i = 0; i < words.size(); ++i) {
+            std::string cand = cur.empty() ? words[i] : (cur + " " + words[i]);
+            if (text_.measureWidth(font, cand) <= maxWidth || cur.empty()) {
+                cur = std::move(cand);
+            } else {
+                if (drawn + 1 == maxLines) {
+                    text_.draw(font, cur + "...", x, y + drawn * lineHeight, col, maxWidth);
+                    return drawn + 1;
+                }
+                text_.draw(font, cur, x, y + drawn * lineHeight, col, maxWidth);
+                ++drawn;
+                cur = words[i];
+            }
+        }
+        if (!cur.empty() && drawn < maxLines) {
+            text_.draw(font, cur, x, y + drawn * lineHeight, col, maxWidth);
+            ++drawn;
+        }
+        return drawn;
+    }
+
     void rebuildCatalogStatsAndTrending() {
-        catCounts_[0] = movieCount_;
-        catCounts_[1] = static_cast<int>(allSeries_.size());
-        catCounts_[2] = 0; // Animes
-        catCounts_[3] = 0; // Doramas
-        catCounts_[4] = 0; // Novelas
-        catCounts_[5] = 0; // Kids
+        // 6 Hub Theme Card counts: 0=Melhores, 1=2026, 2=Séries, 3=Desenho, 4=Terror, 5=Comédia
+        for (int i = 0; i < 6; ++i) catCounts_[i] = 0;
+        catCounts_[2] = static_cast<int>(allSeries_.size());
 
-        auto bumpFlags = [&](uint8_t fl) {
-            if (fl & hajin::CAT_FLAG_ANIME)  ++catCounts_[2];
-            else if (fl & hajin::CAT_FLAG_DORAMA) ++catCounts_[3];
-            else if (fl & hajin::CAT_FLAG_NOVELA) ++catCounts_[4];
-            else if (fl & hajin::CAT_FLAG_KIDS)   ++catCounts_[5];
+        auto countTheme = [&](uint32_t fl, float rating) {
+            if (rating >= 8.3f) ++catCounts_[0];
+            if (fl & hajin::CAT_FLAG_2026)   ++catCounts_[1];
+            if (fl & hajin::CAT_FLAG_KIDS)   ++catCounts_[3];
+            if (fl & hajin::CAT_FLAG_HORROR) ++catCounts_[4];
+            if (fl & hajin::CAT_FLAG_COMEDY) ++catCounts_[5];
         };
-
-        for (const auto& ch : channels_) {
-            if (ch.category == hajin::MediaCategory::Movies) bumpFlags(ch.specialCatFlags);
+        for (size_t i = 0; i < channels_.size(); ++i) {
+            if (channels_[i].category == hajin::MediaCategory::Movies) {
+                countTheme(channels_[i].specialCatFlags, computeItemRating(false, i));
+            }
         }
-        for (const auto& sg : allSeries_) {
-            bumpFlags(sg.specialCatFlags);
+        for (size_t i = 0; i < allSeries_.size(); ++i) {
+            countTheme(allSeries_[i].specialCatFlags, computeItemRating(true, i));
         }
+        if (catCounts_[0] == 0) catCounts_[0] = std::min(100, static_cast<int>(allSeries_.size()) + movieCount_);
 
         // Build "Em alta" (Trending): prioritize featured Movies & Series that have real covers first!
         catalogTrending_.clear();
@@ -2947,41 +3092,84 @@ private:
         if (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty()) return;
 
         std::string normQuery = hajin::normalizeSearch(searchQuery_);
-        uint8_t reqFlag = 0;
+        uint32_t reqFlag = 0;
         switch (catalogSubView_) {
-            case CatalogSubView::Animes:  reqFlag = hajin::CAT_FLAG_ANIME; break;
-            case CatalogSubView::Doramas: reqFlag = hajin::CAT_FLAG_DORAMA; break;
-            case CatalogSubView::Novelas: reqFlag = hajin::CAT_FLAG_NOVELA; break;
-            case CatalogSubView::Kids:    reqFlag = hajin::CAT_FLAG_KIDS; break;
+            case CatalogSubView::Year2026: reqFlag = hajin::CAT_FLAG_2026;   break;
+            case CatalogSubView::Kids:     reqFlag = hajin::CAT_FLAG_KIDS;   break;
+            case CatalogSubView::Horror:   reqFlag = hajin::CAT_FLAG_HORROR; break;
+            case CatalogSubView::Comedy:   reqFlag = hajin::CAT_FLAG_COMEDY; break;
+            case CatalogSubView::Action:   reqFlag = hajin::CAT_FLAG_ACTION; break;
+            case CatalogSubView::Animes:   reqFlag = hajin::CAT_FLAG_ANIME;  break;
+            case CatalogSubView::Doramas:  reqFlag = hajin::CAT_FLAG_DORAMA; break;
+            case CatalogSubView::Novelas:  reqFlag = hajin::CAT_FLAG_NOVELA; break;
             default: break;
         }
 
+        bool isTopMode = (catalogSubView_ == CatalogSubView::TopRanked);
         bool includeSeries = (catalogSubView_ != CatalogSubView::Movies);
         bool includeMovies = (catalogSubView_ != CatalogSubView::Series);
 
-        if (includeSeries) {
+        if (isTopMode) {
+            // Collect top-ranked Series & Movies (Favorites + Destaques + highest ratings!)
+            std::vector<std::pair<float, CatalogItem>> ranked;
+            ranked.reserve(allSeries_.size() / 4 + 128);
             for (size_t i = 0; i < allSeries_.size(); ++i) {
                 const auto& sg = allSeries_[i];
-                if (reqFlag && (sg.specialCatFlags & reqFlag) == 0) continue;
-                if (!normQuery.empty() &&
-                    !hajin::containsNormalizedNoAlloc(sg.name, normQuery) &&
-                    !hajin::containsNormalizedNoAlloc(sg.group, normQuery)) {
-                    continue;
+                if (!normQuery.empty() && !hajin::containsNormalizedNoAlloc(sg.name, normQuery) &&
+                    !hajin::containsNormalizedNoAlloc(sg.group, normQuery)) continue;
+                float r = computeItemRating(true, i);
+                if (r >= 8.0f || isSeriesFavorite(sg) || ranked.size() < 80) {
+                    ranked.push_back({r, CatalogItem{true, i}});
                 }
-                catalogSubItems_.push_back(CatalogItem{true, i});
             }
-        }
-        if (includeMovies) {
             for (size_t i = 0; i < channels_.size(); ++i) {
                 const auto& ch = channels_[i];
                 if (ch.category != hajin::MediaCategory::Movies) continue;
-                if (reqFlag && (ch.specialCatFlags & reqFlag) == 0) continue;
-                if (!normQuery.empty() &&
-                    !hajin::containsNormalizedNoAlloc(ch.title, normQuery) &&
-                    !hajin::containsNormalizedNoAlloc(ch.group, normQuery)) {
-                    continue;
+                if (!normQuery.empty() && !hajin::containsNormalizedNoAlloc(ch.title, normQuery) &&
+                    !hajin::containsNormalizedNoAlloc(ch.group, normQuery)) continue;
+                float r = computeItemRating(false, i);
+                if (r >= 8.2f || ch.isFavorite) {
+                    ranked.push_back({r, CatalogItem{false, i}});
                 }
-                catalogSubItems_.push_back(CatalogItem{false, i});
+            }
+            std::stable_sort(ranked.begin(), ranked.end(),
+                             [](const auto& a, const auto& b) { return a.first > b.first; });
+            if (ranked.size() > 200) ranked.resize(200);
+            catalogSubItems_.reserve(ranked.size());
+            for (auto& p : ranked) catalogSubItems_.push_back(p.second);
+        } else {
+            if (includeSeries) {
+                for (size_t i = 0; i < allSeries_.size(); ++i) {
+                    const auto& sg = allSeries_[i];
+                    if (reqFlag && (sg.specialCatFlags & reqFlag) == 0) continue;
+                    if (!normQuery.empty() &&
+                        !hajin::containsNormalizedNoAlloc(sg.name, normQuery) &&
+                        !hajin::containsNormalizedNoAlloc(sg.group, normQuery)) {
+                        continue;
+                    }
+                    catalogSubItems_.push_back(CatalogItem{true, i});
+                }
+            }
+            if (includeMovies) {
+                for (size_t i = 0; i < channels_.size(); ++i) {
+                    const auto& ch = channels_[i];
+                    if (ch.category != hajin::MediaCategory::Movies) continue;
+                    if (reqFlag && (ch.specialCatFlags & reqFlag) == 0) continue;
+                    if (!normQuery.empty() &&
+                        !hajin::containsNormalizedNoAlloc(ch.title, normQuery) &&
+                        !hajin::containsNormalizedNoAlloc(ch.group, normQuery)) {
+                        continue;
+                    }
+                    catalogSubItems_.push_back(CatalogItem{false, i});
+                }
+            }
+            // Float items with real covers & favorites gently to the top of themed shelves!
+            if (catalogSubItems_.size() > 1 && catalogSubItems_.size() <= 4000) {
+                std::stable_sort(catalogSubItems_.begin(), catalogSubItems_.end(),
+                                 [&](const CatalogItem& a, const CatalogItem& b) {
+                                     return computeItemRating(a.isSeries, a.index) >
+                                            computeItemRating(b.isSeries, b.index);
+                                 });
             }
         }
 
@@ -3150,7 +3338,7 @@ private:
     void rebuildGlobalSearch(bool resetCursor) {
         searchAllResults_.clear();
         searchFilteredResults_.clear();
-        for (int i = 0; i < 5; ++i) searchCounts_[i] = 0;
+        for (int i = 0; i < 6; ++i) searchCounts_[i] = 0;
 
         std::string trimmed = hajin::trim(globalSearchQuery_);
         if (trimmed.empty()) {
@@ -3162,23 +3350,68 @@ private:
         std::string nq = hajin::normalizeSearch(trimmed);
         if (nq.empty()) return;
 
+        // Special smart ranking search ("melhores", "top", "ranking", "best") -> Top Ranked Series!
+        bool isBestSeriesQuery = (nq.find("melhor") != std::string::npos || nq == "top" ||
+                                  nq.find("top serie") != std::string::npos || nq.find("ranking") != std::string::npos ||
+                                  nq.find("best") != std::string::npos);
+        if (isBestSeriesQuery) {
+            for (size_t i = 0; i < allSeries_.size(); ++i) {
+                float r = computeItemRating(true, i);
+                int sc = static_cast<int>(std::round(r * 100.0f));
+                if (sc >= 780 || isSeriesFavorite(allSeries_[i]) || searchAllResults_.size() < 120) {
+                    searchAllResults_.push_back({SearchResultKind::Series, i, sc});
+                }
+            }
+            for (size_t i = 0; i < channels_.size(); ++i) {
+                if (channels_[i].category != hajin::MediaCategory::Movies) continue;
+                float r = computeItemRating(false, i);
+                int sc = static_cast<int>(std::round(r * 100.0f));
+                if (sc >= 830 || channels_[i].isFavorite) {
+                    searchAllResults_.push_back({SearchResultKind::Movie, i, sc - 5});
+                }
+            }
+            std::stable_sort(searchAllResults_.begin(), searchAllResults_.end(),
+                             [](const SearchResultItem& a, const SearchResultItem& b) { return a.score > b.score; });
+            if (searchAllResults_.size() > 200) searchAllResults_.resize(200);
+            for (const auto& item : searchAllResults_) {
+                searchCounts_[0]++;
+                if (item.kind == SearchResultKind::Movie) searchCounts_[1]++;
+                else if (item.kind == SearchResultKind::Series) { searchCounts_[2]++; searchCounts_[5]++; }
+            }
+            if (resetCursor) searchFilter_ = 5; // Jump straight into "★ Melhores Séries"!
+            applySearchFilter(resetCursor);
+            return;
+        }
+
+        // Theme shortcut detection in Search (e.g., "2026", "terror", "comedia", "desenho", "acao")
+        uint32_t themeQueryFlag = 0;
+        if (nq == "2026" || nq == "series 2026") themeQueryFlag = hajin::CAT_FLAG_2026;
+        else if (nq == "terror" || nq == "horror") themeQueryFlag = hajin::CAT_FLAG_HORROR;
+        else if (nq == "comedia" || nq == "comedy") themeQueryFlag = hajin::CAT_FLAG_COMEDY;
+        else if (nq == "desenho" || nq == "desenhos" || nq == "kids") themeQueryFlag = hajin::CAT_FLAG_KIDS;
+        else if (nq == "acao" || nq == "action") themeQueryFlag = hajin::CAT_FLAG_ACTION;
+
         // 1. Movies (zero-allocation match across 32,000+ titles!)
         for (size_t i = 0; i < channels_.size(); ++i) {
             const auto& ch = channels_[i];
             if (ch.category != hajin::MediaCategory::Movies) continue;
             int sc = hajin::scoreSearchMatchNoAlloc(ch.title, nq);
             if (sc == 0 && hajin::containsNormalizedNoAlloc(ch.group, nq)) sc = 10;
+            if (sc == 0 && themeQueryFlag && (ch.specialCatFlags & themeQueryFlag)) sc = 18;
             if (sc > 0) {
+                sc += static_cast<int>(computeItemRating(false, i) * 2.0f);
                 searchAllResults_.push_back({SearchResultKind::Movie, i, sc});
             }
         }
 
-        // 2. Series (includes Animes, Doramas, Novelas, Kids)
+        // 2. Series (includes Animes, Doramas, Novelas, Kids & Themes)
         for (size_t i = 0; i < allSeries_.size(); ++i) {
             const auto& sg = allSeries_[i];
             int sc = hajin::scoreSearchMatchNoAlloc(sg.name, nq);
             if (sc == 0 && hajin::containsNormalizedNoAlloc(sg.group, nq)) sc = 10;
+            if (sc == 0 && themeQueryFlag && (sg.specialCatFlags & themeQueryFlag)) sc = 20;
             if (sc > 0) {
+                sc += static_cast<int>(computeItemRating(true, i) * 2.5f);
                 searchAllResults_.push_back({SearchResultKind::Series, i, sc + 2});
             }
         }
@@ -3229,7 +3462,7 @@ private:
         for (const auto& item : searchAllResults_) {
             searchCounts_[0]++;
             if (item.kind == SearchResultKind::Movie) searchCounts_[1]++;
-            else if (item.kind == SearchResultKind::Series) searchCounts_[2]++;
+            else if (item.kind == SearchResultKind::Series) { searchCounts_[2]++; searchCounts_[5]++; }
             else if (item.kind == SearchResultKind::Channel) searchCounts_[3]++;
             else if (item.kind == SearchResultKind::Event) searchCounts_[4]++;
         }
@@ -3242,11 +3475,17 @@ private:
         for (const auto& item : searchAllResults_) {
             if (searchFilter_ == 0 ||
                 (searchFilter_ == 1 && item.kind == SearchResultKind::Movie) ||
-                (searchFilter_ == 2 && item.kind == SearchResultKind::Series) ||
+                ((searchFilter_ == 2 || searchFilter_ == 5) && item.kind == SearchResultKind::Series) ||
                 (searchFilter_ == 3 && item.kind == SearchResultKind::Channel) ||
                 (searchFilter_ == 4 && item.kind == SearchResultKind::Event)) {
                 searchFilteredResults_.push_back(item);
             }
+        }
+        if (searchFilter_ == 5) {
+            std::stable_sort(searchFilteredResults_.begin(), searchFilteredResults_.end(),
+                             [&](const SearchResultItem& a, const SearchResultItem& b) {
+                                 return computeItemRating(true, a.index) > computeItemRating(true, b.index);
+                             });
         }
         if (resetCursor) {
             searchSelectedIdx_ = 0;
@@ -4797,13 +5036,13 @@ private:
             }
             if (!globalSearchQuery_.empty()) {
                 if (kDown & HidNpadButton_ZL) {
-                    searchFilter_ = (searchFilter_ + 4) % 5;
+                    searchFilter_ = (searchFilter_ + 5) % 6;
                     applySearchFilter(true);
                     searchFocusTick_ = SDL_GetTicks();
                     return true;
                 }
                 if (kDown & HidNpadButton_ZR) {
-                    searchFilter_ = (searchFilter_ + 1) % 5;
+                    searchFilter_ = (searchFilter_ + 1) % 6;
                     applySearchFilter(true);
                     searchFocusTick_ = SDL_GetTicks();
                     return true;
@@ -5278,10 +5517,16 @@ private:
 
                 if (kDown & HidNpadButton_A) {
                     if (catalogHubRow_ == 0) {
-                        // Enter chosen category (Movies/Series/Animes/Doramas/Novelas/Kids)
-                        catalogSubView_ = static_cast<CatalogSubView>(catalogCatCardIdx_ + 1);
+                        // Enter chosen Hub Theme Card directly into Vitrine 3D!
+                        static constexpr CatalogSubView hubMap[6] = {
+                            CatalogSubView::TopRanked, CatalogSubView::Year2026, CatalogSubView::Series,
+                            CatalogSubView::Kids,      CatalogSubView::Horror,   CatalogSubView::Comedy
+                        };
+                        catalogSubView_ = hubMap[std::clamp(catalogCatCardIdx_, 0, 5)];
+                        catalogShowcaseMode_ = true;
                         rebuildCatalogSubList(true);
                         catalogFocusTick_ = SDL_GetTicks();
+                        seriesFocusTick_ = catalogFocusTick_;
                     } else if (catalogHubRow_ == 1 && hasCont &&
                                catalogContIdx_ < static_cast<int>(contList.size())) {
                         playFromHistoryIndex(contList[catalogContIdx_], false);
@@ -5312,18 +5557,43 @@ private:
                 return true;
             }
 
-            // Sub-category or Search Results list mode inside Catalog
+            // Sub-category / Theme Vitrine 3D (Coverflow Zoom + Right Detail Sidebar) or List mode
+            if (kDown & HidNpadButton_Minus) {
+                if (!searchQuery_.empty()) {
+                    searchQuery_.clear();
+                    rebuildCatalogSubList(true);
+                    setToast(tr("Pesquisa limpa.", "Search cleared."));
+                } else {
+                    catalogShowcaseMode_ = !catalogShowcaseMode_;
+                    setToast(catalogShowcaseMode_ ? tr("Modo Vitrine 3D ativado!", "3D Showcase Mode enabled!")
+                                                  : tr("Modo Lista ativado", "List Mode enabled"), 1800);
+                }
+                return true;
+            }
             int cnt = static_cast<int>(catalogSubItems_.size());
             if (cnt > 0) {
                 int prev = catalogListIdx_;
-                if (kDir & HidNpadButton_AnyUp) {
-                    catalogListIdx_ = std::max(0, catalogListIdx_ - 1);
-                } else if (kDir & HidNpadButton_AnyDown) {
-                    catalogListIdx_ = std::min(cnt - 1, catalogListIdx_ + 1);
-                } else if (kDir & HidNpadButton_AnyLeft) {
-                    catalogListIdx_ = std::max(0, catalogListIdx_ - 8);
-                } else if (kDir & HidNpadButton_AnyRight) {
-                    catalogListIdx_ = std::min(cnt - 1, catalogListIdx_ + 8);
+                if (catalogShowcaseMode_) {
+                    // Horizontal 3D Coverflow navigation: [Left/Right] browse sideways, [Up/Down] skip 10!
+                    if (kDir & HidNpadButton_AnyLeft) {
+                        catalogListIdx_ = (catalogListIdx_ + cnt - 1) % cnt;
+                    } else if (kDir & HidNpadButton_AnyRight) {
+                        catalogListIdx_ = (catalogListIdx_ + 1) % cnt;
+                    } else if (kDir & HidNpadButton_AnyUp) {
+                        catalogListIdx_ = std::max(0, catalogListIdx_ - 10);
+                    } else if (kDir & HidNpadButton_AnyDown) {
+                        catalogListIdx_ = std::min(cnt - 1, catalogListIdx_ + 10);
+                    }
+                } else {
+                    if (kDir & HidNpadButton_AnyUp) {
+                        catalogListIdx_ = std::max(0, catalogListIdx_ - 1);
+                    } else if (kDir & HidNpadButton_AnyDown) {
+                        catalogListIdx_ = std::min(cnt - 1, catalogListIdx_ + 1);
+                    } else if (kDir & HidNpadButton_AnyLeft) {
+                        catalogListIdx_ = std::max(0, catalogListIdx_ - 8);
+                    } else if (kDir & HidNpadButton_AnyRight) {
+                        catalogListIdx_ = std::min(cnt - 1, catalogListIdx_ + 8);
+                    }
                 }
                 if (catalogListIdx_ != prev) {
                     seriesFocusTick_ = SDL_GetTicks();
@@ -5342,6 +5612,9 @@ private:
                     const auto& it = catalogSubItems_[catalogListIdx_];
                     if (it.isSeries) toggleSeriesFavorite(allSeries_[it.index]);
                     else toggleFavoriteAt(it.index);
+                    if (catalogSubView_ == CatalogSubView::TopRanked) {
+                        rebuildCatalogSubList(false);
+                    }
                 }
             }
             if (kDown & HidNpadButton_B) {
@@ -6562,19 +6835,36 @@ private:
                     return;
                 }
             }
-            // 3. Result Filter Pills (y: 270..308, when query is non-empty)
+            // Quick Discovery Chips when search query is empty (y: 274..314: ★ Melhores Séries | 2026 | Terror | Comédia | Desenho | Animes)
+            if (globalSearchQuery_.empty() && ty >= 272 && ty <= 318 && tx >= 240) {
+                const char* discTerms[6] = {"Melhores Séries", "2026", "Terror", "Comédia", "Desenho", "Animes"};
+                int dx = 240;
+                for (int i = 0; i < 6; ++i) {
+                    std::string lbl = (i == 0) ? tr("★ Melhores Séries", "★ Top Series") : discTerms[i];
+                    int dw = text_.measureWidth(text_.small(), lbl) + 28;
+                    if (tx >= dx && tx <= dx + dw) {
+                        executeGlobalSearch(discTerms[i], true);
+                        searchFocusZone_ = searchFilteredResults_.empty() ? 0 : 2;
+                        searchFocusTick_ = now;
+                        return;
+                    }
+                    dx += dw + 10;
+                }
+            }
+            // 3. Result Filter Pills (y: 270..308, when query is non-empty: 6 filters incl. ★ Melhores Séries!)
             if (!globalSearchQuery_.empty() && ty >= 270 && ty <= 308 && tx >= 40) {
-                const char* filterNames[5] = {
+                const char* filterNames[6] = {
                     tr("Tudo", "All"),
                     tr("Filmes", "Movies"),
                     tr("Séries", "Series"),
                     tr("Canais", "Channels"),
-                    tr("Eventos", "Events")
+                    tr("Eventos", "Events"),
+                    tr("★ Melhores Séries", "★ Top Series")
                 };
                 int fx = 40;
-                for (int i = 0; i < 5; ++i) {
+                for (int i = 0; i < 6; ++i) {
                     std::string lbl = std::string(filterNames[i]) + " (" + std::to_string(searchCounts_[i]) + ")";
-                    int fw = text_.measureWidth(text_.small(), lbl) + 28;
+                    int fw = text_.measureWidth(text_.small(), lbl) + 24;
                     if (tx >= fx && tx <= fx + fw) {
                         searchFilter_ = i;
                         applySearchFilter(true);
@@ -6582,7 +6872,7 @@ private:
                         searchFocusTick_ = now;
                         return;
                     }
-                    fx += fw + 10;
+                    fx += fw + 8;
                 }
             }
             // 4. Result Cards Grid (5 cols x 2 rows, y: 318..670)
@@ -6621,37 +6911,52 @@ private:
         }
 
         if (currentTab_ == AppTab::Catalog) {
-            // Sub-nav bar pills (y: 158..198)
+            // Sub-nav 12-Theme scrollable pill bar (y: 156..200)
             if (ty >= 156 && ty <= 200) {
-                if (tx >= 990 && tx <= 1250) {
-                    triggerSearchKeyboard();
+                if (tx >= 996 && tx <= 1250) {
+                    if (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty()) {
+                        triggerSearchKeyboard();
+                    } else {
+                        catalogShowcaseMode_ = !catalogShowcaseMode_;
+                        setToast(catalogShowcaseMode_ ? tr("Modo Vitrine 3D!", "3D Showcase Mode!")
+                                                      : tr("Modo Lista", "List Mode"), 1600);
+                    }
                     return;
                 }
-                int px = 38;
-                for (int i = 0; i < NUM_CATALOG_SUBS; ++i) {
-                    int pw = 104;
+                int subStart = std::clamp(static_cast<int>(catalogSubView_) - 3, 0, NUM_CATALOG_SUBS - 8);
+                int px = 36;
+                for (int k = 0; k < 8; ++k) {
+                    int idx = subStart + k;
+                    int pw = 114;
                     if (tx >= px && tx <= px + pw) {
-                        catalogSubView_ = static_cast<CatalogSubView>(i);
+                        catalogSubView_ = static_cast<CatalogSubView>(idx);
                         rebuildCatalogSubList(true);
                         catalogFocusTick_ = now;
+                        seriesFocusTick_ = now;
                         return;
                     }
-                    px += pw + 8;
+                    px += pw + 5;
                 }
                 return;
             }
 
             bool inHub = (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty());
             if (inHub) {
-                // Row 0: 6 Category cards (y: 232..324)
+                // Row 0: 6 Hub Theme cards (★ Melhores, 2026, Séries, Desenho, Terror, Comédia)
                 if (ty >= 230 && ty <= 328) {
                     int col = (tx - 28) / 206;
                     if (col >= 0 && col < 6) {
+                        static constexpr CatalogSubView hubMap[6] = {
+                            CatalogSubView::TopRanked, CatalogSubView::Year2026, CatalogSubView::Series,
+                            CatalogSubView::Kids,      CatalogSubView::Horror,   CatalogSubView::Comedy
+                        };
                         catalogHubRow_ = 0;
                         catalogCatCardIdx_ = col;
-                        catalogSubView_ = static_cast<CatalogSubView>(col + 1);
+                        catalogSubView_ = hubMap[col];
+                        catalogShowcaseMode_ = true;
                         rebuildCatalogSubList(true);
                         catalogFocusTick_ = now;
+                        seriesFocusTick_ = now;
                     }
                     return;
                 }
@@ -6675,6 +6980,47 @@ private:
                         catalogHubRow_ = 2;
                         catalogTrendIdx_ = idx;
                         const auto& it = catalogTrending_[idx];
+                        if (it.isSeries) openSeriesDetail(it.index);
+                        else {
+                            std::vector<size_t> q = {it.index};
+                            startPlayback(it.index, q, 0, -1, AppMode::Browser);
+                        }
+                    }
+                }
+                return;
+            }
+
+            // Vitrine 3D Coverflow + Right Detail Sidebar touch (y: 204..664)
+            if (catalogShowcaseMode_ && !catalogSubItems_.empty() && ty >= 204 && ty <= 664) {
+                int cnt = static_cast<int>(catalogSubItems_.size());
+                // Right Detail Sidebar action buttons (x: 784..1252)
+                if (tx >= 784 && tx <= 1252 && ty >= 588 && ty <= 646) {
+                    const auto& it = catalogSubItems_[catalogListIdx_];
+                    if (tx <= 1012) {
+                        if (it.isSeries) openSeriesDetail(it.index);
+                        else {
+                            std::vector<size_t> q = {it.index};
+                            startPlayback(it.index, q, 0, -1, AppMode::Browser);
+                        }
+                    } else {
+                        if (it.isSeries) toggleSeriesFavorite(allSeries_[it.index]);
+                        else toggleFavoriteAt(it.index);
+                        if (catalogSubView_ == CatalogSubView::TopRanked) rebuildCatalogSubList(false);
+                    }
+                    return;
+                }
+                // Left Stage Coverflow touch: left flank -> prev, right flank -> next, center zoomed poster -> open!
+                if (tx >= 28 && tx <= 768) {
+                    if (tx < 285) {
+                        catalogListIdx_ = (catalogListIdx_ + cnt - 1) % cnt;
+                        seriesFocusTick_ = now;
+                        clampCatalogScrolls();
+                    } else if (tx > 515) {
+                        catalogListIdx_ = (catalogListIdx_ + 1) % cnt;
+                        seriesFocusTick_ = now;
+                        clampCatalogScrolls();
+                    } else {
+                        const auto& it = catalogSubItems_[catalogListIdx_];
                         if (it.isSeries) openSeriesDetail(it.index);
                         else {
                             std::vector<size_t> q = {it.index};
@@ -7235,10 +7581,10 @@ private:
         fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v3.10.0")
+        // Drawer Header ("☰ Menu   v4.0.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v3.10.0";
+        std::string ver = "v4.0.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -7685,7 +8031,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v3.10.0");
+            "HajinTV v4.0.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -7771,28 +8117,51 @@ private:
                        clrSel ? COL_WHITE : COL_TEXT_MUTED);
         }
 
-        // 3. Unified Search Results (shown when user has searched for something!)
+        // 3. Quick Discovery Chips when empty ("★ Melhores Séries", "2026", "Terror", "Comédia", "Desenho", "Animes")
+        if (globalSearchQuery_.empty()) {
+            text_.draw(text_.small(), tr("Explorar por Ranking & Temas", "Browse by Ranking & Themes"), 240, 256, accentBright_);
+            const char* discLabels[6] = {
+                tr("★ Melhores Séries", "★ Top Series"),
+                "2026",
+                tr("Terror", "Horror"),
+                tr("Comédia", "Comedy"),
+                tr("Desenho", "Cartoons"),
+                "Animes"
+            };
+            int dx = 240, dy = 280;
+            for (int i = 0; i < 6; ++i) {
+                int dw = text_.measureWidth(text_.small(), discLabels[i]) + 28;
+                fillRoundedRect(renderer_, dx, dy, dw, 34, 17, (i == 0) ? accent_ : COL_CARD);
+                strokeRoundedRect(renderer_, dx, dy, dw, 34, 17, (i == 0) ? accentBright_ : COL_BORDER);
+                text_.draw(text_.small(), discLabels[i], dx + dw / 2, dy + 8,
+                           (i == 0) ? COL_WHITE : COL_TEXT, 0, true);
+                dx += dw + 10;
+            }
+        }
+
+        // 4. Unified Search Results (shown when user has searched for something!)
         if (!globalSearchQuery_.empty()) {
             fillRect(renderer_, 40, 264, SCREEN_W - 80, 1, COL_BORDER);
 
-            // Filter pills: Tudo | Filmes | Séries | Canais | Eventos
-            const char* filterNames[5] = {
+            // Filter pills: Tudo | Filmes | Séries | Canais | Eventos | ★ Melhores Séries
+            const char* filterNames[6] = {
                 tr("Tudo", "All"),
                 tr("Filmes", "Movies"),
                 tr("Séries", "Series"),
                 tr("Canais", "Channels"),
-                tr("Eventos", "Events")
+                tr("Eventos", "Events"),
+                tr("★ Melhores Séries", "★ Top Series")
             };
             int fx = 40, fy = 274;
-            for (int i = 0; i < 5; ++i) {
+            for (int i = 0; i < 6; ++i) {
                 bool active = (searchFilter_ == i);
                 std::string lbl = std::string(filterNames[i]) + " (" + std::to_string(searchCounts_[i]) + ")";
-                int fw = text_.measureWidth(text_.small(), lbl) + 28;
-                fillRoundedRect(renderer_, fx, fy, fw, 32, 16, active ? accent_ : COL_CARD);
+                int fw = text_.measureWidth(text_.small(), lbl) + 24;
+                fillRoundedRect(renderer_, fx, fy, fw, 32, 16, active ? (i == 5 ? COL_GOLD : accent_) : COL_CARD);
                 strokeRoundedRect(renderer_, fx, fy, fw, 32, 16, active ? accentBright_ : COL_BORDER);
-                text_.draw(text_.small(), lbl, fx + 14, fy + 7,
+                text_.draw(text_.small(), lbl, fx + 12, fy + 7,
                            active ? COL_WHITE : COL_TEXT_MUTED);
-                fx += fw + 10;
+                fx += fw + 8;
             }
 
             std::string filterHint = tr("[ZL/ZR] Filtrar categoria", "[ZL/ZR] Filter category");
@@ -7866,8 +8235,14 @@ private:
                             sub1Txt = sg.group;
                             isFav = isSeriesFavorite(sg);
                             int epCnt = sg.episodesLoaded ? static_cast<int>(sg.episodeIndices.size()) : sg.remoteEpisodeCount;
-                            sub2Txt = (epCnt > 0)
-                                          ? (std::to_string(epCnt) + tr(" episódios", " episodes"))
+                            char rBuf[32];
+                            std::snprintf(rBuf, sizeof(rBuf), "★ %.1f", computeItemRating(true, item.index));
+                            if (searchFilter_ == 5) {
+                                badgeTxt = "#" + std::to_string(idx + 1) + "  " + rBuf;
+                                kindCol = (idx == 0) ? COL_GOLD : accent_;
+                            }
+                            sub2Txt = std::string(rBuf) + "  •  " +
+                                      ((epCnt > 0) ? (std::to_string(epCnt) + tr(" eps", " eps")) : tr("Série", "Series"));
                                           : tr("Ver episódios", "View episodes");
                         } else if (item.kind == SearchResultKind::Channel && item.index < channels_.size()) {
                             const auto& ch = channels_[item.index];
@@ -7950,7 +8325,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v3.10.0");
+            "HajinTV v4.0.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -8008,7 +8383,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v3.10.0");
+                         "HajinTV v4.0.0");
             return;
         }
 
@@ -8128,7 +8503,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.10.0");
+                     "HajinTV v4.0.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -8174,42 +8549,54 @@ private:
             text_.draw(text_.small(), greetLine, gx + 32, gy + 7, COL_TEXT, gw - 44);
         }
 
-        // 2. Clean Horizontal Sub-Navigation Bar (Catálogo | Filmes | Séries | Animes | Doramas | Novelas | Kids + Buscar)
+        // 2. Scrollable 12-Theme Bar (Destaques | ★ Melhores | 2026 | Séries | Filmes | Desenho | Terror | Comédia | Ação | Animes | Doramas | Novelas)
         fillRoundedRect(renderer_, 28, 150, SCREEN_W - 56, 44, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, 28, 150, SCREEN_W - 56, 44, 22, COL_BORDER);
 
-        int px = 38;
-        for (int i = 0; i < NUM_CATALOG_SUBS; ++i) {
+        int subStart = std::clamp(static_cast<int>(catalogSubView_) - 3, 0, NUM_CATALOG_SUBS - 8);
+        int px = 36;
+        for (int k = 0; k < 8; ++k) {
+            int i = subStart + k;
             auto sub = static_cast<CatalogSubView>(i);
             bool active = (catalogSubView_ == sub);
-            int pw = 104;
-            fillRoundedRect(renderer_, px, 157, pw, 30, 15, active ? accent_ : COL_PANEL);
+            int pw = 114;
+            SDL_Color actCol = (sub == CatalogSubView::TopRanked) ? COL_GOLD : accent_;
+            fillRoundedRect(renderer_, px, 157, pw, 30, 15, active ? actCol : COL_PANEL);
             if (!active) strokeRoundedRect(renderer_, px, 157, pw, 30, 15, COL_BORDER);
             text_.draw(text_.small(), catalogSubLabel(sub), px + pw / 2, 163,
-                       active ? COL_WHITE : COL_TEXT_MUTED, 0, true);
-            px += pw + 8;
+                       active ? COL_WHITE : COL_TEXT_MUTED, pw - 10, true);
+            px += pw + 5;
         }
 
-        // Inline search pill inside sub-bar
-        fillRoundedRect(renderer_, 990, 157, 250, 30, 15, searchQuery_.empty() ? COL_CARD : accentSoft_);
-        strokeRoundedRect(renderer_, 990, 157, 250, 30, 15, searchQuery_.empty() ? COL_BORDER : accentBright_);
-        text_.draw(text_.small(),
-                   searchQuery_.empty() ? tr("Buscar título... [X]", "Search title... [X]") : searchQuery_,
-                   1002, 163, searchQuery_.empty() ? COL_TEXT_DIM : COL_TEXT, 226);
-
+        // Right pill inside Theme Bar: Search (in Hub) OR Vitrine 3D / Lista toggle (inside any Theme!)
         bool inHub = (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty());
         if (inHub) {
-            // ROW 0: 6 Vibrant Nano Banana Gradient Category Cards ("Categorias"!)
-            text_.draw(text_.body(), tr("Categorias", "Categories"), 28, 204, COL_TEXT);
+            fillRoundedRect(renderer_, 996, 157, 246, 30, 15, searchQuery_.empty() ? COL_CARD : accentSoft_);
+            strokeRoundedRect(renderer_, 996, 157, 246, 30, 15, searchQuery_.empty() ? COL_BORDER : accentBright_);
+            text_.draw(text_.small(),
+                       searchQuery_.empty() ? tr("Buscar título... [X]", "Search title... [X]") : searchQuery_,
+                       1008, 163, searchQuery_.empty() ? COL_TEXT_DIM : COL_TEXT, 222);
+        } else {
+            fillRoundedRect(renderer_, 996, 157, 246, 30, 15, catalogShowcaseMode_ ? accentSoft_ : COL_CARD);
+            strokeRoundedRect(renderer_, 996, 157, 246, 30, 15, catalogShowcaseMode_ ? accent_ : COL_BORDER);
+            text_.draw(text_.small(),
+                       catalogShowcaseMode_ ? tr("◈ Vitrine 3D  [-] Lista", "◈ 3D Showcase  [-] List")
+                                            : tr("☰ Lista  [-] Vitrine 3D", "☰ List  [-] 3D Showcase"),
+                       996 + 123, 163, catalogShowcaseMode_ ? accentBright_ : COL_TEXT_MUTED, 232, true);
+        }
+
+        if (inHub) {
+            // ROW 0: 6 Vibrant Theme Cards (★ Melhores, Séries 2026, Séries, Desenho, Terror, Comédia!)
+            text_.draw(text_.body(), tr("Temas & Ranking (12 categorias com [ZL/ZR])", "Themes & Ranking (12 themes w/ [ZL/ZR])"), 28, 204, COL_TEXT);
 
             struct CatCardSpec { const char* pt; const char* en; const char* icon; SDL_Color colA; SDL_Color colB; };
             static const CatCardSpec specs[6] = {
-                {"Filmes",  "Movies",  "F", { 14, 198, 212, 255}, {  0, 126, 208, 255}},
-                {"Séries",  "Series",  "S", {168,  66, 228, 255}, { 88,  92, 232, 255}},
-                {"Animes",  "Animes",  "A", {255, 104, 114, 255}, {234,  58,  98, 255}},
-                {"Doramas", "Doramas", "D", { 16, 185, 148, 255}, {  8, 124, 178, 255}},
-                {"Novelas", "Novelas", "N", {148,  68, 188, 255}, { 96,  42, 134, 255}},
-                {"Kids",    "Kids",    "K", {252, 168,  20, 255}, {234,  68, 142, 255}}
+                {"★ Melhores",  "★ Top Rated", "★", {245, 168,  18, 255}, {214,  88,  16, 255}},
+                {"Séries 2026", "2026 Picks",  "26",{ 14, 198, 212, 255}, {  0, 118, 218, 255}},
+                {"Séries",      "Series",      "S", {168,  66, 228, 255}, { 88,  92, 232, 255}},
+                {"Desenho",     "Cartoons",    "D", {252, 138,  32, 255}, {234,  68, 142, 255}},
+                {"Terror",      "Horror",      "T", {218,  38,  64, 255}, { 88,  16,  42, 255}},
+                {"Comédia",     "Comedy",      "C", { 16, 185, 148, 255}, {  8, 124, 178, 255}}
             };
 
             for (int i = 0; i < 6; ++i) {
@@ -8372,7 +8759,237 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v3.10.0");
+                         "HajinTV v4.0.0");
+            return;
+        }
+
+        // SUB-CATEGORY / THEME VITRINE 3D (HORIZONTAL ZOOM COVERFLOW + RIGHT DETAIL SIDEBAR!)
+        int totalItems = static_cast<int>(catalogSubItems_.size());
+        if (catalogShowcaseMode_) {
+            // Left 3D Coverflow Stage (x: 28..768, y: 204..664)
+            const int stX = 28, stY = 204, stW = 740, stH = 460;
+            drawSoftCardShadow(renderer_, stX, stY, stW, stH, 20);
+            fillRoundedRect(renderer_, stX, stY, stW, stH, 20, COL_SURFACE);
+            strokeRoundedRect(renderer_, stX, stY, stW, stH, 20, COL_BORDER);
+            drawFloatingParticles(renderer_, stX, stY, stW, stH, now, accent_);
+
+            // Right Animated Detail Sidebar (x: 784..1252, y: 204..664)
+            const int rpX = 784, rpY = 204, rpW = 468, rpH = 460;
+            drawSoftCardShadow(renderer_, rpX, rpY, rpW, rpH, 20);
+            fillRoundedRect(renderer_, rpX, rpY, rpW, rpH, 20, COL_SURFACE);
+            strokeRoundedRect(renderer_, rpX, rpY, rpW, rpH, 20, accent_);
+
+            if (totalItems == 0) {
+                text_.draw(text_.heading(), tr("Nenhum título neste tema", "No titles in this theme"),
+                           stX + stW / 2, stY + 195, COL_TEXT_MUTED, 0, true);
+                text_.draw(text_.small(), tr("Use [ZL/ZR] para trocar de tema ou [B] para voltar.",
+                                             "Use [ZL/ZR] to switch theme or [B] to go back."),
+                           stX + stW / 2, stY + 232, COL_TEXT_DIM, 0, true);
+            } else {
+                catalogListIdx_ = std::clamp(catalogListIdx_, 0, totalItems - 1);
+                Uint32 fEl = now - seriesFocusTick_;
+                double zoomT = (g_effectsMode == 0 || fEl >= 220)
+                                   ? 1.0
+                                   : easeOutBack(static_cast<double>(fEl) / 220.0);
+                double panelSlide = (g_effectsMode == 0 || fEl >= 200)
+                                        ? 1.0
+                                        : easeOutCubic(static_cast<double>(fEl) / 200.0);
+
+                // Theme header inside Left Stage
+                std::string stageHdr = std::string(catalogSubLabel(catalogSubView_)) + "  •  " +
+                                       std::to_string(catalogListIdx_ + 1) + " / " + std::to_string(totalItems);
+                text_.draw(text_.small(), stageHdr, stX + 20, stY + 14, accentBright_);
+                text_.draw(text_.small(), tr("◀  [Setas] Passar lateralmente  ▶", "◀  [D-Pad] Browse Sideways  ▶"),
+                           stX + stW - 224, stY + 14, COL_TEXT_DIM);
+
+                // Draw 5 layered depth slots: back-to-front (-2, +2, -1, +1, 0 = ZOOMED HERO!)
+                static constexpr int kSlotOrder[5] = {-2, 2, -1, 1, 0};
+                const int stageCx = stX + stW / 2;
+                const int stageCy = stY + 230;
+
+                for (int s = 0; s < 5; ++s) {
+                    int rel = kSlotOrder[s];
+                    if (totalItems < 3 && std::abs(rel) > 1) continue;
+                    if (totalItems < 2 && rel != 0) continue;
+                    int idx = (catalogListIdx_ + rel + totalItems * 4) % totalItems;
+                    const auto& it = catalogSubItems_[idx];
+
+                    bool isCenter = (rel == 0);
+                    int baseW = isCenter ? 214 : (std::abs(rel) == 1 ? 146 : 108);
+                    int baseH = isCenter ? 314 : (std::abs(rel) == 1 ? 214 : 158);
+                    if (isCenter) {
+                        double sc = 0.88 + 0.12 * std::clamp(zoomT, 0.0, 1.08);
+                        baseW = static_cast<int>(baseW * sc);
+                        baseH = static_cast<int>(baseH * sc);
+                    }
+                    int offX = (rel == 0) ? 0 : (rel == -1 ? -194 : (rel == 1 ? 194 : (rel == -2 ? -304 : 304)));
+                    int pxC = stageCx + offX - baseW / 2;
+                    int pyC = stageCy - baseH / 2 - (isCenter ? uiLift(8) : 0);
+
+                    drawSoftCardShadow(renderer_, pxC, pyC, baseW, baseH, isCenter ? 18 : 14);
+                    fillRoundedRect(renderer_, pxC, pyC, baseW, baseH, isCenter ? 18 : 14,
+                                    isCenter ? COL_CARD_FOCUS : COL_CARD);
+
+                    std::string pTitle = it.isSeries ? allSeries_[it.index].name : channels_[it.index].title;
+                    std::string pUrl   = it.isSeries ? allSeries_[it.index].poster : channels_[it.index].logo;
+                    std::string pKey   = (it.isSeries ? "s:" : "m:") + pTitle;
+                    int tw = 0, th = 0;
+                    SDL_Texture* pTex = posterCache_.getOrRequest(pKey, pUrl, pTitle, it.isSeries, tw, th);
+                    if (pTex) {
+                        drawCoverPoster(renderer_, pTex, tw, th, pxC + 4, pyC + 4, baseW - 8, baseH - 8, false);
+                    } else {
+                        fillGradientRoundedRect(renderer_, pxC + 4, pyC + 4, baseW - 8, baseH - 8,
+                                                isCenter ? 14 : 10,
+                                                it.isSeries ? accentSoft_ : COL_PANEL, COL_SURFACE);
+                        text_.draw(text_.small(), pTitle, pxC + baseW / 2, pyC + baseH / 2 - 10,
+                                   COL_TEXT, baseW - 20, true);
+                    }
+
+                    // Depth veil on recessed side cards so the zoomed center poster pops unmistakably!
+                    if (!isCenter) {
+                        Uint8 veilA = (std::abs(rel) == 1) ? Uint8(75) : Uint8(135);
+                        fillRoundedRect(renderer_, pxC + 4, pyC + 4, baseW - 8, baseH - 8, 10,
+                                        SDL_Color{8, 10, 18, veilA});
+                        strokeRoundedRect(renderer_, pxC, pyC, baseW, baseH, 14, COL_BORDER);
+                    } else {
+                        drawFocusEffect(renderer_, pxC, pyC, baseW, baseH, 18, accent_, accentBright_, pulse);
+                        // Top-left Rank/Score pill on zoomed hero poster!
+                        float rScore = computeItemRating(it.isSeries, it.index);
+                        char sb[32];
+                        if (catalogSubView_ == CatalogSubView::TopRanked) {
+                            std::snprintf(sb, sizeof(sb), "#%d  ★ %.1f", idx + 1, rScore);
+                        } else {
+                            std::snprintf(sb, sizeof(sb), "★ %.1f", rScore);
+                        }
+                        int rbw = text_.measureWidth(text_.small(), sb) + 20;
+                        fillRoundedRect(renderer_, pxC + 10, pyC + 10, rbw, 26, 13, SDL_Color{12, 16, 26, 228});
+                        strokeRoundedRect(renderer_, pxC + 10, pyC + 10, rbw, 26, 13, COL_GOLD);
+                        text_.draw(text_.small(), sb, pxC + 10 + rbw / 2, pyC + 15, COL_GOLD, 0, true);
+                    }
+                }
+
+                // Bottom carousel title & pagination dots on Left Stage
+                const auto& selIt = catalogSubItems_[catalogListIdx_];
+                std::string selName = selIt.isSeries ? allSeries_[selIt.index].name : channels_[selIt.index].title;
+                text_.draw(text_.body(), selName, stageCx, stY + stH - 54, COL_TEXT, stW - 60, true);
+                drawCarouselDots(renderer_, stageCx, stY + stH - 22, totalItems, catalogListIdx_, accent_);
+
+                // =====================================================================
+                // RIGHT SLIDING DETAIL SIDEBAR (Descrição, Temporadas, Episódios, Ano, Ranking & Favoritar!)
+                // =====================================================================
+                int slideOff = static_cast<int>((1.0 - panelSlide) * 26.0);
+                int rx = rpX + 22 + slideOff;
+                int rw = rpW - 44;
+
+                bool isFav = selIt.isSeries ? isSeriesFavorite(allSeries_[selIt.index])
+                                            : channels_[selIt.index].isFavorite;
+                float rScore = computeItemRating(selIt.isSeries, selIt.index);
+                std::string grp = selIt.isSeries ? allSeries_[selIt.index].group : channels_[selIt.index].group;
+                std::string yr = selIt.isSeries ? allSeries_[selIt.index].year
+                                                : hajin::extractYearFromTitle(channels_[selIt.index].title);
+                PosterCache::MediaMeta meta;
+                bool hasMeta = selIt.isSeries && posterCache_.getMeta("s:" + selName, meta);
+                if (yr.empty() && hasMeta && !meta.year.empty()) yr = meta.year;
+                if (yr.empty()) yr = tr("Clássico", "Classic");
+
+                int epCount = 0;
+                int seasonCount = 1;
+                if (selIt.isSeries) {
+                    const auto& sg = allSeries_[selIt.index];
+                    epCount = sg.episodesLoaded ? static_cast<int>(sg.episodeIndices.size()) : sg.remoteEpisodeCount;
+                    if (sg.episodesLoaded && !sg.seasons.empty()) {
+                        seasonCount = static_cast<int>(sg.seasons.size());
+                    } else if (epCount > 0) {
+                        seasonCount = std::max(1, (epCount + 11) / 12);
+                    }
+                }
+
+                // 1) Top Badges Row: Type + Ranking ★ + Favorite star
+                int bxx = rx;
+                drawBadge(renderer_, text_,
+                          selIt.isSeries ? tr("SÉRIE", "SERIES") : tr("FILME", "MOVIE"),
+                          bxx, rpY + 18, selIt.isSeries ? accent_ : SDL_Color{0, 152, 168, 255}, COL_WHITE, bxx);
+                char rankTxt[32];
+                std::snprintf(rankTxt, sizeof(rankTxt), "★ %.1f / 10", rScore);
+                drawBadge(renderer_, text_, rankTxt, bxx, rpY + 18, SDL_Color{56, 44, 12, 255}, COL_GOLD, bxx);
+                if (isFav) {
+                    drawBadge(renderer_, text_, tr("★ FAVORITO", "★ SAVED"), bxx, rpY + 18, COL_GOLD, SDL_Color{16, 14, 10, 255}, bxx);
+                }
+
+                // 2) Title (wrapped up to 2 crisp lines)
+                int titleLines = drawWrappedText(text_.heading(), selName, rx, rpY + 56, rw, 26, 2, COL_TEXT);
+                int metaY = rpY + 66 + titleLines * 26;
+
+                // 3) 3 Clean Metadata Stat Boxes (Lançamento | Temporadas | Episódios)
+                int boxW = (rw - 16) / 3;
+                struct StatBox { const char* lbl; std::string val; };
+                StatBox stats[3] = {
+                    {tr("LANÇAMENTO", "RELEASE"), yr},
+                    {selIt.isSeries ? tr("TEMPORADAS", "SEASONS") : tr("FORMATO", "FORMAT"),
+                     selIt.isSeries ? (std::to_string(seasonCount) + (seasonCount == 1 ? " temp." : " temps."))
+                                    : tr("Filme HD", "HD Movie")},
+                    {selIt.isSeries ? tr("EPISÓDIOS", "EPISODES") : tr("CATEGORIA", "GENRE"),
+                     selIt.isSeries ? (epCount > 0 ? (std::to_string(epCount) + " eps") : tr("Sob demanda", "On demand"))
+                                    : grp}
+                };
+                for (int b = 0; b < 3; ++b) {
+                    int sbx = rx + b * (boxW + 8);
+                    fillRoundedRect(renderer_, sbx, metaY, boxW, 56, 12, COL_PANEL);
+                    strokeRoundedRect(renderer_, sbx, metaY, boxW, 56, 12, COL_BORDER);
+                    text_.draw(text_.small(), stats[b].lbl, sbx + 10, metaY + 8, COL_TEXT_DIM, boxW - 16);
+                    text_.draw(text_.body(), stats[b].val, sbx + 10, metaY + 28,
+                               b == 0 ? accentBright_ : COL_TEXT, boxW - 16);
+                }
+
+                // 4) Description / Synopsis Card
+                int descY = metaY + 68;
+                int descH = 384 - (descY - rpY);
+                fillRoundedRect(renderer_, rx, descY, rw, descH, 14, COL_PANEL);
+                strokeRoundedRect(renderer_, rx, descY, rw, descH, 14, COL_BORDER);
+                text_.draw(text_.small(), tr("DESCRIÇÃO & SINOPSE", "DESCRIPTION & SYNOPSIS"),
+                           rx + 14, descY + 10, accentBright_);
+
+                std::string syn;
+                if (hasMeta && !meta.summary.empty()) {
+                    syn = meta.summary;
+                } else if (selIt.isSeries) {
+                    syn = isEn()
+                              ? (selName + " (" + yr + ") — " + grp + " series with " + std::to_string(seasonCount) +
+                                 " season(s) and " + std::to_string(std::max(1, epCount)) +
+                                 " episodes ready to stream on Nintendo Switch. Favorite with [Y] to boost its Ranking!")
+                              : (selName + " (" + yr + ") — Série de " + grp + " com " + std::to_string(seasonCount) +
+                                 (seasonCount == 1 ? " temporada e " : " temporadas e ") +
+                                 std::to_string(std::max(1, epCount)) +
+                                 " episódios prontos no Switch. Aperte [Y] para favoritar e subir no Ranking!");
+                } else {
+                    syn = isEn()
+                              ? (selName + " (" + yr + ") — Full " + grp +
+                                 " feature ready for instant playback on HajinTV Switch. Favorite with [Y] to boost its Ranking!")
+                              : (selName + " (" + yr + ") — Filme completo da categoria " + grp +
+                                 " pronto para assistir em tela cheia no HajinTV. Aperte [Y] para favoritar e subir no Ranking!");
+                }
+                int maxDescLines = std::max(3, (descH - 40) / 22);
+                drawWrappedText(text_.small(), syn, rx + 14, descY + 34, rw - 28, 22, maxDescLines, COL_TEXT_MUTED);
+
+                // 5) Bottom Interactive Buttons inside Right Detail Sidebar
+                int actY = rpY + rpH - 64;
+                int btnW = (rw - 12) / 2;
+                fillRoundedRect(renderer_, rx, actY, btnW, 48, 24, accent_);
+                text_.draw(text_.body(),
+                           selIt.isSeries ? tr("▶ [A] Episódios", "▶ [A] Episodes") : tr("▶ [A] Assistir", "▶ [A] Watch"),
+                           rx + btnW / 2, actY + 12, COL_WHITE, btnW - 14, true);
+
+                fillRoundedRect(renderer_, rx + btnW + 12, actY, btnW, 48, 24,
+                                isFav ? SDL_Color{66, 52, 14, 255} : COL_CARD);
+                strokeRoundedRect(renderer_, rx + btnW + 12, actY, btnW, 48, 24, isFav ? COL_GOLD : COL_BORDER);
+                text_.draw(text_.small(),
+                           isFav ? tr("★ Favorito [Y]", "★ Saved [Y]") : tr("☆ Favoritar [Y]", "☆ Favorite [Y]"),
+                           rx + btnW + 12 + btnW / 2, actY + 15, isFav ? COL_GOLD : COL_TEXT, btnW - 14, true);
+            }
+
+            renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
+                            "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
+                         "HajinTV v4.0.0");
             return;
         }
 
@@ -8380,8 +8997,6 @@ private:
         int listX = 28, listY = 204, listW = SCREEN_W - 56, listH = 466;
         fillRoundedRect(renderer_, listX, listY, listW, listH, 20, COL_SURFACE);
         strokeRoundedRect(renderer_, listX, listY, listW, listH, 20, accent_);
-
-        int totalItems = static_cast<int>(catalogSubItems_.size());
         if (totalItems == 0) {
             text_.draw(text_.heading(),
                        tr("Nenhum título encontrado", "No titles found"),
@@ -8944,7 +9559,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v3.10.0");
+                     "HajinTV v4.0.0");
     }
 
     void renderHistoryTab() {
@@ -9090,7 +9705,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.10.0");
+                     "HajinTV v4.0.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -9582,7 +10197,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v3.10.0");
+                         "HajinTV v4.0.0");
             return;
         }
 
@@ -9638,7 +10253,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v3.10.0");
+                     "HajinTV v4.0.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -10223,7 +10838,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.10.0");
+                     "HajinTV v4.0.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -10847,7 +11462,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v3.10.0");
+                     "HajinTV v4.0.0");
     }
 
     // =========================================================================
@@ -10965,7 +11580,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v3.10.0");
+                     "HajinTV v4.0.0");
     }
 
     void renderLoadingOverlay(Uint32 now) {
@@ -11129,8 +11744,9 @@ private:
     std::vector<std::string> recentSearches_;
     std::vector<SearchResultItem> searchAllResults_;
     std::vector<SearchResultItem> searchFilteredResults_;
-    int searchCounts_[5] = {0, 0, 0, 0, 0};
-    int searchFilter_ = 0; // 0=All, 1=Movies, 2=Series, 3=Channels, 4=Events
+    int searchCounts_[6] = {0, 0, 0, 0, 0, 0};
+    int searchFilter_ = 0; // 0=All, 1=Movies, 2=Series, 3=Channels, 4=Events, 5=Top Ranked Series
+    bool catalogShowcaseMode_ = true; // true = Vitrine 3D Coverflow + Painel Lateral de Detalhes, false = Lista
     int searchFocusZone_ = 0; // 0=Search bar, 1=Recent chips, 2=Results grid
     int searchRecentIdx_ = 0;
     int searchSelectedIdx_ = 0;

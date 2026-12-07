@@ -39,10 +39,16 @@ inline constexpr const char* DEFAULT_CHANNELS_SOURCE = "https://canais-saimo.pag
 inline constexpr const char* DEFAULT_VOD_SOURCE = "https://filmes-saimo.pages.dev/";
 inline constexpr size_t MAX_M3U_DOWNLOAD_BYTES = 24 * 1024 * 1024; // 24 MB Switch Applet-safe cap
 
-inline constexpr uint8_t CAT_FLAG_ANIME  = 1 << 0;
-inline constexpr uint8_t CAT_FLAG_DORAMA = 1 << 1;
-inline constexpr uint8_t CAT_FLAG_NOVELA = 1 << 2;
-inline constexpr uint8_t CAT_FLAG_KIDS   = 1 << 3;
+inline constexpr uint32_t CAT_FLAG_ANIME   = 1u << 0;
+inline constexpr uint32_t CAT_FLAG_DORAMA  = 1u << 1;
+inline constexpr uint32_t CAT_FLAG_NOVELA  = 1u << 2;
+inline constexpr uint32_t CAT_FLAG_KIDS    = 1u << 3;
+inline constexpr uint32_t CAT_FLAG_2026    = 1u << 4;
+inline constexpr uint32_t CAT_FLAG_HORROR  = 1u << 5;
+inline constexpr uint32_t CAT_FLAG_COMEDY  = 1u << 6;
+inline constexpr uint32_t CAT_FLAG_ACTION  = 1u << 7;
+inline constexpr uint32_t CAT_FLAG_SCIFI   = 1u << 8;
+inline constexpr uint32_t CAT_FLAG_ROMANCE = 1u << 9;
 
 enum class MediaCategory {
     Live = 0,
@@ -65,7 +71,8 @@ struct Channel {
     int episode = 0;
     MediaCategory category = MediaCategory::Live;
     bool isFavorite = false;
-    uint8_t specialCatFlags = 0;
+    uint32_t specialCatFlags = 0;
+    float baseRating = 7.5f;
 };
 
 struct SaimoVodRouting {
@@ -81,6 +88,7 @@ struct SaimoSeriesRef {
     int episodeCount = 0;
     std::string group;
     std::string poster;
+    float baseRating = 7.6f;
 };
 
 struct EpgProgram {
@@ -303,13 +311,86 @@ inline bool containsNormalizedNoAlloc(const std::string& haystack, const std::st
     return scoreSearchMatchNoAlloc(haystack, normNeedle) > 0;
 }
 
-inline uint8_t computeSpecialCatFlags(const std::string& group) {
-    uint8_t flags = 0;
-    if (containsNormalizedNoAlloc(group, "anime"))  flags |= CAT_FLAG_ANIME;
-    if (containsNormalizedNoAlloc(group, "dorama")) flags |= CAT_FLAG_DORAMA;
-    if (containsNormalizedNoAlloc(group, "novela")) flags |= CAT_FLAG_NOVELA;
-    if (containsNormalizedNoAlloc(group, "kid"))    flags |= CAT_FLAG_KIDS;
-    return flags;
+inline std::string extractYearFromTitle(const std::string& title) {
+    for (size_t i = 0; i + 5 < title.size(); ++i) {
+        if (title[i] == '(' && title[i + 5] == ')' &&
+            (title[i + 1] == '1' || title[i + 1] == '2') &&
+            std::isdigit(static_cast<unsigned char>(title[i + 2])) &&
+            std::isdigit(static_cast<unsigned char>(title[i + 3])) &&
+            std::isdigit(static_cast<unsigned char>(title[i + 4]))) {
+            return title.substr(i + 1, 4);
+        }
+    }
+    return "";
+}
+
+inline uint32_t computeThemeFlags(const std::string& group,
+                                  const std::string& title = "",
+                                  const std::string& year = "") {
+    std::string g = normalizeSearch(group);
+    std::string t = normalizeSearch(title);
+    uint32_t f = 0;
+
+    auto hasAny = [&](const std::string& hay, std::initializer_list<const char*> kws) -> bool {
+        if (hay.empty()) return false;
+        for (const char* kw : kws) {
+            if (hay.find(kw) != std::string::npos) return true;
+        }
+        return false;
+    };
+
+    if (hasAny(g, {"anime"})) f |= CAT_FLAG_ANIME;
+    if (hasAny(g, {"dorama", "k-drama", "kdrama", "corean"})) f |= CAT_FLAG_DORAMA;
+    if (hasAny(g, {"novela"})) f |= CAT_FLAG_NOVELA;
+    if (hasAny(g, {"kid", "infantil", "desenho", "animac", "cartoon", "disney", "pixar"}) ||
+        hasAny(t, {"desenho", "turma da", "bob esponja", "scooby", "peppa", "barbie", "shrek",
+                   "minions", "pernalonga", "tom e jerry", "patrulha canina", "ben 10", "frozen",
+                   "divertida mente", "toy story", "moana", "encanto", "carros", "madagascar"})) {
+        f |= CAT_FLAG_KIDS;
+    }
+    if (year == "2026" || t.find("2026") != std::string::npos || g.find("2026") != std::string::npos ||
+        hasAny(g, {"lancamento"})) {
+        f |= CAT_FLAG_2026;
+    }
+    if (hasAny(g, {"terror", "horror", "suspense", "medo"}) ||
+        hasAny(t, {"terror", "horror", "panico", "exorcis", "invocacao", "maldicao", "assombr",
+                   "zumbi", "zombie", "vampir", "dracula", "halloween", "pesadelo", "chucky",
+                   "jogos mortais", "scream", "alien", "predador", "sobrenatural", "fantasma",
+                   "bruxa", "demon", "annabelle", "conjuring", "silent hill", "freddy", "walking dead",
+                   "stranger things", "hora do diabo", "dexter"})) {
+        f |= CAT_FLAG_HORROR;
+    }
+    if (hasAny(g, {"comedia", "comedy", "humor", "standup", "stand-up"}) ||
+        hasAny(t, {"comedia", "comedy", "friends", "office", "brooklyn", "big bang", "simpsons",
+                   "uma familia", "family guy", "chaves", "chapolin", "eu a patroa", "um maluco",
+                   "se beber", "todo mundo", "as branquelas", "gente grande", "farofeiros",
+                   "minha mae", "ted ", "modern family", "seinfeld", "american pie", "how i met",
+                   "deadpool", "superbad", "debiloide", "shrek", "minions"})) {
+        f |= CAT_FLAG_COMEDY;
+    }
+    if (hasAny(g, {"acao", "action", "aventura", "guerra", "policial", "luta"}) ||
+        hasAny(t, {"velozes", "missao", "john wick", "batman", "vingadores", "homem-aranha",
+                   "spider", "matrix", "exterminador", "rambo", "rocky", "godzilla", "kong",
+                   "transformers", "jurassic", "piratas", "gladiador", "mercenarios", "resgate",
+                   "esquadrao", "capitao", "thor", "wolverine", "reacher", "tulsa", "vikings",
+                   "percy jackson", "senhor dos aneis", "odisseia", "jogos vorazes", "round 6"})) {
+        f |= CAT_FLAG_ACTION;
+    }
+    if (hasAny(g, {"ficcao", "sci-fi", "scifi", "fantasia", "espaco"}) ||
+        hasAny(t, {"star wars", "star trek", "dune", "duna", "avatar", "matrix", "interestelar",
+                   "blade runner", "cyber", "futuro", "galaxia", "visionquest", "aneis de poder"})) {
+        f |= CAT_FLAG_SCIFI;
+    }
+    if (hasAny(g, {"romance", "romantic", "drama"}) ||
+        hasAny(t, {"amor", "paixao", "casamento", "coracao", "pride and prejudice", "orgulho e preconceito",
+                   "diario de uma paixao", "titanic", "romeu", "sonho de ferias"})) {
+        f |= CAT_FLAG_ROMANCE;
+    }
+    return f;
+}
+
+inline uint32_t computeSpecialCatFlags(const std::string& group) {
+    return computeThemeFlags(group, "", "");
 }
 
 inline int hexDigitValue(char c) {
@@ -845,7 +926,9 @@ inline std::vector<Channel> parseM3UContent(const std::string& content,
 
         ch.category = classifyCategory(ch.title, ch.group, ch.url);
         parseSeriesMetadata(ch);
-        ch.specialCatFlags = computeSpecialCatFlags(ch.group);
+        std::string yr = extractYearFromTitle(ch.title);
+        ch.specialCatFlags = computeThemeFlags(ch.group, ch.title, yr);
+        ch.baseRating = (yr == "2026") ? 8.4f : (ch.logo.empty() ? 7.4f : 7.9f);
         ch.isFavorite = (favorites.find(ch.url) != favorites.end());
         channels.push_back(std::move(ch));
     }
@@ -2322,6 +2405,9 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                                 auto pit = posterLookup.find("s:" + normalizeSearch(ref.name));
                                 if (pit != posterLookup.end()) {
                                     ref.poster = pit->second;
+                                    ref.baseRating = (ref.year == "2026") ? 9.3f : 8.9f;
+                                } else {
+                                    ref.baseRating = (ref.year == "2026") ? 8.3f : 7.6f;
                                 }
                                 outVodIndex.seriesRefs.push_back(std::move(ref));
                             }
@@ -2372,10 +2458,14 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                                            ? mapSaimoCategoryLabel(cit->second, false)
                                            : "Filmes";
                             auto pit = posterLookup.find("f:" + normalizeSearch(ch.title));
+                            std::string mYr = extractYearFromTitle(ch.title);
                             if (pit != posterLookup.end()) {
                                 ch.logo = pit->second;
+                                ch.baseRating = (mYr == "2026") ? 9.2f : 8.8f;
+                            } else {
+                                ch.baseRating = (mYr == "2026") ? 8.2f : 7.5f;
                             }
-                            ch.specialCatFlags = computeSpecialCatFlags(ch.group);
+                            ch.specialCatFlags = computeThemeFlags(ch.group, ch.title, mYr);
                             ch.category = MediaCategory::Movies;
                             ch.isFavorite = (favorites.find(ch.url) != favorites.end());
                             outChannels.push_back(std::move(ch));
@@ -2432,7 +2522,7 @@ inline bool loadSaimoSeriesEpisodes(const SaimoVodRouting& routing,
     std::istringstream ss(raw);
     std::string line;
     bool inTarget = false;
-    uint8_t sCatFlags = computeSpecialCatFlags(seriesRef.group);
+    uint32_t sCatFlags = computeThemeFlags(seriesRef.group, seriesRef.name, seriesRef.year);
 
     while (std::getline(ss, line)) {
         line = trim(line);
@@ -2541,7 +2631,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "3.10.0";
+constexpr const char* APP_CURRENT_VERSION = "4.0.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2747,6 +2837,14 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.0.0", "2026-12-06", "Vitrine 3D com Zoom Lateral + Painel de Sinopse + Ranking + Temas do Catálogo",
+         {"Nova Vitrine 3D no Catálogo: passe séries e filmes lateralmente com o pôster selecionado dando zoom para frente e os demais empilhados nas laterais",
+          "Painel lateral direito animado exibindo descrição/sinopse, ano de lançamento, quantidade de temporadas, episódios, nota de ranking e botão [Y] Favoritar",
+          "Catálogo separado em 12 temas prontos: Destaques, ★ Melhores, 2026, Séries, Filmes, Desenho, Terror, Comédia, Ação, Animes, Doramas e Novelas",
+          "Sistema de Ranking integrado aos Favoritos + novo filtro '★ Melhores Séries' e chips rápidos na aba Buscar"},
+         {"Sinopse, ano e nota real carregados automaticamente do TVMaze quando disponíveis, com resumo em Português para uso offline"},
+         {"Arquivos alterados: source/m3u.hpp (10 flags de temas, extração de ano e baseRating), source/main.cpp (Vitrine 3D Coverflow, Painel Lateral de Detalhes, Ranking e Busca Melhores Séries)",
+          "Compatível com Joy-Con (Setas/ZL/ZR/A/Y) e toque direto nos pôsteres laterais e abas de temas"}},
         {"3.10.0", "2026-12-06", "Capas Reais Automáticas em Séries, Filmes e Canais (M3U, TMDB & TVMaze)",
          {"Download e exibição automática das capas reais nos cartões de Séries, Filmes, Em Alta, Continue Assistindo, Favoritos, Tela da Série e logos dos Canais Ao Vivo",
           "Suporte completo a capas tvg-logo de listas M3U/M3U8, logos de canais-saimo (canais.txt) e capas TMDB w342 de filmes-saimo (destaques.txt)",

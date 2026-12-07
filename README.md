@@ -4,6 +4,11 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Vitrine 3D com Zoom Lateral + Painel de Detalhes + Ranking + Temas (`v4.0.0`)**:
+  - **Carrossel Coverflow 3D**: navegue lateralmente (`◀ / ▶`) pelas séries e filmes — o título selecionado **dá zoom para frente** enquanto os demais ficam empilhados nas laterais em profundidade.
+  - **Painel Lateral Direito de Detalhes**: exibe automaticamente **descrição/sinopse**, **ano de lançamento**, **temporadas**, **episódios**, **nota do Ranking (★)** e ações **`[A] Assistir`** / **`[Y] Favoritar (+Ranking)`**.
+  - **Catálogo separado em 12 temas**: `Destaques`, `★ Melhores`, `2026`, `Séries`, `Filmes`, `Desenho`, `Terror`, `Comédia`, `Ação`, `Animes`, `Doramas` e `Novelas`.
+  - **Ranking & Busca de Melhores Séries**: favoritar impulsiona o título no Ranking e a aba **Buscar** agora conta com filtro e atalho **`★ Melhores Séries`**.
 - **Capas Reais Automáticas em Séries, Filmes e Canais (`v3.10.0`)**:
   - **Exibição real de pôsteres e logos**: carrega automaticamente `tvg-logo` de listas **M3U/M3U8**, logos de **`canais.txt`**, capas oficiais **TMDB `w342`** de **`destaques.txt`** (`filmes-saimo.pages.dev`) e fallback gratuito via **TVMaze** para séries sem capa explícita!
   - **Engine assíncrona leve para Nintendo Switch (`PosterCache`)**: baixa e decodifica via **libcurl + FFmpeg** em segundo plano, salva cache no cartão SD (`sdmc:/switch/HajinTV/cache/posters/`) e mantém limite LRU de 48 texturas em RAM para 60 FPS constantes.

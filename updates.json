@@ -1,9 +1,27 @@
 {
-  "latest_version": "3.10.0",
+  "latest_version": "4.0.0",
   "required": true,
   "published_at": "2026-12-06",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.10.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.0.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.0.0",
+      "date": "2026-12-06",
+      "title": "Vitrine 3D com Zoom Lateral + Painel de Sinopse + Ranking + Temas do Catálogo",
+      "novidades": [
+        "Nova Vitrine 3D no Catálogo: passe séries e filmes lateralmente com o pôster selecionado dando zoom para frente e os demais empilhados nas laterais",
+        "Painel lateral direito animado exibindo descrição/sinopse, ano de lançamento, temporadas, episódios, ranking (★) e botão [Y] Favoritar",
+        "Catálogo separado em 12 temas: Destaques, ★ Melhores, 2026, Séries, Filmes, Desenho, Terror, Comédia, Ação, Animes, Doramas e Novelas",
+        "Sistema de Ranking ligado aos Favoritos + novo filtro '★ Melhores Séries' e atalhos rápidos na aba Buscar"
+      ],
+      "correcoes": [
+        "Sinopse, ano de estreia e avaliação real carregados automaticamente do TVMaze com resumo inteligente em Português no modo offline"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/m3u.hpp (10 flags de temas, extração de ano e baseRating), source/main.cpp (Vitrine 3D Coverflow, Painel Lateral de Detalhes, Ranking e Busca Melhores Séries)",
+        "Suporte completo a Joy-Con (Setas/ZL/ZR/A/Y/[-]) e toque direto nos pôsteres laterais e nos 12 temas"
+      ]
+    },
     {
       "version": "3.10.0",
       "date": "2026-12-06",
