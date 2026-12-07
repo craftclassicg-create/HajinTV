@@ -1555,6 +1555,9 @@ void drawSoftCardShadow(SDL_Renderer* r, int x, int y, int w, int h, int radius)
 // =========================================================================
 // AUTHENTIC 3D NEUMORPHIC UI ELEMENTS KIT (Raised, Inset, Knob, Toggle, Slider, Checkbox, Card!)
 // =========================================================================
+void fillCircle(SDL_Renderer* r, int cx, int cy, int radius, SDL_Color c);
+void strokeCircle(SDL_Renderer* r, int cx, int cy, int radius, int thickness, SDL_Color c);
+
 void drawNeuRaisedBox(SDL_Renderer* r, int x, int y, int w, int h, int radius, SDL_Color fill) {
     fillRoundedRect(r, x - 5, y - 5, w, h, radius + 1, SDL_Color{255, 255, 255, 115});
     fillRoundedRect(r, x - 2, y - 2, w, h, radius,     SDL_Color{255, 255, 255, 215});
