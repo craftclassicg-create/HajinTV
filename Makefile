@@ -28,7 +28,7 @@ ROMFS		:=	romfs
 #---------------------------------------------------------------------------------
 export APP_TITLE	:=	HajinTV
 export APP_AUTHOR	:=	Hajin
-export APP_VERSION	:=	3.9.0
+export APP_VERSION	:=	3.10.0
 
 #---------------------------------------------------------------------------------
 # Explicitly define devkitPro Switch portlibs and libnx roots

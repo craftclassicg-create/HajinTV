@@ -9,12 +9,14 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <string>
@@ -288,6 +290,421 @@ SDL_Texture* loadImageTextureFFmpeg(SDL_Renderer* renderer, const char* path) {
     return tex;
 }
 
+bool decodeImageToRgbaFFmpeg(const char* path, int maxW, int maxH,
+                             std::vector<uint8_t>& outRgba, int& outW, int& outH) {
+    outRgba.clear();
+    outW = 0;
+    outH = 0;
+    if (!path || !path[0]) return false;
+
+    AVFormatContext* fmt = nullptr;
+    if (avformat_open_input(&fmt, path, nullptr, nullptr) != 0 || !fmt) return false;
+    if (avformat_find_stream_info(fmt, nullptr) < 0) {
+        avformat_close_input(&fmt);
+        return false;
+    }
+    int vStream = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (vStream < 0) {
+        avformat_close_input(&fmt);
+        return false;
+    }
+    AVCodecParameters* par = fmt->streams[vStream]->codecpar;
+    const AVCodec* codec = avcodec_find_decoder(par->codec_id);
+    if (!codec) {
+        avformat_close_input(&fmt);
+        return false;
+    }
+    AVCodecContext* ctx = avcodec_alloc_context3(codec);
+    if (!ctx) {
+        avformat_close_input(&fmt);
+        return false;
+    }
+
+    bool ok = false;
+    if (avcodec_parameters_to_context(ctx, par) >= 0 && avcodec_open2(ctx, codec, nullptr) >= 0) {
+        AVPacket* pkt = av_packet_alloc();
+        AVFrame* frame = av_frame_alloc();
+        bool decoded = false;
+        while (pkt && frame && av_read_frame(fmt, pkt) >= 0) {
+            if (pkt->stream_index == vStream) {
+                if (avcodec_send_packet(ctx, pkt) >= 0 && avcodec_receive_frame(ctx, frame) == 0) {
+                    decoded = true;
+                    av_packet_unref(pkt);
+                    break;
+                }
+            }
+            av_packet_unref(pkt);
+        }
+        if (!decoded && frame) {
+            avcodec_send_packet(ctx, nullptr);
+            if (avcodec_receive_frame(ctx, frame) == 0) decoded = true;
+        }
+        if (decoded && frame && frame->width > 0 && frame->height > 0 &&
+            frame->width <= 4096 && frame->height <= 4096) {
+            double scale = std::min(1.0, std::min(static_cast<double>(maxW) / frame->width,
+                                                  static_cast<double>(maxH) / frame->height));
+            int dw = std::max(16, static_cast<int>(std::round(frame->width * scale)));
+            int dh = std::max(16, static_cast<int>(std::round(frame->height * scale)));
+            SwsContext* sws = sws_getContext(
+                frame->width, frame->height, static_cast<AVPixelFormat>(frame->format),
+                dw, dh, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
+            if (sws) {
+                outRgba.resize(static_cast<size_t>(dw) * static_cast<size_t>(dh) * 4u);
+                uint8_t* dstData[4] = {outRgba.data(), nullptr, nullptr, nullptr};
+                int dstLinesize[4] = {dw * 4, 0, 0, 0};
+                sws_scale(sws, frame->data, frame->linesize, 0, frame->height, dstData, dstLinesize);
+                outW = dw;
+                outH = dh;
+                ok = true;
+                sws_freeContext(sws);
+            }
+        }
+        if (frame) av_frame_free(&frame);
+        if (pkt) av_packet_free(&pkt);
+    }
+    avcodec_free_context(&ctx);
+    avformat_close_input(&fmt);
+    return ok;
+}
+
+void drawCoverPoster(SDL_Renderer* r, SDL_Texture* tex, int texW, int texH,
+                     int x, int y, int w, int h, bool fitContain = false) {
+    if (!r || !tex || texW <= 0 || texH <= 0 || w <= 0 || h <= 0) return;
+    if (fitContain) {
+        double sc = std::min(static_cast<double>(w) / texW, static_cast<double>(h) / texH);
+        int dw = std::max(1, static_cast<int>(std::round(texW * sc)));
+        int dh = std::max(1, static_cast<int>(std::round(texH * sc)));
+        SDL_Rect dst{x + (w - dw) / 2, y + (h - dh) / 2, dw, dh};
+        SDL_RenderCopy(r, tex, nullptr, &dst);
+        return;
+    }
+    // Aspect-fill center-top crop so movie/series faces & titles at top are never clipped!
+    double srcAspect = static_cast<double>(texW) / static_cast<double>(texH);
+    double dstAspect = static_cast<double>(w) / static_cast<double>(h);
+    SDL_Rect src{0, 0, texW, texH};
+    if (srcAspect > dstAspect) {
+        int cw = std::max(1, static_cast<int>(std::round(texH * dstAspect)));
+        src.x = (texW - cw) / 2;
+        src.w = cw;
+    } else {
+        int ch = std::max(1, static_cast<int>(std::round(texW / dstAspect)));
+        src.y = std::max(0, (texH - ch) / 5); // Bias slightly toward top (20%) for poster heads/titles!
+        src.h = std::min(texH - src.y, ch);
+    }
+    SDL_Rect dst{x, y, w, h};
+    SDL_RenderCopy(r, tex, &src, &dst);
+}
+
+class PosterCache {
+public:
+    void start() {
+        if (running_.load()) return;
+        hajin::ensureDirectories();
+        stopFlag_.store(false);
+        running_.store(true);
+        worker_ = std::thread(&PosterCache::workerLoop, this);
+    }
+
+    void shutdown() {
+        if (running_.load()) {
+            stopFlag_.store(true);
+            cv_.notify_all();
+            if (worker_.joinable()) worker_.join();
+            running_.store(false);
+        }
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            pending_.clear();
+            queuedKeys_.clear();
+            ready_.clear();
+            failedKeys_.clear();
+        }
+        for (auto& kv : textures_) {
+            if (kv.second.tex) SDL_DestroyTexture(kv.second.tex);
+        }
+        textures_.clear();
+    }
+
+    void beginFrame() { ++frameCounter_; }
+
+    void uploadReady(SDL_Renderer* renderer, int maxPerFrame = 2) {
+        if (!renderer) return;
+        for (int n = 0; n < maxPerFrame; ++n) {
+            ReadyItem item;
+            {
+                std::lock_guard<std::mutex> lk(mtx_);
+                if (ready_.empty()) break;
+                item = std::move(ready_.front());
+                ready_.pop_front();
+            }
+            if (item.w <= 0 || item.h <= 0 || item.rgba.empty()) continue;
+            if (textures_.size() >= MAX_TEXTURES) {
+                evictOldest(8);
+            }
+            SDL_Texture* tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888,
+                                                 SDL_TEXTUREACCESS_STATIC, item.w, item.h);
+            if (tex) {
+                SDL_UpdateTexture(tex, nullptr, item.rgba.data(), item.w * 4);
+                SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+                auto it = textures_.find(item.key);
+                if (it != textures_.end() && it->second.tex) {
+                    SDL_DestroyTexture(it->second.tex);
+                }
+                textures_[item.key] = TexEntry{tex, item.w, item.h, frameCounter_};
+            }
+        }
+    }
+
+    SDL_Texture* getOrRequest(const std::string& key,
+                              const std::string& directUrl,
+                              const std::string& fallbackSeriesTitle,
+                              bool allowTvMazeFallback,
+                              int& outW,
+                              int& outH) {
+        outW = 0;
+        outH = 0;
+        if (key.empty()) return nullptr;
+        auto it = textures_.find(key);
+        if (it != textures_.end()) {
+            it->second.lastFrame = frameCounter_;
+            outW = it->second.w;
+            outH = it->second.h;
+            return it->second.tex;
+        }
+        if (directUrl.empty() && (!allowTvMazeFallback || fallbackSeriesTitle.empty())) {
+            return nullptr;
+        }
+        if (!running_.load()) return nullptr;
+
+        std::lock_guard<std::mutex> lk(mtx_);
+        if (failedKeys_.find(key) != failedKeys_.end() || queuedKeys_.find(key) != queuedKeys_.end()) {
+            return nullptr;
+        }
+        if (pending_.size() >= 18) {
+            // Drop oldest offscreen request so visible items always load first!
+            queuedKeys_.erase(pending_.front().key);
+            pending_.pop_front();
+        }
+        queuedKeys_.insert(key);
+        pending_.push_back(ReqItem{key, directUrl, fallbackSeriesTitle, allowTvMazeFallback});
+        cv_.notify_one();
+        return nullptr;
+    }
+
+private:
+    static constexpr size_t MAX_TEXTURES = 48;
+
+    struct TexEntry {
+        SDL_Texture* tex = nullptr;
+        int w = 0;
+        int h = 0;
+        uint64_t lastFrame = 0;
+    };
+    struct ReqItem {
+        std::string key;
+        std::string directUrl;
+        std::string title;
+        bool allowTvMaze = false;
+    };
+    struct ReadyItem {
+        std::string key;
+        int w = 0;
+        int h = 0;
+        std::vector<uint8_t> rgba;
+    };
+
+    static std::string hashKeyHex(const std::string& s) {
+        uint64_t h = 14695981039346656037ull;
+        for (unsigned char c : s) {
+            h ^= c;
+            h *= 1099511628211ull;
+        }
+        char buf[24];
+        std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(h));
+        return buf;
+    }
+
+    static std::string stripYearSuffix(const std::string& raw) {
+        std::string s = hajin::trim(raw);
+        if (s.size() > 7 && s.back() == ')') {
+            size_t lp = s.rfind(" (");
+            if (lp != std::string::npos && s.size() - lp == 7) {
+                s = hajin::trim(s.substr(0, lp));
+            }
+        }
+        return s;
+    }
+
+    static std::string urlEncodeSimple(const std::string& s) {
+        static constexpr char hex[] = "0123456789ABCDEF";
+        std::string out;
+        out.reserve(s.size() * 2);
+        for (unsigned char c : s) {
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                c == '-' || c == '_' || c == '.' || c == '~') {
+                out.push_back(static_cast<char>(c));
+            } else if (c == ' ') {
+                out.push_back('+');
+            } else {
+                out.push_back('%');
+                out.push_back(hex[(c >> 4) & 0xF]);
+                out.push_back(hex[c & 0xF]);
+            }
+        }
+        return out;
+    }
+
+    static size_t writeMemCb(void* ptr, size_t size, size_t nmemb, void* userdata) {
+        auto* buf = static_cast<std::string*>(userdata);
+        size_t bytes = size * nmemb;
+        if (!buf || buf->size() + bytes > 1536u * 1024u) return 0;
+        buf->append(static_cast<const char*>(ptr), bytes);
+        return bytes;
+    }
+
+    static bool curlFetchSmall(CURL* curl, const std::string& url, std::string& out) {
+        out.clear();
+        if (!curl || !hajin::isHttpUrl(url)) return false;
+        curl_easy_reset(curl);
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeMemCb);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out);
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 4L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 8L);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, hajin::DEFAULT_USER_AGENT);
+        CURLcode res = curl_easy_perform(curl);
+        long code = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+        return (res == CURLE_OK && code >= 200 && code < 300 && !out.empty());
+    }
+
+    static std::string lookupTvMazePoster(CURL* curl, const std::string& title) {
+        std::string clean = stripYearSuffix(title);
+        if (clean.size() < 2) return "";
+        std::string apiUrl = "https://api.tvmaze.com/singlesearch/shows?q=" + urlEncodeSimple(clean);
+        std::string json;
+        if (!curlFetchSmall(curl, apiUrl, json)) return "";
+        size_t imgPos = json.find("\"image\"");
+        if (imgPos == std::string::npos) return "";
+        size_t medPos = json.find("\"medium\"", imgPos);
+        if (medPos == std::string::npos) return "";
+        size_t q1 = json.find('"', medPos + 8);
+        if (q1 == std::string::npos) return "";
+        size_t q2 = json.find('"', q1 + 1);
+        if (q2 == std::string::npos || q2 <= q1 + 1) return "";
+        std::string rawUrl = json.substr(q1 + 1, q2 - q1 - 1);
+        // Unescape JSON slashes if any
+        std::string unesc;
+        unesc.reserve(rawUrl.size());
+        for (size_t i = 0; i < rawUrl.size(); ++i) {
+            if (rawUrl[i] == '\\' && i + 1 < rawUrl.size() && rawUrl[i + 1] == '/') {
+                unesc.push_back('/');
+                ++i;
+            } else {
+                unesc.push_back(rawUrl[i]);
+            }
+        }
+        return hajin::isHttpUrl(unesc) ? unesc : "";
+    }
+
+    void workerLoop() {
+        CURL* curl = curl_easy_init();
+        while (!stopFlag_.load()) {
+            ReqItem req;
+            {
+                std::unique_lock<std::mutex> lk(mtx_);
+                cv_.wait(lk, [&]() { return stopFlag_.load() || !pending_.empty(); });
+                if (stopFlag_.load()) break;
+                // LIFO: most recently visible on-screen card gets decoded first!
+                req = std::move(pending_.back());
+                pending_.pop_back();
+            }
+
+            std::string cachePath = std::string(hajin::POSTER_CACHE_DIR) + "/" + hashKeyHex(req.key) + ".img";
+            bool hasFile = false;
+            {
+                struct stat st{};
+                if (stat(cachePath.c_str(), &st) == 0 && st.st_size > 128) {
+                    hasFile = true;
+                }
+            }
+
+            if (!hasFile && curl && !stopFlag_.load()) {
+                std::string imgUrl = req.directUrl;
+                if (imgUrl.empty() && req.allowTvMaze) {
+                    imgUrl = lookupTvMazePoster(curl, req.title);
+                }
+                if (!imgUrl.empty() && !stopFlag_.load()) {
+                    std::string bytes;
+                    if (curlFetchSmall(curl, imgUrl, bytes) && bytes.size() > 128) {
+                        FILE* fp = std::fopen(cachePath.c_str(), "wb");
+                        if (fp) {
+                            std::fwrite(bytes.data(), 1, bytes.size(), fp);
+                            std::fclose(fp);
+                            hasFile = true;
+                        }
+                    }
+                }
+            }
+
+            bool ok = false;
+            ReadyItem out;
+            out.key = req.key;
+            if (hasFile && !stopFlag_.load()) {
+                ok = decodeImageToRgbaFFmpeg(cachePath.c_str(), 200, 280, out.rgba, out.w, out.h);
+                if (!ok) {
+                    std::remove(cachePath.c_str()); // Remove corrupt/unsupported cache file
+                }
+            }
+
+            std::lock_guard<std::mutex> lk(mtx_);
+            queuedKeys_.erase(req.key);
+            if (ok) {
+                if (ready_.size() >= 8) ready_.pop_front();
+                ready_.push_back(std::move(out));
+            } else {
+                if (failedKeys_.size() > 256) failedKeys_.clear();
+                failedKeys_.insert(req.key);
+            }
+        }
+        if (curl) curl_easy_cleanup(curl);
+    }
+
+    void evictOldest(size_t count) {
+        if (textures_.empty()) return;
+        std::vector<std::pair<uint64_t, std::string>> vec;
+        vec.reserve(textures_.size());
+        for (const auto& kv : textures_) vec.emplace_back(kv.second.lastFrame, kv.first);
+        size_t n = std::min(count, vec.size());
+        std::nth_element(vec.begin(), vec.begin() + static_cast<ptrdiff_t>(n), vec.end(),
+                         [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (size_t i = 0; i < n; ++i) {
+            auto it = textures_.find(vec[i].second);
+            if (it != textures_.end()) {
+                if (it->second.tex) SDL_DestroyTexture(it->second.tex);
+                textures_.erase(it);
+            }
+        }
+    }
+
+    std::atomic<bool> running_{false};
+    std::atomic<bool> stopFlag_{false};
+    std::thread worker_;
+    std::mutex mtx_;
+    std::condition_variable cv_;
+    std::deque<ReqItem> pending_;
+    std::unordered_set<std::string> queuedKeys_;
+    std::unordered_set<std::string> failedKeys_;
+    std::deque<ReadyItem> ready_;
+    std::unordered_map<std::string, TexEntry> textures_;
+    uint64_t frameCounter_ = 0;
+};
+
 double uiPulse(Uint32 now, double periodMs = 240.0) {
     if (g_effectsMode == 0) return 0.5;
     double wave = std::sin(static_cast<double>(now) / periodMs);
@@ -435,6 +852,7 @@ struct SeriesGroup {
     std::string name;
     std::string year;
     std::string group;
+    std::string poster;
     std::vector<int> seasons;
     std::vector<size_t> episodeIndices; // Sorted by season, episode, title
     bool isRemoteSaimo = false;
@@ -1567,6 +1985,7 @@ public:
 
         if (!text_.init(renderer_)) return false;
         colorWheelTex_ = createColorWheelTexture(renderer_, WHEEL_DIAMETER);
+        posterCache_.start();
         player_.init();
 
         padConfigureInput(1, HidNpadStyleSet_NpadStandard);
@@ -1616,6 +2035,8 @@ public:
         while (appletMainLoop() && running) {
             Uint32 now = SDL_GetTicks();
             text_.beginFrame();
+            posterCache_.beginFrame();
+            posterCache_.uploadReady(renderer_, 2);
             pollPlaylistLoader();
             pollUpdateWorker(now);
             if (updateRequestQuit_) {
@@ -1763,6 +2184,7 @@ public:
         loader_.cancelAndJoin();
         if (feedbackWorker_.joinable()) feedbackWorker_.join();
         player_.shutdown();
+        posterCache_.shutdown();
         releaseSplashBg();
         if (colorWheelTex_) { SDL_DestroyTexture(colorWheelTex_); colorWheelTex_ = nullptr; }
         text_.shutdown();
@@ -2299,10 +2721,14 @@ private:
                 SeriesGroup sg;
                 sg.name = std::move(sName);
                 sg.group = ch.group;
+                sg.poster = ch.logo;
                 sg.specialCatFlags = ch.specialCatFlags ? ch.specialCatFlags : hajin::computeSpecialCatFlags(sg.group);
                 sg.episodeIndices.push_back(i);
                 allSeries_.push_back(std::move(sg));
             } else {
+                if (allSeries_[it->second].poster.empty() && !ch.logo.empty()) {
+                    allSeries_[it->second].poster = ch.logo;
+                }
                 allSeries_[it->second].episodeIndices.push_back(i);
             }
         }
@@ -2336,6 +2762,7 @@ private:
             sg.name = ref.year.empty() ? ref.name : (ref.name + " (" + ref.year + ")");
             sg.year = ref.year;
             sg.group = ref.group.empty() ? "Séries" : ref.group;
+            sg.poster = ref.poster;
             sg.specialCatFlags = hajin::computeSpecialCatFlags(sg.group);
             sg.isRemoteSaimo = true;
             sg.episodesLoaded = false;
@@ -2483,17 +2910,29 @@ private:
             bumpFlags(sg.specialCatFlags);
         }
 
-        // Build "Em alta" (Trending) mix of recent/notable Movies & Series
+        // Build "Em alta" (Trending): prioritize featured Movies & Series that have real covers first!
         catalogTrending_.clear();
+        for (size_t i = 0; i < channels_.size() && catalogTrending_.size() < 12; ++i) {
+            if (channels_[i].category == hajin::MediaCategory::Movies && !channels_[i].logo.empty()) {
+                catalogTrending_.push_back(CatalogItem{false, i});
+            }
+        }
         size_t mStep = std::max<size_t>(1, channels_.size() / 24);
         for (size_t i = 0; i < channels_.size() && catalogTrending_.size() < 12; i += mStep) {
-            if (channels_[i].category == hajin::MediaCategory::Movies) {
+            if (channels_[i].category == hajin::MediaCategory::Movies && channels_[i].logo.empty()) {
                 catalogTrending_.push_back(CatalogItem{false, i});
+            }
+        }
+        for (size_t i = 0; i < allSeries_.size() && catalogTrending_.size() < 24; ++i) {
+            if (!allSeries_[i].poster.empty()) {
+                catalogTrending_.push_back(CatalogItem{true, i});
             }
         }
         size_t sStep = std::max<size_t>(1, allSeries_.size() / 24);
         for (size_t i = 0; i < allSeries_.size() && catalogTrending_.size() < 24; i += sStep) {
-            catalogTrending_.push_back(CatalogItem{true, i});
+            if (allSeries_[i].poster.empty()) {
+                catalogTrending_.push_back(CatalogItem{true, i});
+            }
         }
         if (catalogTrendIdx_ >= static_cast<int>(catalogTrending_.size())) {
             catalogTrendIdx_ = 0;
@@ -6796,10 +7235,10 @@ private:
         fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v3.9.0")
+        // Drawer Header ("☰ Menu   v3.10.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v3.9.0";
+        std::string ver = "v3.10.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -7246,7 +7685,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v3.9.0");
+            "HajinTV v3.10.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -7511,7 +7950,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v3.9.0");
+            "HajinTV v3.10.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -7569,7 +8008,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v3.9.0");
+                         "HajinTV v3.10.0");
             return;
         }
 
@@ -7689,7 +8128,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.9.0");
+                     "HajinTV v3.10.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -7822,10 +8261,33 @@ private:
                         strokeRoundedRect(renderer_, cx, cy, cw, chH, 16, COL_BORDER);
                     }
 
-                    // Top rounded art + progress bar
+                    // Top rounded art + real cover image + progress bar
                     fillRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, 74, 12, sel ? accentSoft_ : COL_PANEL);
+                    {
+                        std::string pKey = (!e.seriesName.empty()) ? ("s:" + e.seriesName) : ("m:" + e.title);
+                        std::string pUrl;
+                        if (!e.seriesName.empty()) {
+                            std::string ns = hajin::normalizeSearch(e.seriesName);
+                            for (const auto& sg : allSeries_) {
+                                if (!sg.poster.empty() && hajin::normalizeSearch(sg.name).find(ns) == 0) {
+                                    pUrl = sg.poster; break;
+                                }
+                            }
+                        } else {
+                            for (const auto& ch : channels_) {
+                                if (ch.url == e.url && !ch.logo.empty()) { pUrl = ch.logo; break; }
+                            }
+                        }
+                        int pw = 0, ph = 0;
+                        SDL_Texture* pTex = posterCache_.getOrRequest(
+                            pKey, pUrl, e.seriesName, (e.category == hajin::MediaCategory::Series), pw, ph);
+                        if (pTex) {
+                            drawCoverPoster(renderer_, pTex, pw, ph, cx + 6, cy + 6, cw - 12, 74, false);
+                            strokeRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, 74, 12, sel ? accent_ : COL_BORDER);
+                        }
+                    }
                     if (sel) {
-                        fillCircle(renderer_, cx + cw / 2, cy + 43, 18, accent_);
+                        fillCircle(renderer_, cx + cw / 2, cy + 43, 18, SDL_Color{accent_.r, accent_.g, accent_.b, 228});
                         drawPlayIcon(renderer_, cx + cw / 2, cy + 43, 12, COL_WHITE);
                     }
                     if (e.durationSec > 0.0) {
@@ -7879,13 +8341,23 @@ private:
 
                     int artH = std::max(54, cardH - 56);
                     fillRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, artH, 12, sel ? accentSoft_ : COL_PANEL);
-                    if (sel) {
-                        fillCircle(renderer_, cx + cw / 2, cy + 6 + artH / 2, 18, accent_);
-                        drawPlayIcon(renderer_, cx + cw / 2, cy + 6 + artH / 2, 12, COL_WHITE);
-                    }
 
                     std::string ttl = it.isSeries ? allSeries_[it.index].name : channels_[it.index].title;
                     std::string grp = it.isSeries ? allSeries_[it.index].group : channels_[it.index].group;
+                    {
+                        std::string pUrl = it.isSeries ? allSeries_[it.index].poster : channels_[it.index].logo;
+                        std::string pKey = (it.isSeries ? "s:" : "m:") + ttl;
+                        int pw = 0, ph = 0;
+                        SDL_Texture* pTex = posterCache_.getOrRequest(pKey, pUrl, ttl, it.isSeries, pw, ph);
+                        if (pTex) {
+                            drawCoverPoster(renderer_, pTex, pw, ph, cx + 6, cy + 6, cw - 12, artH, false);
+                            strokeRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, artH, 12, sel ? accent_ : COL_BORDER);
+                        }
+                    }
+                    if (sel) {
+                        fillCircle(renderer_, cx + cw / 2, cy + 6 + artH / 2, 18, SDL_Color{accent_.r, accent_.g, accent_.b, 228});
+                        drawPlayIcon(renderer_, cx + cw / 2, cy + 6 + artH / 2, 12, COL_WHITE);
+                    }
                     int bx = cx + 12;
                     drawBadge(renderer_, text_,
                               it.isSeries ? tr("SÉRIE", "SERIES") : tr("FILME", "MOVIE"),
@@ -7900,7 +8372,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v3.9.0");
+                         "HajinTV v3.10.0");
             return;
         }
 
@@ -7948,9 +8420,16 @@ private:
 
                 if (it.isSeries) {
                     const auto& sg = allSeries_[it.index];
-                    int bx = rx + 16;
+                    int pw = 0, ph = 0;
+                    SDL_Texture* pTex = posterCache_.getOrRequest("s:" + sg.name, sg.poster, sg.name, true, pw, ph);
+                    int bx = rx + 14;
+                    if (pTex) {
+                        drawCoverPoster(renderer_, pTex, pw, ph, rx + 12, ry + 5, 30, 40, false);
+                        strokeRoundedRect(renderer_, rx + 12, ry + 5, 30, 40, 6, sel ? accent_ : COL_BORDER);
+                        bx = rx + 50;
+                    }
                     drawBadge(renderer_, text_, tr("SÉRIE", "SERIES"), bx, ry + 14, accent_, COL_WHITE, bx);
-                    text_.draw(text_.body(), sg.name, bx + 4, ry + 6, COL_TEXT, rw - 340);
+                    text_.draw(text_.body(), sg.name, bx + 4, ry + 6, COL_TEXT, rw - 380);
                     std::string sub = sg.group + "  •  " +
                                       std::to_string(sg.episodesLoaded ? sg.episodeIndices.size()
                                                                        : static_cast<size_t>(sg.remoteEpisodeCount)) +
@@ -7964,10 +8443,19 @@ private:
                     drawBadge(renderer_, text_, tr("EPISÓDIOS", "EPISODES"), rbx, ry + 14, accentSoft_, COL_TEXT, rbx);
                 } else {
                     const auto& ch = channels_[it.index];
-                    int bx = rx + 16;
+                    int bx = rx + 14;
+                    if (!ch.logo.empty()) {
+                        int pw = 0, ph = 0;
+                        SDL_Texture* pTex = posterCache_.getOrRequest("m:" + ch.title, ch.logo, "", false, pw, ph);
+                        if (pTex) {
+                            drawCoverPoster(renderer_, pTex, pw, ph, rx + 12, ry + 5, 30, 40, false);
+                            strokeRoundedRect(renderer_, rx + 12, ry + 5, 30, 40, 6, sel ? accent_ : COL_BORDER);
+                            bx = rx + 50;
+                        }
+                    }
                     drawBadge(renderer_, text_, tr("FILME", "MOVIE"), bx, ry + 14, {0, 142, 158, 255}, COL_WHITE, bx);
-                    text_.draw(text_.body(), ch.title, bx + 4, ry + 6, COL_TEXT, rw - 340);
-                    text_.draw(text_.small(), ch.group, bx + 4, ry + 28, COL_TEXT_MUTED, rw - 340);
+                    text_.draw(text_.body(), ch.title, bx + 4, ry + 6, COL_TEXT, rw - 380);
+                    text_.draw(text_.small(), ch.group, bx + 4, ry + 28, COL_TEXT_MUTED, rw - 380);
 
                     int rbx = rx + rw - 220;
                     const auto* hist = findHistoryByUrl(ch.url);
@@ -8143,6 +8631,13 @@ private:
                 int icx = sx + 64, icy = rowY + 23;
                 fillCircle(renderer_, icx, icy, 14, sel ? accentSoft_ : COL_PANEL);
                 strokeCircle(renderer_, icx, icy, 14, 1, (sel || playingNow) ? accent_ : COL_BORDER);
+                if (!ch.logo.empty()) {
+                    int lw = 0, lh = 0;
+                    SDL_Texture* lTex = posterCache_.getOrRequest("c:" + ch.title, ch.logo, "", false, lw, lh);
+                    if (lTex) {
+                        drawCoverPoster(renderer_, lTex, lw, lh, icx - 11, icy - 11, 22, 22, true);
+                    }
+                }
                 std::string initTxt = ch.title.size() >= 2 ? ch.title.substr(0, 2) : ch.title;
                 text_.draw(text_.small(), initTxt, icx, icy - 9, COL_TEXT, 0, true);
 
@@ -8379,10 +8874,23 @@ private:
 
                 SDL_Color artBg = sel ? accentSoft_ : COL_PANEL;
                 fillRoundedRect(renderer_, cx + 8, cy + 8, cardW - 16, 166, 14, artBg);
-                fillCircle(renderer_, cx + cardW / 2, cy + 92, 46,
-                           SDL_Color{accent_.r, accent_.g, accent_.b, sel ? Uint8(75) : Uint8(36)});
+                {
+                    std::string fTitle = item.isSeries ? allSeries_[item.index].name : channels_[item.index].title;
+                    std::string fUrl   = item.isSeries ? allSeries_[item.index].poster : channels_[item.index].logo;
+                    bool fLive = (!item.isSeries && channels_[item.index].category == hajin::MediaCategory::Live);
+                    std::string fKey = (item.isSeries ? "s:" : (fLive ? "c:" : "m:")) + fTitle;
+                    int pw = 0, ph = 0;
+                    SDL_Texture* pTex = posterCache_.getOrRequest(fKey, fUrl, fTitle, item.isSeries, pw, ph);
+                    if (pTex) {
+                        drawCoverPoster(renderer_, pTex, pw, ph, cx + 8, cy + 8, cardW - 16, 166, fLive);
+                        strokeRoundedRect(renderer_, cx + 8, cy + 8, cardW - 16, 166, 14, sel ? accent_ : COL_BORDER);
+                    } else {
+                        fillCircle(renderer_, cx + cardW / 2, cy + 92, 46,
+                                   SDL_Color{accent_.r, accent_.g, accent_.b, sel ? Uint8(75) : Uint8(36)});
+                    }
+                }
                 if (sel) {
-                    fillCircle(renderer_, cx + cardW / 2, cy + 92, 24, accent_);
+                    fillCircle(renderer_, cx + cardW / 2, cy + 92, 24, SDL_Color{accent_.r, accent_.g, accent_.b, 230});
                     drawPlayIcon(renderer_, cx + cardW / 2, cy + 92, 16, COL_WHITE);
                 }
 
@@ -8436,7 +8944,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v3.9.0");
+                     "HajinTV v3.10.0");
     }
 
     void renderHistoryTab() {
@@ -8582,7 +9090,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.9.0");
+                     "HajinTV v3.10.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -9074,7 +9582,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v3.9.0");
+                         "HajinTV v3.10.0");
             return;
         }
 
@@ -9130,7 +9638,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v3.9.0");
+                     "HajinTV v3.10.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -9373,6 +9881,23 @@ private:
             double flashT = 1.0 - (static_cast<double>(enterEl) / 500.0);
             fillRect(renderer_, 6, 82, SCREEN_W - 6, 222,
                      SDL_Color{accent_.r, accent_.g, accent_.b, static_cast<Uint8>(flashT * 38.0)});
+        }
+
+        // Right Hero Cover Poster Card for this Series (automatic TMDB / M3U / TVMaze cover!)
+        {
+            int pcX = SCREEN_W - 180, pcY = 94, pcW = 148, pcH = 198;
+            drawSoftCardShadow(renderer_, pcX, pcY, pcW, pcH, 16);
+            fillRoundedRect(renderer_, pcX, pcY, pcW, pcH, 16, COL_PANEL);
+            int pw = 0, ph = 0;
+            SDL_Texture* pTex = posterCache_.getOrRequest("s:" + sg.name, sg.poster, sg.name, true, pw, ph);
+            if (pTex) {
+                drawCoverPoster(renderer_, pTex, pw, ph, pcX + 3, pcY + 3, pcW - 6, pcH - 6, false);
+            } else {
+                fillCircle(renderer_, pcX + pcW / 2, pcY + pcH / 2 - 10, 30, accentSoft_);
+                drawPlayIcon(renderer_, pcX + pcW / 2, pcY + pcH / 2 - 10, 18, accent_);
+                text_.draw(text_.small(), tr("CAPA", "COVER"), pcX + pcW / 2, pcY + pcH - 34, COL_TEXT_DIM, pcW - 16, true);
+            }
+            strokeRoundedRect(renderer_, pcX, pcY, pcW, pcH, 16, accent_);
         }
 
         text_.draw(text_.hero(), sg.name, 36 + heroSlideX, 108, COL_TEXT, 940);
@@ -9698,7 +10223,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.9.0");
+                     "HajinTV v3.10.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -10322,7 +10847,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v3.9.0");
+                     "HajinTV v3.10.0");
     }
 
     // =========================================================================
@@ -10440,7 +10965,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v3.9.0");
+                     "HajinTV v3.10.0");
     }
 
     void renderLoadingOverlay(Uint32 now) {
@@ -10482,6 +11007,7 @@ private:
     SDL_Renderer* renderer_ = nullptr;
     SDL_Texture* colorWheelTex_ = nullptr;
     TextRenderer text_;
+    PosterCache posterCache_;
     hajin::MediaPlayer player_;
     PadState pad_{};
     RepeatTimer repeat_;

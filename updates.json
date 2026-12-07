@@ -1,9 +1,27 @@
 {
-  "latest_version": "3.9.0",
+  "latest_version": "3.10.0",
   "required": true,
   "published_at": "2026-12-06",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.9.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.10.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "3.10.0",
+      "date": "2026-12-06",
+      "title": "Capas Reais Automáticas em Séries, Filmes e Canais (M3U, TMDB & TVMaze)",
+      "novidades": [
+        "Download e exibição automática das capas reais nos cartões de Séries, Filmes, Em Alta, Continue Assistindo, Favoritos, Tela da Série e logos dos Canais Ao Vivo",
+        "Suporte completo a capas tvg-logo de listas M3U/M3U8, logos de canais-saimo (canais.txt) e capas TMDB w342 de filmes-saimo (destaques.txt)",
+        "Busca automática de capas de séries via TVMaze (gratuito, sem chave API) quando a lista não trouxer imagem",
+        "Cache inteligente no cartão SD (sdmc:/switch/HajinTV/cache/posters/) + cache LRU em RAM (máx 48 texturas) mantendo 60 FPS"
+      ],
+      "correcoes": [
+        "Prioriza títulos com capa oficial na fileira 'Em alta' do Catálogo ao carregar os links de canais e filmes"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/m3u.hpp (destaques.txt + SaimoSeriesRef::poster + cache dir), source/main.cpp (PosterCache assíncrono curl+FFmpeg + renderização nas abas)",
+        "Decodificação assíncrona em thread separada via FFmpeg (JPG/PNG/WebP) com limite de 2 uploads/frame"
+      ]
+    },
     {
       "version": "3.9.0",
       "date": "2026-12-06",

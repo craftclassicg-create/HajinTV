@@ -4,6 +4,9 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Capas Reais Automáticas em Séries, Filmes e Canais (`v3.10.0`)**:
+  - **Exibição real de pôsteres e logos**: carrega automaticamente `tvg-logo` de listas **M3U/M3U8**, logos de **`canais.txt`**, capas oficiais **TMDB `w342`** de **`destaques.txt`** (`filmes-saimo.pages.dev`) e fallback gratuito via **TVMaze** para séries sem capa explícita!
+  - **Engine assíncrona leve para Nintendo Switch (`PosterCache`)**: baixa e decodifica via **libcurl + FFmpeg** em segundo plano, salva cache no cartão SD (`sdmc:/switch/HajinTV/cache/posters/`) e mantém limite LRU de 48 texturas em RAM para 60 FPS constantes.
 - **Novo Design `Futurista 3D ◈` (Amazing 3D UI/UX + Menu Espacial 3D) (`v3.9.0`)**:
   - **10º estilo exclusivo na Galeria 5×2 (`Design → Tema & Fundo`)**: fundo cósmico escuro com **grade em perspectiva 3D animada**, **retículos HUD sci-fi**, **cartões flutuantes com extrusão 3D neon** e **menu lateral `(X)` em pilha espacial 3D** com **holograma 3D wireframe rotativo**!
 - **Novo Estilo `Vidro Iridescente ✦` (Glassmorfismo 3D) + Saudação Inteligente (`v3.8.0`)**:

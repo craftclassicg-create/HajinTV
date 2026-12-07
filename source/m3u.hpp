@@ -25,6 +25,8 @@ namespace hajin {
 
 inline constexpr const char* BASE_DIR = "sdmc:/switch/HajinTV";
 inline constexpr const char* LISTS_DIR = "sdmc:/switch/HajinTV/lists";
+inline constexpr const char* CACHE_DIR = "sdmc:/switch/HajinTV/cache";
+inline constexpr const char* POSTER_CACHE_DIR = "sdmc:/switch/HajinTV/cache/posters";
 inline constexpr const char* PLAYLISTS_FILE = "sdmc:/switch/HajinTV/playlists.tsv";
 inline constexpr const char* LINKS_TXT_FILE = "sdmc:/switch/HajinTV/lists.txt";
 inline constexpr const char* FAVORITES_FILE = "sdmc:/switch/HajinTV/favorites.txt";
@@ -78,6 +80,7 @@ struct SaimoSeriesRef {
     int shard = 0;
     int episodeCount = 0;
     std::string group;
+    std::string poster;
 };
 
 struct EpgProgram {
@@ -370,6 +373,8 @@ inline void ensureDirectories() {
     mkdir("sdmc:/switch", 0777);
     mkdir(BASE_DIR, 0777);
     mkdir(LISTS_DIR, 0777);
+    mkdir(CACHE_DIR, 0777);
+    mkdir(POSTER_CACHE_DIR, 0777);
 }
 
 inline std::string sanitizeTsvField(const std::string& in) {
@@ -2231,6 +2236,45 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                     std::string().swap(catRaw);
                 }
 
+                // Optional TMDB cover art lookup from destaques.txt (real w342 movie & series covers!)
+                std::unordered_map<std::string, std::string> posterLookup;
+                std::string destRaw;
+                if (!(cancelFlag && cancelFlag->load())) {
+                    if (progressCb) progressCb("Carregando capas dos destaques...");
+                    if (fetchWithHandle(curl, vodBase + "destaques.txt", cfg.defaultUserAgent, cfg.defaultReferer, destRaw, err, cancelFlag)) {
+                        std::string capaBase = "https://image.tmdb.org/t/p/w342";
+                        std::istringstream dss(destRaw);
+                        std::string dline;
+                        while (std::getline(dss, dline)) {
+                            dline = trim(dline);
+                            if (dline.empty() || dline[0] == '#') continue;
+                            if (startsWithIgnoreCase(dline, "capa:")) {
+                                std::string b = trim(dline.substr(5));
+                                if (isHttpUrl(b)) capaBase = b;
+                                continue;
+                            }
+                            if (dline.size() > 2 && (dline[0] == 'f' || dline[0] == 's') && dline[1] == '\t') {
+                                std::vector<std::string> cols;
+                                cols.reserve(5);
+                                size_t pos = 0;
+                                while (true) {
+                                    size_t tb = dline.find('\t', pos);
+                                    if (tb == std::string::npos) { cols.push_back(dline.substr(pos)); break; }
+                                    cols.push_back(dline.substr(pos, tb - pos));
+                                    pos = tb + 1;
+                                }
+                                if (cols.size() >= 5 && !cols[1].empty() && !cols[4].empty()) {
+                                    std::string pPath = trim(cols[4]);
+                                    std::string fullUrl = isHttpUrl(pPath) ? pPath : (capaBase + pPath);
+                                    std::string key = cols[0] + ":" + normalizeSearch(trim(cols[1]));
+                                    posterLookup[key] = std::move(fullUrl);
+                                }
+                            }
+                        }
+                    }
+                    std::string().swap(destRaw);
+                }
+
                 // Reusable buffers across all 27 letters to prevent heap fragmentation!
                 std::string sRaw;
                 std::string mRaw;
@@ -2275,6 +2319,10 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                                 ref.group = (cit != catLookup.end())
                                                 ? mapSaimoCategoryLabel(cit->second, true)
                                                 : "Séries";
+                                auto pit = posterLookup.find("s:" + normalizeSearch(ref.name));
+                                if (pit != posterLookup.end()) {
+                                    ref.poster = pit->second;
+                                }
                                 outVodIndex.seriesRefs.push_back(std::move(ref));
                             }
                         }
@@ -2323,6 +2371,10 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                             ch.group = (cit != catLookup.end())
                                            ? mapSaimoCategoryLabel(cit->second, false)
                                            : "Filmes";
+                            auto pit = posterLookup.find("f:" + normalizeSearch(ch.title));
+                            if (pit != posterLookup.end()) {
+                                ch.logo = pit->second;
+                            }
                             ch.specialCatFlags = computeSpecialCatFlags(ch.group);
                             ch.category = MediaCategory::Movies;
                             ch.isFavorite = (favorites.find(ch.url) != favorites.end());
@@ -2489,7 +2541,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "3.9.0";
+constexpr const char* APP_CURRENT_VERSION = "3.10.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2695,6 +2747,14 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"3.10.0", "2026-12-06", "Capas Reais Automáticas em Séries, Filmes e Canais (M3U, TMDB & TVMaze)",
+         {"Download e exibição automática das capas reais nos cartões de Séries, Filmes, Em Alta, Continue Assistindo, Favoritos, Tela da Série e logos dos Canais Ao Vivo",
+          "Suporte completo a capas tvg-logo de listas M3U/M3U8, logos de canais-saimo (canais.txt) e capas TMDB w342 de filmes-saimo (destaques.txt)",
+          "Busca automática de capas de séries via TVMaze (gratuito, sem chave API) quando a lista não trouxer imagem",
+          "Cache inteligente em disco no cartão SD (sdmc:/switch/HajinTV/cache/posters/) + cache LRU em RAM (máx 48 texturas) sem travar os 60 FPS"},
+         {"Prioriza títulos com capa oficial na fileira 'Em alta' do Catálogo ao carregar suas fontes"},
+         {"Arquivos alterados: source/m3u.hpp (destaques.txt + SaimoSeriesRef::poster + cache dir), source/main.cpp (PosterCache assíncrono curl+FFmpeg + renderização nas abas)",
+          "Decodificação assíncrona em thread separada via FFmpeg (JPG/PNG/WebP) limitada a 2 uploads/frame para fluidez total no Switch"}},
         {"3.9.0", "2026-12-06", "Novo Design Futurista 3D UI/UX + Menu Espacial 3D (Galeria 10 Temas)",
          {"Novo 10o tema 'Futurista 3D' com grade espacial em perspectiva 3D animada, brilho neon ciano/violeta e retículos HUD",
           "Menu oculto (X) transformado em pilha espacial 3D: item focado salta para frente com base 3D neon e holograma 3D giratório",
