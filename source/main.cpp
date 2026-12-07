@@ -73,7 +73,7 @@ struct ThemePresetSpec {
     SDL_Color accent2;
 };
 
-constexpr int NUM_THEME_PRESETS = 10;
+constexpr int NUM_THEME_PRESETS = 11;
 constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
     {"Switch Branco ★", "Switch White ★", "Branco + Letras Pretas", "White + Black Text", true,
      {244, 246, 249, 255}, {255, 255, 255, 255}, {236, 239, 245, 255}, {255, 255, 255, 255},
@@ -114,7 +114,11 @@ constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
     {"Futurista 3D ◈", "Futuristic 3D ◈", "Menu 3D + Grade Holo", "3D Spatial UI + Grid", false,
      {6, 9, 20, 255}, {12, 18, 36, 212}, {18, 27, 52, 196}, {15, 22, 44, 224},
      {22, 42, 74, 240}, {48, 128, 198, 255}, {242, 248, 255, 255}, {148, 182, 220, 255}, {92, 124, 168, 255},
-     {0, 229, 255, 255}, {138, 76, 255, 255}}
+     {0, 229, 255, 255}, {138, 76, 255, 255}},
+    {"Matcha Aris ✿", "Matcha Aris ✿", "Personagem + Sunburst", "Anime Character + Rays", true,
+     {247, 251, 234, 255}, {255, 255, 255, 240}, {236, 245, 214, 236}, {255, 255, 255, 244},
+     {232, 246, 204, 255}, {142, 152, 108, 255}, {44, 52, 32, 255}, {96, 108, 74, 255}, {134, 144, 110, 255},
+     {148, 174, 106, 255}, {210, 234, 172, 255}}
 };
 
 struct WelcomeStyleSpec {
@@ -365,6 +369,51 @@ bool decodeImageToRgbaFFmpeg(const char* path, int maxW, int maxH,
     avcodec_free_context(&ctx);
     avformat_close_input(&fmt);
     return ok;
+}
+
+// Decode an image with smooth anti-aliased circle (cornerRadius < 0) or rounded-rect alpha mask!
+SDL_Texture* loadMaskedTextureFFmpeg(SDL_Renderer* r, const char* path, int maxW, int maxH, int cornerRadius) {
+    if (!r || !path || !path[0]) return nullptr;
+    std::vector<uint8_t> rgba;
+    int w = 0, h = 0;
+    if (!decodeImageToRgbaFFmpeg(path, maxW, maxH, rgba, w, h) || w <= 0 || h <= 0) return nullptr;
+
+    if (cornerRadius < 0) {
+        double cx = (w - 1) * 0.5;
+        double cy = (h - 1) * 0.5;
+        double rad = std::min(w, h) * 0.5 - 0.8;
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                double dx = x - cx;
+                double dy = y - cy;
+                double dist = std::sqrt(dx * dx + dy * dy);
+                double a = std::clamp(rad - dist + 0.75, 0.0, 1.0);
+                rgba[(static_cast<size_t>(y) * w + x) * 4u + 3u] = static_cast<uint8_t>(a * 255.0);
+            }
+        }
+    } else if (cornerRadius > 0) {
+        double rad = std::min(static_cast<double>(cornerRadius), std::min(w, h) * 0.5);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                double dx = 0.0, dy = 0.0;
+                if (x < rad) dx = rad - x;
+                else if (x > w - 1 - rad) dx = x - (w - 1 - rad);
+                if (y < rad) dy = rad - y;
+                else if (y > h - 1 - rad) dy = y - (h - 1 - rad);
+                if (dx > 0.0 && dy > 0.0) {
+                    double dist = std::sqrt(dx * dx + dy * dy);
+                    double a = std::clamp(rad - dist + 0.65, 0.0, 1.0);
+                    rgba[(static_cast<size_t>(y) * w + x) * 4u + 3u] = static_cast<uint8_t>(a * 255.0);
+                }
+            }
+        }
+    }
+
+    SDL_Texture* tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h);
+    if (!tex) return nullptr;
+    SDL_UpdateTexture(tex, nullptr, rgba.data(), w * 4);
+    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+    return tex;
 }
 
 void drawCoverPoster(SDL_Renderer* r, SDL_Texture* tex, int texW, int texH,
@@ -1684,6 +1733,65 @@ void drawFuturistic3DBackdrop(SDL_Renderer* r, Uint32 now) {
     SDL_RenderDrawLine(r, SCREEN_W - 34, SCREEN_H - 52, SCREEN_W - 12, SCREEN_H - 52); SDL_RenderDrawLine(r, SCREEN_W - 12, SCREEN_H - 74, SCREEN_W - 12, SCREEN_H - 52);
 }
 
+// Pre-baked anti-aliased Pastel Matcha Sunburst Rays Texture (640x640 -> 60 FPS GPU rotation!)
+SDL_Texture* createMatchaSunburstTexture(SDL_Renderer* r) {
+    if (!r) return nullptr;
+    const int S = 512;
+    std::vector<uint8_t> rgba(static_cast<size_t>(S) * S * 4u, 255);
+    const double cx = (S - 1) * 0.5;
+    const double cy = (S - 1) * 0.5;
+    const double numPairs = 12.0; // 24 crisp alternating matcha & cream rays!
+    const double twoPi = 6.283185307179586;
+
+    for (int y = 0; y < S; ++y) {
+        for (int x = 0; x < S; ++x) {
+            double dx = x - cx;
+            double dy = y - cy;
+            double ang = std::atan2(dy, dx);
+            if (ang < 0.0) ang += twoPi;
+            double phase = std::fmod(ang / twoPi * numPairs, 1.0);
+            // Smooth edge anti-aliasing around 0.0 / 0.5 ray boundaries
+            double dist = std::sqrt(dx * dx + dy * dy);
+            double edgeW = (dist > 6.0) ? (0.45 / dist * numPairs / twoPi) : 0.08;
+            double t = 0.0;
+            if (phase < 0.5) {
+                double d0 = std::min(phase, 0.5 - phase);
+                t = std::clamp(d0 / std::max(0.004, edgeW), 0.0, 1.0);
+            } else {
+                double d1 = std::min(phase - 0.5, 1.0 - phase);
+                t = 1.0 - std::clamp(d1 / std::max(0.004, edgeW), 0.0, 1.0);
+            }
+            // Cream off-white (#FAFDF4) <-> Pastel Matcha Lime (#CFEAA8)
+            uint8_t rr = static_cast<uint8_t>(250.0 * (1.0 - t) + 207.0 * t);
+            uint8_t gg = static_cast<uint8_t>(253.0 * (1.0 - t) + 234.0 * t);
+            uint8_t bb = static_cast<uint8_t>(244.0 * (1.0 - t) + 168.0 * t);
+            size_t idx = (static_cast<size_t>(y) * S + x) * 4u;
+            rgba[idx + 0] = rr;
+            rgba[idx + 1] = gg;
+            rgba[idx + 2] = bb;
+            rgba[idx + 3] = 255;
+        }
+    }
+    SDL_Texture* tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, S, S);
+    if (!tex) return nullptr;
+    SDL_UpdateTexture(tex, nullptr, rgba.data(), S * 4);
+    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
+    return tex;
+}
+
+void drawMatchaArisBackdrop(SDL_Renderer* r, SDL_Texture* sunburstTex, Uint32 now) {
+    if (sunburstTex) {
+        double angle = (g_effectsMode == 0) ? 0.0 : std::fmod(static_cast<double>(now) * 0.0032, 360.0);
+        const int sz = 1520;
+        SDL_Rect dst{(SCREEN_W - sz) / 2, (SCREEN_H - sz) / 2, sz, sz};
+        SDL_RenderCopyEx(r, sunburstTex, nullptr, &dst, angle, nullptr, SDL_FLIP_NONE);
+    } else {
+        fillRect(r, 0, 0, SCREEN_W, SCREEN_H, SDL_Color{247, 251, 234, 255});
+    }
+    // Soft luminous matcha halo behind center for cozy readability
+    fillCircle(r, SCREEN_W / 2, SCREEN_H / 2, 260, SDL_Color{255, 255, 255, 58});
+}
+
 // KAMUI-style carousel pagination indicator ("━━ • • •")
 void drawCarouselDots(SDL_Renderer* r, int cx, int y, int total, int current, SDL_Color accent) {
     if (total <= 1) return;
@@ -2260,6 +2368,7 @@ public:
         player_.shutdown();
         posterCache_.shutdown();
         releaseSplashBg();
+        releaseArisAssets();
         if (colorWheelTex_) { SDL_DestroyTexture(colorWheelTex_); colorWheelTex_ = nullptr; }
         text_.shutdown();
         if (renderer_) { SDL_DestroyRenderer(renderer_); renderer_ = nullptr; }
@@ -2447,6 +2556,194 @@ private:
             splashBgTex_ = nullptr;
         }
         splashBgLoadedStyle_ = -1;
+    }
+
+    void releaseArisAssets() {
+        auto kill = [](SDL_Texture*& t) { if (t) { SDL_DestroyTexture(t); t = nullptr; } };
+        kill(arisSunburstTex_);
+        kill(arisHeroTex_);
+        kill(arisAvatarTex_);
+        kill(arisEyeZoomTex_);
+        kill(arisEyesStripTex_);
+        kill(arisMini1Tex_);
+        kill(arisMini2Tex_);
+        arisAssetsLoaded_ = false;
+    }
+
+    void ensureArisAssetsLoaded() {
+        if (arisAssetsLoaded_ || !renderer_) return;
+        arisAssetsLoaded_ = true;
+        arisSunburstTex_  = createMatchaSunburstTexture(renderer_);
+        arisHeroTex_      = loadMaskedTextureFFmpeg(renderer_, "romfs:/themes/matcha_aris/hero.jpg", 460, 460, 26);
+        arisAvatarTex_    = loadMaskedTextureFFmpeg(renderer_, "romfs:/themes/matcha_aris/avatar.jpg", 140, 140, -1);
+        arisEyeZoomTex_   = loadMaskedTextureFFmpeg(renderer_, "romfs:/themes/matcha_aris/eye_zoom.jpg", 96, 96, -1);
+        arisEyesStripTex_ = loadMaskedTextureFFmpeg(renderer_, "romfs:/themes/matcha_aris/eyes_strip.jpg", 220, 66, 33);
+        arisMini1Tex_     = loadMaskedTextureFFmpeg(renderer_, "romfs:/themes/matcha_aris/mini1.jpg", 128, 128, 12);
+        arisMini2Tex_     = loadMaskedTextureFFmpeg(renderer_, "romfs:/themes/matcha_aris/mini2.jpg", 128, 128, 12);
+    }
+
+    // Renders the FULL Matcha Aris Kawaii Character UI Board (exact recreation of the reference design!)
+    void renderArisCharacterBoard(int bx, int by, int bSize, Uint32 now, bool showDock) {
+        ensureArisAssetsLoaded();
+        const SDL_Color oliveDark  = {128, 138, 96, 255};
+        const SDL_Color oliveMid   = {148, 166, 106, 255};
+        const SDL_Color sagePill   = {164, 186, 124, 255};
+        const SDL_Color creamSage  = {212, 218, 182, 255};
+        const SDL_Color mintMatcha = {206, 226, 188, 255};
+
+        double bob = (g_effectsMode == 0) ? 0.0 : std::sin(static_cast<double>(now) / 480.0) * 3.0;
+        int iy = by + static_cast<int>(bob);
+
+        // 1. Main Sage-Olive Rounded Border Frame + Full Matcha Aris Anime Portrait!
+        int frameX = bx + static_cast<int>(bSize * 0.09);
+        int frameY = iy + static_cast<int>(bSize * 0.08);
+        int frameW = static_cast<int>(bSize * 0.80);
+        int frameH = static_cast<int>(bSize * 0.82);
+
+        drawSoftCardShadow(renderer_, frameX, frameY, frameW, frameH, 24);
+        fillRoundedRect(renderer_, frameX - 4, frameY - 4, frameW + 8, frameH + 8, 26, oliveDark);
+        fillRoundedRect(renderer_, frameX, frameY, frameW, frameH, 22, COL_WHITE);
+        if (arisHeroTex_) {
+            SDL_Rect heroDst{frameX + 3, frameY + 3, frameW - 6, frameH - 6};
+            SDL_RenderCopy(renderer_, arisHeroTex_, nullptr, &heroDst);
+        } else {
+            fillRoundedRect(renderer_, frameX + 3, frameY + 3, frameW - 6, frameH - 6, 20, mintMatcha);
+        }
+
+        // 2. Top-Left Circular Character Avatar + Overlapping Olive (+) Button!
+        int avR = std::max(26, bSize / 9);
+        int avCx = frameX + avR + 10;
+        int avCy = frameY + avR + 8;
+        fillCircle(renderer_, avCx, avCy, avR + 4, COL_WHITE);
+        strokeCircle(renderer_, avCx, avCy, avR + 4, 2, oliveDark);
+        if (arisAvatarTex_) {
+            SDL_Rect avDst{avCx - avR, avCy - avR, avR * 2, avR * 2};
+            SDL_RenderCopy(renderer_, arisAvatarTex_, nullptr, &avDst);
+        }
+        int plusR = std::max(11, avR / 3);
+        int plusX = avCx + static_cast<int>(avR * 0.72);
+        int plusY = avCy - static_cast<int>(avR * 0.72);
+        fillCircle(renderer_, plusX, plusY, plusR + 2, COL_WHITE);
+        fillCircle(renderer_, plusX, plusY, plusR, oliveDark);
+        text_.draw(text_.small(), "+", plusX, plusY - 8, COL_WHITE, 0, true);
+
+        // 3. Left Floating White Vertical Kawaii Icon Pill Dock (with speech-bubble tip!)
+        if (showDock && bSize >= 280) {
+            int dkW = 36;
+            int dkH = 164;
+            int dkX = frameX - 14;
+            int dkY = avCy + avR + 14;
+            drawSoftCardShadow(renderer_, dkX, dkY, dkW, dkH, 18);
+            fillRoundedRect(renderer_, dkX, dkY, dkW, dkH, 18, COL_WHITE);
+            strokeRoundedRect(renderer_, dkX, dkY, dkW, dkH, 18, creamSage);
+            // Tiny downward bubble tip
+            fillCircle(renderer_, dkX + dkW / 2, dkY + dkH + 2, 5, COL_WHITE);
+            const char* dockIcons[5] = {"♡", "Q", "●", "∞", "✿"};
+            for (int k = 0; k < 5; ++k) {
+                int icy = dkY + 14 + k * 30;
+                SDL_Color ic = (k == 0) ? SDL_Color{216, 134, 158, 255} : oliveDark;
+                text_.draw(text_.small(), dockIcons[k], dkX + dkW / 2, icy, ic, 0, true);
+            }
+        }
+
+        // 4. Top-Right Sage "Search..." Pill + 3 Staggered Horizontal Accent Bars!
+        int srW = static_cast<int>(bSize * 0.44);
+        int srH = 30;
+        int srX = frameX + frameW - srW + 10;
+        int srY = frameY - 12;
+        fillRoundedRect(renderer_, srX - 2, srY - 2, srW + 4, srH + 4, 17, COL_WHITE);
+        fillRoundedRect(renderer_, srX, srY, srW, srH, 15, sagePill);
+        text_.draw(text_.small(), "Search...", srX + 14, srY + 6, COL_WHITE);
+        strokeCircle(renderer_, srX + srW - 18, srY + 13, 5, 2, COL_WHITE);
+        SDL_SetRenderDrawColor(renderer_, 255, 255, 255, 255);
+        SDL_RenderDrawLine(renderer_, srX + srW - 14, srY + 17, srX + srW - 10, srY + 21);
+
+        // 3 Staggered Horizontal Bars right beneath Search pill
+        int barX = srX + srW / 4;
+        fillRoundedRect(renderer_, barX + 18, srY + srH + 7,  srW - 14, 7, 3, mintMatcha);
+        fillRoundedRect(renderer_, barX - 6,  srY + srH + 17, srW + 8,  8, 4, oliveDark);
+        fillRoundedRect(renderer_, barX + 10, srY + srH + 28, srW - 4,  7, 3, creamSage);
+
+        // 5. Right Chunky Bubble Stickers: "LOVELY" (olive) & "CUTE" (white)!
+        int stX = frameX + frameW - 92;
+        int stY = srY + srH + 46;
+        fillRoundedRect(renderer_, stX, stY, 102, 28, 14, oliveMid);
+        strokeRoundedRect(renderer_, stX, stY, 102, 28, 14, COL_WHITE);
+        text_.draw(text_.small(), "LOVELY", stX + 51, stY + 5, COL_WHITE, 0, true);
+
+        fillRoundedRect(renderer_, stX - 10, stY + 34, 88, 28, 14, COL_WHITE);
+        strokeRoundedRect(renderer_, stX - 10, stY + 34, 88, 28, 14, oliveMid);
+        text_.draw(text_.small(), "CUTE", stX + 34, stY + 39, oliveDark, 0, true);
+
+        // 6. Right Vertical 3-Color Matcha Swatch Capsule + Circular White Heart Button!
+        int capW = 36, capH = 110;
+        int capX = frameX + frameW - 16;
+        int capY = stY + 70;
+        drawSoftCardShadow(renderer_, capX, capY, capW, capH, 18);
+        fillRoundedRect(renderer_, capX, capY, capW, capH, 18, COL_WHITE);
+        strokeRoundedRect(renderer_, capX, capY, capW, capH, 18, oliveDark);
+        fillCircle(renderer_, capX + capW / 2, capY + 22, 13, creamSage);
+        fillCircle(renderer_, capX + capW / 2, capY + 55, 13, oliveDark);
+        fillCircle(renderer_, capX + capW / 2, capY + 88, 13, mintMatcha);
+
+        int hCx = capX + capW / 2;
+        int hCy = capY + capH + 22;
+        fillCircle(renderer_, hCx, hCy, 16, COL_WHITE);
+        strokeCircle(renderer_, hCx, hCy, 16, 1, creamSage);
+        text_.draw(text_.small(), "♥", hCx, hCy - 8, oliveMid, 0, true);
+
+        // 7. Left Overlapping Circular Eye-Zoom Bubble + Horizontal Eye-Strip Pill!
+        int ezR = std::max(18, bSize / 16);
+        int ezCx = frameX + ezR + 24;
+        int ezCy = frameY + frameH - 134;
+        fillCircle(renderer_, ezCx, ezCy, ezR + 3, COL_WHITE);
+        if (arisEyeZoomTex_) {
+            SDL_Rect ezDst{ezCx - ezR, ezCy - ezR, ezR * 2, ezR * 2};
+            SDL_RenderCopy(renderer_, arisEyeZoomTex_, nullptr, &ezDst);
+        }
+        int esW = std::max(88, bSize / 4);
+        int esH = 30;
+        int esX = frameX - 10;
+        int esY = ezCy + ezR + 6;
+        fillRoundedRect(renderer_, esX - 3, esY - 3, esW + 6, esH + 6, 18, COL_WHITE);
+        if (arisEyesStripTex_) {
+            SDL_Rect esDst{esX, esY, esW, esH};
+            SDL_RenderCopy(renderer_, arisEyesStripTex_, nullptr, &esDst);
+        }
+
+        // 8. Bottom-Left Olive Double-Photo Frame (mini1 happy smile + mini2 sweet portrait!)
+        int mpW = std::max(60, bSize / 6);
+        int dpW = mpW * 2 + 18;
+        int dpH = mpW + 14;
+        int dpX = frameX - 16;
+        int dpY = frameY + frameH - dpH + 14;
+        drawSoftCardShadow(renderer_, dpX, dpY, dpW, dpH, 14);
+        fillRoundedRect(renderer_, dpX, dpY, dpW, dpH, 14, oliveDark);
+        strokeRoundedRect(renderer_, dpX, dpY, dpW, dpH, 14, COL_WHITE);
+        fillRoundedRect(renderer_, dpX + 5, dpY + 5, mpW + 2, mpW + 2, 10, COL_WHITE);
+        fillRoundedRect(renderer_, dpX + mpW + 11, dpY + 5, mpW + 2, mpW + 2, 10, COL_WHITE);
+        if (arisMini1Tex_) {
+            SDL_Rect m1{dpX + 6, dpY + 6, mpW, mpW};
+            SDL_RenderCopy(renderer_, arisMini1Tex_, nullptr, &m1);
+        }
+        if (arisMini2Tex_) {
+            SDL_Rect m2{dpX + mpW + 12, dpY + 6, mpW, mpW};
+            SDL_RenderCopy(renderer_, arisMini2Tex_, nullptr, &m2);
+        }
+
+        // 9. Bottom-Right Chunky White-Outlined "Aris" Signature + "06." White Square Tag!
+        int sigCx = frameX + frameW - 106;
+        int sigCy = frameY + frameH - 42;
+        text_.drawStickerText(text_.splashSub(), "Aris", sigCx, sigCy,
+                              sagePill, oliveDark, COL_WHITE, 180, 255, true);
+
+        int tagS = 54;
+        int tagX = frameX + frameW - 34;
+        int tagY = frameY + frameH - 36;
+        drawSoftCardShadow(renderer_, tagX, tagY, tagS, tagS, 14);
+        fillRoundedRect(renderer_, tagX, tagY, tagS, tagS, 14, COL_WHITE);
+        strokeRoundedRect(renderer_, tagX, tagY, tagS, tagS, 14, creamSage);
+        text_.draw(text_.heading(), "06.", tagX + tagS / 2, tagY + 14, oliveMid, 0, true);
     }
 
     void ensureSplashBgLoaded(int styleIdx) {
@@ -5328,9 +5625,9 @@ private:
             }
 
             if (designSection_ == 0) {
-                // Galeria 5x2 de 10 Estilos de Design (Switch Branco, Preto OLED + 8 estilos Pinterest/Glass/3D!)
+                // Galeria 4x3 de 11 Estilos de Design (Switch Branco, Preto OLED + 9 Estilos incl. Matcha Aris ✿ em destaque!)
                 if (kDir & HidNpadButton_AnyLeft) {
-                    if (designThemeCursor_ % 5 == 0) {
+                    if (designThemeCursor_ % 4 == 0) {
                         focusPane_ = FocusPane::Groups;
                     } else {
                         --designThemeCursor_;
@@ -5338,9 +5635,12 @@ private:
                 } else if (kDir & HidNpadButton_AnyRight) {
                     designThemeCursor_ = (designThemeCursor_ + 1) % NUM_THEME_PRESETS;
                 } else if (kDir & HidNpadButton_AnyUp) {
-                    designThemeCursor_ = (designThemeCursor_ + 5) % NUM_THEME_PRESETS;
+                    if (designThemeCursor_ >= 4) designThemeCursor_ -= 4;
+                    else designThemeCursor_ = std::min(NUM_THEME_PRESETS - 1, designThemeCursor_ + 8);
                 } else if (kDir & HidNpadButton_AnyDown) {
-                    designThemeCursor_ = (designThemeCursor_ + 5) % NUM_THEME_PRESETS;
+                    if (designThemeCursor_ + 4 < NUM_THEME_PRESETS) designThemeCursor_ += 4;
+                    else if (designThemeCursor_ == 7) designThemeCursor_ = 10;
+                    else designThemeCursor_ = designThemeCursor_ % 4;
                 } else if (kDown & HidNpadButton_A) {
                     setThemePreset(designThemeCursor_);
                 } else if (kDown & HidNpadButton_ZL) {
@@ -6535,11 +6835,11 @@ private:
             // Right Switch OS Detail Panel controls
             if (tx >= 330 && tx <= 1256 && ty >= 86 && ty <= 454) {
                 focusPane_ = FocusPane::Items;
-                if (designSection_ == 0 && ty >= 156 && ty <= 444) {
-                    int col = (tx - 352) / 178;
-                    int row = (ty - 158) / 142;
-                    if (col >= 0 && col < 5 && row >= 0 && row < 2) {
-                        int idx = row * 5 + col;
+                if (designSection_ == 0 && ty >= 150 && ty <= 448) {
+                    int col = (tx - 352) / 223;
+                    int row = (ty - 152) / 100;
+                    if (col >= 0 && col < 4 && row >= 0 && row < 3) {
+                        int idx = (row == 2 && col >= 2) ? 10 : (row * 4 + col);
                         if (idx >= 0 && idx < NUM_THEME_PRESETS) {
                             setThemePreset(idx);
                             return;
@@ -7338,6 +7638,45 @@ private:
                 drawSoftCardShadow(renderer_, gcX, gcY, gcW, gcH, 26);
                 fillRoundedRect(renderer_, gcX, gcY, gcW, gcH, 26, SDL_Color{10, 16, 34, 206});
                 strokeRoundedRect(renderer_, gcX, gcY, gcW, gcH, 26, SDL_Color{0, 229, 255, 220});
+            } else if (g_themePreset == 10) {
+                // FULL Matcha Aris ✿ Anime Welcome Opening (Sunburst + Full Character Board + Chunky Sticker Greeting!)
+                ensureArisAssetsLoaded();
+                drawMatchaArisBackdrop(renderer_, arisSunburstTex_, now);
+                drawFloatingParticles(renderer_, 0, 0, SCREEN_W, SCREEN_H, now, SDL_Color{148, 174, 106, 255});
+                renderArisCharacterBoard(112, 118, 466, now, true);
+
+                int txCx = 900;
+                int txCy = 340;
+                double pillT = easeOutCubic(std::clamp(t / 0.25, 0.0, 1.0));
+                fillRoundedRect(renderer_, txCx - 118, txCy - 126, 236, 32, 16, COL_WHITE);
+                strokeRoundedRect(renderer_, txCx - 118, txCy - 126, 236, 32, 16, SDL_Color{142, 152, 108, 255});
+                text_.drawAlpha(text_.small(), std::string("HAJIN TV  ✿  v") + hajin::APP_CURRENT_VERSION,
+                                txCx, txCy - 118, SDL_Color{110, 126, 78, 255}, static_cast<Uint8>(pillT * 255.0), 0, true);
+
+                double titleT = (g_effectsMode == 0) ? 1.0 : easeOutBack(std::clamp((t - 0.05) / 0.36, 0.0, 1.0));
+                int slideY = static_cast<int>((1.0 - titleT) * 40.0);
+                Uint8 titleA = static_cast<Uint8>(std::clamp(t / 0.20, 0.0, 1.0) * 255.0);
+                text_.drawStickerText(text_.splashTitle(), greetTxt, txCx, txCy - 72 + slideY,
+                                      SDL_Color{148, 178, 104, 255}, SDL_Color{96, 114, 64, 255}, COL_WHITE, 560, titleA);
+
+                double nameT = (g_effectsMode == 0) ? 1.0 : easeOutBack(std::clamp((t - 0.16) / 0.36, 0.0, 1.0));
+                int nameSlide = static_cast<int>((1.0 - nameT) * 30.0);
+                Uint8 nameA = static_cast<Uint8>(std::clamp((t - 0.12) / 0.22, 0.0, 1.0) * 255.0);
+                text_.drawStickerText(text_.splashSub(), userTxt, txCx, txCy + 14 + nameSlide,
+                                      SDL_Color{232, 148, 168, 255}, SDL_Color{146, 86, 102, 255}, COL_WHITE, 520, nameA, true);
+
+                int pbW = 300, pbX = txCx - 150, pbY = txCy + 96;
+                fillRoundedRect(renderer_, pbX - 4, pbY - 4, pbW + 8, 16, 8, COL_WHITE);
+                int fillW = static_cast<int>(pbW * easeOutCubic(std::clamp(t / 0.86, 0.0, 1.0)));
+                if (fillW > 0) fillRoundedRect(renderer_, pbX, pbY, std::max(8, fillW), 8, 4, SDL_Color{148, 174, 106, 255});
+                text_.drawAlpha(text_.small(), tr("Tema Matcha Aris ✿  •  Aperte qualquer botão",
+                                                  "Matcha Aris Theme ✿  •  Press any button"),
+                                txCx, pbY + 24, SDL_Color{92, 106, 68, 255}, nameA, 0, true);
+                if (t > 0.84) {
+                    double fo = (t - 0.84) / 0.16;
+                    fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, SDL_Color{COL_BG.r, COL_BG.g, COL_BG.b, static_cast<Uint8>(fo * 255.0)});
+                }
+                return;
             } else {
                 fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
                 drawFloatingParticles(renderer_, 0, 0, SCREEN_W, SCREEN_H, now, accent_);
@@ -7464,6 +7803,8 @@ private:
             fillRect(renderer_, 0, 0, SCREEN_W, 74, SDL_Color{255, 255, 255, 168});
         } else if (g_themePreset == 9) {
             fillRect(renderer_, 0, 0, SCREEN_W, 74, SDL_Color{10, 15, 32, 192});
+        } else if (g_themePreset == 10) {
+            fillRect(renderer_, 0, 0, SCREEN_W, 74, SDL_Color{252, 255, 244, 214});
         } else {
             fillRect(renderer_, 0, 0, SCREEN_W, 74, COL_BG);
         }
@@ -7581,10 +7922,10 @@ private:
         fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v4.0.0")
+        // Drawer Header ("☰ Menu   v4.1.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.0.0";
+        std::string ver = "v4.1.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -7700,41 +8041,48 @@ private:
         int bw = text_.measureWidth(text_.small(), backStr);
         text_.draw(text_.small(), backStr, drawerX + drawerW - 28 - bw, SCREEN_H - 44, COL_TEXT_MUTED);
 
-        // LEFT FLOATING PREVIEW CARD beside the drawer (EXACTLY like Video #2 0:31-0:40!!)
+        // LEFT FLOATING PREVIEW CARD beside the drawer (or FULL Matcha Aris Character Board when themePreset == 10!)
         if (t > 0.25) {
-            Uint32 fEl = now - menuFocusTick_;
-            double cardT = (fEl < 180) ? easeOutCubic(static_cast<double>(fEl) / 180.0) : 1.0;
-            int slideY = static_cast<int>((1.0 - cardT) * 14.0);
-            const auto& sp = specs[std::clamp(menuSelectedIdx_, 0, NUM_MENU_ITEMS - 1)];
-
-            int cw = 346, ch = 224;
-            int cx = drawerX - cw - 24;
-            int cy = 140 + slideY;
-
-            // Subtle drop shadow (or Futuristic 3D Holo Deck + Rotating 3D Crystal!)
-            if (is3DMenu) {
-                fillRoundedRect(renderer_, cx + 8, cy + 10, cw, ch, 16, SDL_Color{138, 76, 255, static_cast<Uint8>(72 * t)});
-                fillRoundedRect(renderer_, cx + 4, cy + 5, cw, ch, 16, SDL_Color{0, 229, 255, static_cast<Uint8>(85 * t)});
+            if (g_themePreset == 10) {
+                int boardSz = 446;
+                int bx = drawerX - boardSz - 28;
+                int by = 114;
+                renderArisCharacterBoard(bx, by, boardSz, now, true);
             } else {
-                fillRoundedRect(renderer_, cx + 4, cy + 6, cw, ch, 16, {0, 0, 0, static_cast<Uint8>(38 * t)});
+                Uint32 fEl = now - menuFocusTick_;
+                double cardT = (fEl < 180) ? easeOutCubic(static_cast<double>(fEl) / 180.0) : 1.0;
+                int slideY = static_cast<int>((1.0 - cardT) * 14.0);
+                const auto& sp = specs[std::clamp(menuSelectedIdx_, 0, NUM_MENU_ITEMS - 1)];
+
+                int cw = 346, ch = 224;
+                int cx = drawerX - cw - 24;
+                int cy = 140 + slideY;
+
+                // Subtle drop shadow (or Futuristic 3D Holo Deck + Rotating 3D Crystal!)
+                if (is3DMenu) {
+                    fillRoundedRect(renderer_, cx + 8, cy + 10, cw, ch, 16, SDL_Color{138, 76, 255, static_cast<Uint8>(72 * t)});
+                    fillRoundedRect(renderer_, cx + 4, cy + 5, cw, ch, 16, SDL_Color{0, 229, 255, static_cast<Uint8>(85 * t)});
+                } else {
+                    fillRoundedRect(renderer_, cx + 4, cy + 6, cw, ch, 16, {0, 0, 0, static_cast<Uint8>(38 * t)});
+                }
+                fillRoundedRect(renderer_, cx, cy, cw, ch, 16, COL_CARD);
+                strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, is3DMenu ? accent_ : COL_BORDER);
+                fillRoundedRect(renderer_, cx + 22, cy + 16, 42, 4, 2, accent_);
+                if (is3DMenu) {
+                    drawFuturistic3DWireframe(renderer_, cx + cw - 44, cy + 44, 26, now, accent_, SDL_Color{138, 76, 255, 255});
+                }
+
+                text_.draw(text_.heading(), tr(sp.titlePt, sp.titleEn), cx + 22, cy + 28, COL_TEXT, cw - (is3DMenu ? 94 : 44));
+                text_.draw(text_.small(), tr(sp.descPt, sp.descEn), cx + 22, cy + 60, COL_TEXT_MUTED, cw - 44);
+
+                fillRect(renderer_, cx + 22, cy + 90, cw - 44, 1, COL_BORDER);
+                text_.draw(text_.small(), tr(sp.b1Pt, sp.b1En), cx + 22, cy + 106, COL_TEXT_MUTED, cw - 44);
+                text_.draw(text_.small(), tr(sp.b2Pt, sp.b2En), cx + 22, cy + 134, COL_TEXT_MUTED, cw - 44);
+                text_.draw(text_.small(), tr(sp.b3Pt, sp.b3En), cx + 22, cy + 162, COL_TEXT_MUTED, cw - 44);
+
+                text_.draw(text_.small(), tr("[A] Abrir esta tela", "[A] Open this screen"),
+                           cx + 22, cy + 194, accentBright_);
             }
-            fillRoundedRect(renderer_, cx, cy, cw, ch, 16, COL_CARD);
-            strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, is3DMenu ? accent_ : COL_BORDER);
-            fillRoundedRect(renderer_, cx + 22, cy + 16, 42, 4, 2, accent_);
-            if (is3DMenu) {
-                drawFuturistic3DWireframe(renderer_, cx + cw - 44, cy + 44, 26, now, accent_, SDL_Color{138, 76, 255, 255});
-            }
-
-            text_.draw(text_.heading(), tr(sp.titlePt, sp.titleEn), cx + 22, cy + 28, COL_TEXT, cw - (is3DMenu ? 94 : 44));
-            text_.draw(text_.small(), tr(sp.descPt, sp.descEn), cx + 22, cy + 60, COL_TEXT_MUTED, cw - 44);
-
-            fillRect(renderer_, cx + 22, cy + 90, cw - 44, 1, COL_BORDER);
-            text_.draw(text_.small(), tr(sp.b1Pt, sp.b1En), cx + 22, cy + 106, COL_TEXT_MUTED, cw - 44);
-            text_.draw(text_.small(), tr(sp.b2Pt, sp.b2En), cx + 22, cy + 134, COL_TEXT_MUTED, cw - 44);
-            text_.draw(text_.small(), tr(sp.b3Pt, sp.b3En), cx + 22, cy + 162, COL_TEXT_MUTED, cw - 44);
-
-            text_.draw(text_.small(), tr("[A] Abrir esta tela", "[A] Open this screen"),
-                       cx + 22, cy + 194, accentBright_);
         }
     }
 
@@ -7748,6 +8096,9 @@ private:
             drawIridescentGlassBackdrop(renderer_, now);
         } else if (g_themePreset == 9) {
             drawFuturistic3DBackdrop(renderer_, now);
+        } else if (g_themePreset == 10) {
+            ensureArisAssetsLoaded();
+            drawMatchaArisBackdrop(renderer_, arisSunburstTex_, now);
         }
         renderTopBar(now);
         if (currentTab_ == AppTab::Search) {
@@ -7778,7 +8129,7 @@ private:
     void renderFeedbackTab(Uint32 now) {
         double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
 
-        if (g_themePreset != 8 && g_themePreset != 9) {
+        if (g_themePreset != 8 && g_themePreset != 9 && g_themePreset != 10) {
             fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 116, COL_BG);
         }
         fillRect(renderer_, 0, 74, SCREEN_W, 110, {accent_.r, accent_.g, accent_.b, 14});
@@ -8031,7 +8382,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.0.0");
+            "HajinTV v4.1.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -8039,7 +8390,7 @@ private:
         double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
 
         // Subtle ambient cinema backdrop glow matching SaimoTV Buscar screenshot
-        if (g_themePreset != 8 && g_themePreset != 9) {
+        if (g_themePreset != 8 && g_themePreset != 9 && g_themePreset != 10) {
             fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 116, COL_BG);
         }
         fillRect(renderer_, 0, 74, SCREEN_W, 140, {accent_.r, accent_.g, accent_.b, 14});
@@ -8324,7 +8675,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.0.0");
+            "HajinTV v4.1.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -8382,7 +8733,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.0.0");
+                         "HajinTV v4.1.0");
             return;
         }
 
@@ -8502,7 +8853,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.0.0");
+                     "HajinTV v4.1.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -8522,7 +8873,7 @@ private:
                       "Movies, series, anime, dramas, novelas and kids. New releases, classics and complete shows."),
                    148 + slideX, 118, COL_TEXT_MUTED, 780);
 
-        // QClay-inspired floating personalized greeting pill ("☀ Bom dia, <SwitchUsername>")
+        // Floating personalized greeting pill ("☀ Bom dia, <SwitchUsername>" — or Matcha Aris Avatar + LOVELY/CUTE!)
         {
             std::time_t nowT = std::time(nullptr);
             struct std::tm lt{};
@@ -8537,15 +8888,37 @@ private:
                                           : ((hr >= 12 && hr < 18) ? tr("Boa tarde, ", "Good Afternoon, ")
                                                                    : tr("Boa noite, ", "Good Evening, "));
             std::string greetLine = std::string(todGreeting) + displaySwitchUsername();
-            int gw = std::clamp(text_.measureWidth(text_.small(), greetLine) + 52, 160, 320);
-            int gx = SCREEN_W - 28 - gw;
-            int gy = 86;
-            drawSoftCardShadow(renderer_, gx, gy, gw, 32, 16);
-            fillRoundedRect(renderer_, gx, gy, gw, 32, 16, COL_SURFACE);
-            strokeRoundedRect(renderer_, gx, gy, gw, 32, 16, COL_BORDER);
-            SDL_Color dotCol = (hr >= 5 && hr < 18) ? SDL_Color{250, 176, 36, 255} : accent_;
-            fillCircle(renderer_, gx + 18, gy + 16, 6, dotCol);
-            text_.draw(text_.small(), greetLine, gx + 32, gy + 7, COL_TEXT, gw - 44);
+            if (g_themePreset == 10) {
+                ensureArisAssetsLoaded();
+                int gw = std::clamp(text_.measureWidth(text_.small(), greetLine) + 178, 286, 420);
+                int gx = SCREEN_W - 28 - gw;
+                int gy = 80;
+                drawSoftCardShadow(renderer_, gx, gy, gw, 46, 23);
+                fillRoundedRect(renderer_, gx, gy, gw, 46, 23, COL_WHITE);
+                strokeRoundedRect(renderer_, gx, gy, gw, 46, 23, SDL_Color{142, 152, 108, 255});
+                if (arisAvatarTex_) {
+                    fillCircle(renderer_, gx + 25, gy + 23, 19, SDL_Color{142, 152, 108, 255});
+                    SDL_Rect av{gx + 8, gy + 6, 34, 34};
+                    SDL_RenderCopy(renderer_, arisAvatarTex_, nullptr, &av);
+                    fillCircle(renderer_, gx + 39, gy + 10, 7, SDL_Color{128, 138, 96, 255});
+                    text_.draw(text_.small(), "+", gx + 39, gy + 2, COL_WHITE, 0, true);
+                }
+                text_.draw(text_.small(), greetLine, gx + 52, gy + 14, SDL_Color{44, 52, 32, 255}, gw - 166);
+                fillRoundedRect(renderer_, gx + gw - 108, gy + 6, 48, 16, 8, SDL_Color{148, 166, 106, 255});
+                text_.draw(text_.small(), "LOVELY", gx + gw - 84, gy + 5, COL_WHITE, 0, true);
+                fillRoundedRect(renderer_, gx + gw - 56, gy + 24, 44, 16, 8, SDL_Color{236, 245, 214, 255});
+                text_.draw(text_.small(), "CUTE", gx + gw - 34, gy + 23, SDL_Color{116, 128, 82, 255}, 0, true);
+            } else {
+                int gw = std::clamp(text_.measureWidth(text_.small(), greetLine) + 52, 160, 320);
+                int gx = SCREEN_W - 28 - gw;
+                int gy = 86;
+                drawSoftCardShadow(renderer_, gx, gy, gw, 32, 16);
+                fillRoundedRect(renderer_, gx, gy, gw, 32, 16, COL_SURFACE);
+                strokeRoundedRect(renderer_, gx, gy, gw, 32, 16, COL_BORDER);
+                SDL_Color dotCol = (hr >= 5 && hr < 18) ? SDL_Color{250, 176, 36, 255} : accent_;
+                fillCircle(renderer_, gx + 18, gy + 16, 6, dotCol);
+                text_.draw(text_.small(), greetLine, gx + 32, gy + 7, COL_TEXT, gw - 44);
+            }
         }
 
         // 2. Scrollable 12-Theme Bar (Destaques | ★ Melhores | 2026 | Séries | Filmes | Desenho | Terror | Comédia | Ação | Animes | Doramas | Novelas)
@@ -8758,7 +9131,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.0.0");
+                         "HajinTV v4.1.0");
             return;
         }
 
@@ -8988,7 +9361,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.0.0");
+                         "HajinTV v4.1.0");
             return;
         }
 
@@ -9558,7 +9931,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.0.0");
+                     "HajinTV v4.1.0");
     }
 
     void renderHistoryTab() {
@@ -9704,7 +10077,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.0.0");
+                     "HajinTV v4.1.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -9811,25 +10184,27 @@ private:
         bool rightFocused = (focusPane_ == FocusPane::Items);
 
         if (designSection_ == 0) {
-            // SECTION 0: GALERIA 5x2 DE 10 ESTILOS DE DESIGN (Switch Branco, Preto OLED + 8 Estilos Pinterest/Glass/3D!)
-            text_.draw(text_.heading(), tr("Estilos de Design & Temas (10 Opções)", "Design Styles & Themes (10 Presets)"),
+            // SECTION 0: GALERIA 4x3 DE 11 ESTILOS DE DESIGN (incl. Cartão Destaque 'Matcha Aris ✿' com a personagem!)
+            ensureArisAssetsLoaded();
+            text_.draw(text_.heading(), tr("Estilos de Design & Temas (11 Opções)", "Design Styles & Themes (11 Presets)"),
                        px + 28, py + 14, COL_TEXT);
             text_.draw(text_.small(),
-                       tr("Inicia no Switch Branco (Letras Pretas). Escolha qualquer estilo na grade 5x2 com [Setas]+[A] ou toque:",
-                          "Starts in Switch White (Black Text). Pick any style in the 5x2 grid with [D-Pad]+[A] or touch:"),
+                       tr("Inicia no Switch Branco (Letras Pretas). Escolha qualquer estilo na grade 4x3 com [Setas]+[A] ou toque:",
+                          "Starts in Switch White (Black Text). Pick any style in the 4x3 grid with [D-Pad]+[A] or touch:"),
                        px + 28, py + 44, COL_TEXT_MUTED, pw - 56);
 
             for (int i = 0; i < NUM_THEME_PRESETS; ++i) {
                 const auto& pr = THEME_PRESETS[i];
-                int col = i % 5;
-                int row = i / 5;
+                int col = i % 4;
+                int row = i / 4;
+                bool isArisCard = (i == 10);
                 bool active = (g_themePreset == i);
                 bool cursor = rightFocused && (designThemeCursor_ == i);
 
-                int cx = 352 + col * 178;
-                int cy = 158 + row * 142 - (cursor ? lift : 0);
-                int cw = 168;
-                int ch = 130;
+                int cx = 352 + col * 223;
+                int cy = 152 + row * 100 - (cursor ? lift : 0);
+                int cw = isArisCard ? 435 : 212;
+                int ch = 92;
 
                 drawSoftCardShadow(renderer_, cx, cy, cw, ch, 16);
                 fillRoundedRect(renderer_, cx, cy, cw, ch, 16,
@@ -9841,39 +10216,68 @@ private:
                     if (active) strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, ch - 2, 15, pr.accent);
                 }
 
-                // Top mini visual swatch inside each card
-                int swX = cx + 8, swY = cy + 8, swW = cw - 16, swH = 62;
-                fillRoundedRect(renderer_, swX, swY, swW, swH, 11, pr.bg);
-                if (i == 8) {
-                    fillCircle(renderer_, swX + swW / 2, swY + 31, 20, SDL_Color{124, 92, 255, 220});
-                    fillCircle(renderer_, swX + swW / 2 + 10, swY + 25, 14, SDL_Color{244, 86, 182, 210});
-                    fillCircle(renderer_, swX + swW / 2 - 10, swY + 36, 13, SDL_Color{56, 198, 255, 200});
-                    fillRoundedRect(renderer_, swX + 26, swY + 16, swW - 52, 32, 8, SDL_Color{255, 255, 255, 205});
-                    strokeRoundedRect(renderer_, swX + 26, swY + 16, swW - 52, 32, 8, COL_WHITE);
-                } else if (i == 9) {
-                    // Live miniature 3D perspective grid + rotating 3D wireframe hologram!
-                    SDL_SetRenderDrawColor(renderer_, 0, 229, 255, 70);
-                    SDL_RenderDrawLine(renderer_, swX + 6, swY + 42, swX + swW - 6, swY + 42);
-                    SDL_RenderDrawLine(renderer_, swX + 20, swY + 56, swX + swW / 2, swY + 42);
-                    SDL_RenderDrawLine(renderer_, swX + swW - 20, swY + 56, swX + swW / 2, swY + 42);
-                    drawFuturistic3DWireframe(renderer_, swX + swW / 2, swY + 28, 20, now, pr.accent, pr.accent2);
-                } else {
-                    fillGradientRoundedRect(renderer_, swX + 6, swY + 6, swW - 12, 30, 8, pr.accent, pr.accent2);
-                    fillCircle(renderer_, swX + 18, swY + 48, 6, pr.accent);
-                    fillCircle(renderer_, swX + 34, swY + 48, 6, pr.accent2);
-                    fillCircle(renderer_, swX + 50, swY + 48, 6, pr.text);
-                }
+                if (isArisCard) {
+                    // FEATURED DOUBLE-WIDE CARD: Matcha Aris ✿ with real portrait, sunburst, LOVELY/CUTE & 3 matcha dots!
+                    fillRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, ch - 12, 12, SDL_Color{242, 249, 224, 255});
+                    if (arisHeroTex_) {
+                        fillRoundedRect(renderer_, cx + 12, cy + 10, 72, 72, 14, SDL_Color{128, 138, 96, 255});
+                        SDL_Rect hDst{cx + 15, cy + 13, 66, 66};
+                        SDL_RenderCopy(renderer_, arisHeroTex_, nullptr, &hDst);
+                    }
+                    if (arisMini1Tex_) {
+                        SDL_Rect m1{cx + 90, cy + 44, 34, 34};
+                        SDL_RenderCopy(renderer_, arisMini1Tex_, nullptr, &m1);
+                    }
+                    if (arisMini2Tex_) {
+                        SDL_Rect m2{cx + 128, cy + 44, 34, 34};
+                        SDL_RenderCopy(renderer_, arisMini2Tex_, nullptr, &m2);
+                    }
+                    // Mini LOVELY & CUTE stickers
+                    fillRoundedRect(renderer_, cx + 90, cy + 14, 58, 20, 10, SDL_Color{148, 166, 106, 255});
+                    text_.draw(text_.small(), "LOVELY", cx + 119, cy + 15, COL_WHITE, 0, true);
+                    fillRoundedRect(renderer_, cx + 152, cy + 14, 48, 20, 10, COL_WHITE);
+                    strokeRoundedRect(renderer_, cx + 152, cy + 14, 48, 20, 10, SDL_Color{148, 166, 106, 255});
+                    text_.draw(text_.small(), "CUTE", cx + 176, cy + 15, SDL_Color{118, 130, 82, 255}, 0, true);
 
-                // Bottom text: Theme title, subtitle, NOVO badge & active checkmark
-                text_.draw(text_.small(), isEn() ? pr.nameEn : pr.namePt, cx + 10, cy + 79, pr.text, cw - 36);
-                text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 10, cy + 102, pr.muted, cw - 20);
-                if (i == 9 && !active) {
-                    fillRoundedRect(renderer_, cx + cw - 54, cy + 10, 44, 18, 9, pr.accent);
-                    text_.draw(text_.small(), tr("NOVO", "NEW"), cx + cw - 32, cy + 11, SDL_Color{6, 12, 24, 255}, 0, true);
-                }
-                if (active) {
-                    fillCircle(renderer_, cx + cw - 17, cy + 88, 10, pr.accent);
-                    text_.draw(text_.small(), "✓", cx + cw - 17, cy + 80, COL_WHITE, 0, true);
+                    text_.draw(text_.body(), isEn() ? pr.nameEn : pr.namePt, cx + 212, cy + 16, pr.text, 170);
+                    text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 212, cy + 42, pr.muted, 200);
+                    // 3 Matcha swatch dots + "Aris 06."
+                    fillCircle(renderer_, cx + 220, cy + 70, 6, SDL_Color{212, 218, 182, 255});
+                    fillCircle(renderer_, cx + 236, cy + 70, 6, SDL_Color{142, 152, 108, 255});
+                    fillCircle(renderer_, cx + 252, cy + 70, 6, SDL_Color{206, 226, 188, 255});
+                    text_.draw(text_.small(), "Aris • 06.", cx + 268, cy + 62, SDL_Color{124, 138, 88, 255});
+
+                    if (!active) {
+                        fillRoundedRect(renderer_, cx + cw - 60, cy + 12, 48, 20, 10, SDL_Color{148, 174, 106, 255});
+                        text_.draw(text_.small(), tr("NOVO", "NEW"), cx + cw - 36, cy + 13, COL_WHITE, 0, true);
+                    } else {
+                        fillCircle(renderer_, cx + cw - 22, cy + 24, 11, pr.accent);
+                        text_.draw(text_.small(), "✓", cx + cw - 22, cy + 16, COL_WHITE, 0, true);
+                    }
+                } else {
+                    // Left compact mini visual swatch + right title/subtitle
+                    int swX = cx + 8, swY = cy + 9, swW = 62, swH = 74;
+                    fillRoundedRect(renderer_, swX, swY, swW, swH, 11, pr.bg);
+                    if (i == 8) {
+                        fillCircle(renderer_, swX + 31, swY + 36, 18, SDL_Color{124, 92, 255, 220});
+                        fillCircle(renderer_, swX + 39, swY + 30, 12, SDL_Color{244, 86, 182, 210});
+                        fillRoundedRect(renderer_, swX + 12, swY + 22, 38, 28, 7, SDL_Color{255, 255, 255, 205});
+                    } else if (i == 9) {
+                        SDL_SetRenderDrawColor(renderer_, 0, 229, 255, 80);
+                        SDL_RenderDrawLine(renderer_, swX + 4, swY + 52, swX + swW - 4, swY + 52);
+                        drawFuturistic3DWireframe(renderer_, swX + 31, swY + 32, 18, now, pr.accent, pr.accent2);
+                    } else {
+                        fillGradientRoundedRect(renderer_, swX + 6, swY + 8, swW - 12, 34, 8, pr.accent, pr.accent2);
+                        fillCircle(renderer_, swX + 16, swY + 56, 6, pr.accent);
+                        fillCircle(renderer_, swX + 31, swY + 56, 6, pr.accent2);
+                        fillCircle(renderer_, swX + 46, swY + 56, 6, pr.text);
+                    }
+                    text_.draw(text_.small(), isEn() ? pr.nameEn : pr.namePt, cx + 78, cy + 18, pr.text, cw - 104);
+                    text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 78, cy + 44, pr.muted, cw - 88);
+                    if (active) {
+                        fillCircle(renderer_, cx + cw - 17, cy + 24, 10, pr.accent);
+                        text_.draw(text_.small(), "✓", cx + cw - 17, cy + 16, COL_WHITE, 0, true);
+                    }
                 }
             }
 
@@ -10196,7 +10600,68 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.0.0");
+                         "HajinTV v4.1.0");
+            return;
+        }
+
+        if (g_themePreset == 10) {
+            // LIVE MATCHA ARIS ✿ MINI SHOWCASE inside Design Live Preview!
+            ensureArisAssetsLoaded();
+            text_.draw(text_.body(), tr("Pré-visualização ao Vivo — Tema Matcha Aris ✿ (Personagem Completa)",
+                                        "Live Preview — Matcha Aris ✿ Theme (Full Character)"),
+                       pvX + 18, pvY + 12, COL_TEXT);
+            int pY = pvY + 44;
+            if (arisHeroTex_) {
+                fillRoundedRect(renderer_, pvX + 18, pY, 134, 134, 18, SDL_Color{128, 138, 96, 255});
+                SDL_Rect hD{pvX + 22, pY + 4, 126, 126};
+                SDL_RenderCopy(renderer_, arisHeroTex_, nullptr, &hD);
+            }
+            if (arisAvatarTex_) {
+                fillCircle(renderer_, pvX + 36, pY + 18, 20, COL_WHITE);
+                SDL_Rect aD{pvX + 18, pY, 36, 36};
+                SDL_RenderCopy(renderer_, arisAvatarTex_, nullptr, &aD);
+                fillCircle(renderer_, pvX + 51, pY + 5, 8, SDL_Color{128, 138, 96, 255});
+                text_.draw(text_.small(), "+", pvX + 51, pY - 3, COL_WHITE, 0, true);
+            }
+            // Sage Search pill + 3 bars + LOVELY / CUTE
+            fillRoundedRect(renderer_, pvX + 168, pY + 2, 180, 28, 14, SDL_Color{164, 186, 124, 255});
+            text_.draw(text_.small(), "Search...", pvX + 182, pY + 7, COL_WHITE);
+            fillRoundedRect(renderer_, pvX + 180, pY + 36, 166, 6, 3, SDL_Color{206, 226, 188, 255});
+            fillRoundedRect(renderer_, pvX + 168, pY + 46, 178, 7, 3, SDL_Color{128, 138, 96, 255});
+            fillRoundedRect(renderer_, pvX + 168, pY + 62, 84, 26, 13, SDL_Color{148, 166, 106, 255});
+            text_.draw(text_.small(), "LOVELY", pvX + 210, pY + 66, COL_WHITE, 0, true);
+            fillRoundedRect(renderer_, pvX + 258, pY + 62, 74, 26, 13, COL_WHITE);
+            strokeRoundedRect(renderer_, pvX + 258, pY + 62, 74, 26, 13, SDL_Color{148, 166, 106, 255});
+            text_.draw(text_.small(), "CUTE", pvX + 295, pY + 66, SDL_Color{116, 128, 82, 255}, 0, true);
+
+            // Eye strip + Dual Mini Photos
+            if (arisEyesStripTex_) {
+                fillRoundedRect(renderer_, pvX + 168, pY + 96, 168, 36, 18, COL_WHITE);
+                SDL_Rect esD{pvX + 171, pY + 99, 162, 30};
+                SDL_RenderCopy(renderer_, arisEyesStripTex_, nullptr, &esD);
+            }
+            fillRoundedRect(renderer_, pvX + 366, pY + 12, 160, 86, 14, SDL_Color{128, 138, 96, 255});
+            if (arisMini1Tex_) { SDL_Rect m1{pvX + 372, pY + 18, 72, 72}; SDL_RenderCopy(renderer_, arisMini1Tex_, nullptr, &m1); }
+            if (arisMini2Tex_) { SDL_Rect m2{pvX + 448, pY + 18, 72, 72}; SDL_RenderCopy(renderer_, arisMini2Tex_, nullptr, &m2); }
+            text_.draw(text_.small(), tr("Aperte [X] Menu para ver o quadro completo!", "Press [X] Menu for the full character board!"),
+                       pvX + 366, pY + 108, SDL_Color{96, 108, 74, 255}, 340);
+
+            // 3-Dot Matcha Capsule + Aris 06. tag on right
+            int cx3 = pvX + pvW - 148;
+            fillRoundedRect(renderer_, cx3, pY + 8, 34, 98, 17, COL_WHITE);
+            strokeRoundedRect(renderer_, cx3, pY + 8, 34, 98, 17, SDL_Color{128, 138, 96, 255});
+            fillCircle(renderer_, cx3 + 17, pY + 26, 11, SDL_Color{212, 218, 182, 255});
+            fillCircle(renderer_, cx3 + 17, pY + 57, 11, SDL_Color{142, 152, 108, 255});
+            fillCircle(renderer_, cx3 + 17, pY + 88, 11, SDL_Color{206, 226, 188, 255});
+
+            fillRoundedRect(renderer_, cx3 + 50, pY + 22, 74, 74, 16, COL_WHITE);
+            strokeRoundedRect(renderer_, cx3 + 50, pY + 22, 74, 74, 16, SDL_Color{212, 218, 182, 255});
+            text_.draw(text_.heading(), "Aris", cx3 + 87, pY + 34, SDL_Color{148, 174, 106, 255}, 0, true);
+            text_.draw(text_.small(), "06.", cx3 + 87, pY + 66, SDL_Color{128, 138, 96, 255}, 0, true);
+
+            renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
+                            "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
+                         "HajinTV v4.1.0");
             return;
         }
 
@@ -10252,7 +10717,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.0.0");
+                     "HajinTV v4.1.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -10837,7 +11302,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.0.0");
+                     "HajinTV v4.1.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -11461,7 +11926,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v4.0.0");
+                     "HajinTV v4.1.0");
     }
 
     // =========================================================================
@@ -11579,7 +12044,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v4.0.0");
+                     "HajinTV v4.1.0");
     }
 
     void renderLoadingOverlay(Uint32 now) {
@@ -11642,6 +12107,14 @@ private:
     std::string switchUsername_;
     SDL_Texture* splashBgTex_ = nullptr;
     int splashBgLoadedStyle_ = -1;
+    bool arisAssetsLoaded_ = false;
+    SDL_Texture* arisSunburstTex_ = nullptr;
+    SDL_Texture* arisHeroTex_ = nullptr;
+    SDL_Texture* arisAvatarTex_ = nullptr;
+    SDL_Texture* arisEyeZoomTex_ = nullptr;
+    SDL_Texture* arisEyesStripTex_ = nullptr;
+    SDL_Texture* arisMini1Tex_ = nullptr;
+    SDL_Texture* arisMini2Tex_ = nullptr;
 
     std::unordered_set<std::string> favorites_;
     std::vector<FavoriteItem> favoriteItems_;

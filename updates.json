@@ -1,9 +1,27 @@
 {
-  "latest_version": "4.0.0",
+  "latest_version": "4.1.0",
   "required": true,
-  "published_at": "2026-12-06",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.0.0/HajinTV.nro",
+  "published_at": "2026-12-07",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.1.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.1.0",
+      "date": "2026-12-07",
+      "title": "Novo Tema Completo 'Matcha Aris ✿' — Personagem Anime, Sunburst, Stickers LOVELY/CUTE & Dock Kawaii",
+      "novidades": [
+        "Novo 11o estilo completo 'Matcha Aris ✿' em Design -> Tema & Fundo: fundo animado com raios Sunburst pastel matcha/creme e a personagem anime completa embutida no .nro",
+        "Quadro completo da personagem Aris com moldura oliva, avatar circular (+), dock vertical branco de icones kawaii, barra 'Search...' + 3 barras, selos 'LOVELY' e 'CUTE', capsula de 3 cores matcha, coracao, zoom dos olhos, 2 mini fotos e assinatura 'Aris 06.'",
+        "Abertura Welcome e Menu oculto (X) transformados com o quadro interativo completo da personagem Matcha Aris",
+        "Galeria de Temas em grade 4x3 com cartao em destaque duplo para 'Matcha Aris ✿' mostrando a personagem ao vivo"
+      ],
+      "correcoes": [
+        "Mantem Switch Branco (Letras Pretas) como tema padrao inicial e salva theme_preset=10 corretamente no cartao SD"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: romfs/themes/matcha_aris/ (6 artes otimizadas, 119 KB), source/main.cpp (Sunburst GPU, mascaras circulares anti-serrilhadas, renderArisCharacterBoard, Galeria 4x3), source/m3u.hpp (theme_preset 0..10), updates.json, Makefile",
+        "Renderizacao fluida a 60 FPS constantes no Nintendo Switch com decodificacao nativa via FFmpeg"
+      ]
+    },
     {
       "version": "4.0.0",
       "date": "2026-12-06",

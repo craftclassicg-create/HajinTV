@@ -4,6 +4,9 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Novo Tema Completo `Matcha Aris ✿` com Personagem Anime + Sunburst + Dock Kawaii (`v4.1.0`)**:
+  - **11º estilo completo na Galeria 4×3 (`Design → Tema & Fundo`)**: não apenas cores — traz a **personagem anime pastel matcha completa** embutida no `.nro` (`romfs/themes/matcha_aris/`), **fundo animado Sunburst matcha/creme**, **avatar circular `+`**, **dock vertical branco de ícones**, barra sage **`Search...` + 3 barras**, selos **`LOVELY` & `CUTE`**, **cápsula vertical de 3 cores matcha + coração**, **bolha e faixa de zoom nos olhos**, **2 mini fotos de expressões** e assinatura **`Aris 06.`**!
+  - Integrado no **Menu `(X)`**, **Abertura Welcome**, **Barra Superior**, **Catálogo** e **Pré-visualização ao Vivo em Design & Cores**.
 - **Vitrine 3D com Zoom Lateral + Painel de Detalhes + Ranking + Temas (`v4.0.0`)**:
   - **Carrossel Coverflow 3D**: navegue lateralmente (`◀ / ▶`) pelas séries e filmes — o título selecionado **dá zoom para frente** enquanto os demais ficam empilhados nas laterais em profundidade.
   - **Painel Lateral Direito de Detalhes**: exibe automaticamente **descrição/sinopse**, **ano de lançamento**, **temporadas**, **episódios**, **nota do Ranking (★)** e ações **`[A] Assistir`** / **`[Y] Favoritar (+Ranking)`**.
