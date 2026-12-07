@@ -1,9 +1,23 @@
 {
-  "latest_version": "4.4.0",
+  "latest_version": "4.4.1",
   "required": true,
   "published_at": "2026-12-07",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.1/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.4.1",
+      "date": "2026-12-07",
+      "title": "Menu renomeado para 'Tema & Cores'",
+      "novidades": [
+        "Opção 'Design & Cores' no Menu (X), cabeçalho da aba e barra superior renomeada para 'Tema & Cores'"
+      ],
+      "correcoes": [
+        "Mantém 100% dos 12 Temas, 9 Layouts UI, Comentários com Spoiler Parcial, Denúncias e Painel Admin da v4.4.0"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp, source/m3u.hpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "4.4.0",
       "date": "2026-12-07",

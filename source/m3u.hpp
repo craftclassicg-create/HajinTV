@@ -2639,7 +2639,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.4.0";
+constexpr const char* APP_CURRENT_VERSION = "4.4.1";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2845,6 +2845,10 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.4.1", "2026-12-07", "Menu renomeado para 'Tema & Cores'",
+         {"Opção 'Design & Cores' no Menu (X), cabeçalho da aba e barra superior renomeada para 'Tema & Cores'"},
+         {"Mantém 100% dos 12 Temas, 9 Layouts UI, Comentários com Spoiler Parcial, Denúncias e Painel Admin da v4.4.0"},
+         {"Arquivos alterados: source/main.cpp, source/m3u.hpp, updates.json, Makefile"}},
         {"4.4.0", "2026-12-07", "Sistema de Contas (Login/Cadastro), Comentários em Séries com Spoiler Parcial, Denúncias, Filtro de Palavrões & Painel Admin",
          {"Cadastro e Login obrigatórios para comentar em Séries e enviar Feedback/Melhorias (quem não estiver logado abre automaticamente a tela de Login/Cadastro)",
           "Comentários interativos dentro da aba de Séries com marcação de Spoiler parcial (||trecho||): apenas a parte marcada fica embaçada e abre aviso 'Atenção: Spoiler! Ver ou Cancelar' ao tocar",
