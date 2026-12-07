@@ -1,9 +1,26 @@
 {
-  "latest_version": "4.4.2",
+  "latest_version": "4.4.3",
   "required": true,
   "published_at": "2026-12-07",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.2/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.3/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.4.3",
+      "date": "2026-12-07",
+      "title": "Telemetria Real do Switch: Wi-Fi (c/ X sem rede), Bateria, Horário & FPS",
+      "novidades": [
+        "Rede real via libnx (nifmGetInternetConnectionStatus): mostra força do sinal Wi-Fi (1-3 barras) e Wi-Fi com X vermelho quando sem rede",
+        "Bateria real do Switch (psm) com porcentagem exata e raio ⚡ quando carregando ou no Dock",
+        "Horário exato do relógio do sistema do Nintendo Switch (TimeType_UserSystemClock)",
+        "Contador real de FPS em tempo real na barra superior"
+      ],
+      "correcoes": [
+        "Polling não-bloqueante mantendo 60 FPS estáveis e encerramento limpo de nifmExit / timeExit / psmExit"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp (pollSwitchNetwork, pollSwitchClock, drawWifiIcon offline X, drawBatteryIcon charging), source/m3u.hpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "4.4.2",
       "date": "2026-12-07",

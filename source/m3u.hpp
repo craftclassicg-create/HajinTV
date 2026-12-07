@@ -2639,7 +2639,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.4.2";
+constexpr const char* APP_CURRENT_VERSION = "4.4.3";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2845,6 +2845,13 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.4.3", "2026-12-07", "Telemetria Real do Switch: Wi-Fi (c/ X sem rede), Bateria, Horário & FPS",
+         {"Rede real via libnx (nifmGetInternetConnectionStatus): mostra força real do sinal Wi-Fi (1-3 barras) e um ícone de Wi-Fi com X vermelho quando não estiver conectado à internet",
+          "Bateria real do Switch via psmGetBatteryChargePercentage + detecção de carregador (raio ⚡ quando carregando ou no Dock)",
+          "Horário real sincronizado direto com o Relógio de Sistema do Nintendo Switch (timeGetCurrentTime + timeToCalendarTimeWithMyRule)",
+          "Contador de FPS real em tempo real na barra superior"},
+         {"Polling leve e não-bloqueante (FPS 500ms, Relógio 1s, Rede 2s, Bateria 3s) sem perda de performance"},
+         {"Arquivos alterados: source/main.cpp (nifmInitialize, timeInitialize, psmGetChargerType, drawWifiIcon c/ X offline, drawBatteryIcon c/ raio), source/m3u.hpp, updates.json, Makefile"}},
         {"4.4.2", "2026-12-07", "Menu (X) limpo sem quadrado lateral flutuante",
          {"Removido o quadrado flutuante lateral do Menu (X): agora abre apenas o menu limpo e ao escolher qualquer opção com [A] vai direto para a aba de configurações"},
          {"Elimina sobreposição visual indesejada ao navegar pelo Menu (X)"},

@@ -2098,10 +2098,10 @@ void drawMenuLinesIcon(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
     fillRoundedRect(r, cx - 8, cy + 4, 16, 2, 1, c);
 }
 
-void drawWifiIcon(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
-    fillCircle(r, cx, cy + 6, 2, c);
-    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
-    auto drawArc = [&](int rad) {
+void drawWifiIcon(SDL_Renderer* r, int cx, int cy, bool connected, int strength,
+                  SDL_Color colOk, SDL_Color colDim) {
+    auto drawArc = [&](int rad, SDL_Color c) {
+        SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
         for (int a = -135; a <= -45; a += 4) {
             double rd = static_cast<double>(a) * PI / 180.0;
             int px = cx + static_cast<int>(std::round(std::cos(rd) * rad));
@@ -2110,19 +2110,46 @@ void drawWifiIcon(SDL_Renderer* r, int cx, int cy, SDL_Color c) {
             SDL_RenderDrawPoint(r, px, py + 1);
         }
     };
-    drawArc(6);
-    drawArc(11);
-    drawArc(16);
+    SDL_Color weakCol = {colDim.r, colDim.g, colDim.b, 80};
+    if (connected) {
+        int s = std::clamp(strength, 1, 3);
+        fillCircle(r, cx, cy + 6, 2, colOk);
+        drawArc(6,  s >= 1 ? colOk : weakCol);
+        drawArc(11, s >= 2 ? colOk : weakCol);
+        drawArc(16, s >= 3 ? colOk : weakCol);
+    } else {
+        // Disconnected: dimmed Wi-Fi arcs + crisp RED 'X' showing no network!
+        fillCircle(r, cx, cy + 6, 2, weakCol);
+        drawArc(6,  weakCol);
+        drawArc(11, weakCol);
+        drawArc(16, weakCol);
+        SDL_SetRenderDrawColor(r, COL_LIVE_RED.r, COL_LIVE_RED.g, COL_LIVE_RED.b, 255);
+        int x0 = cx + 2, y0 = cy - 2;
+        int x1 = cx + 11, y1 = cy + 7;
+        for (int d = -1; d <= 1; ++d) {
+            SDL_RenderDrawLine(r, x0 + d, y0, x1 + d, y1);
+            SDL_RenderDrawLine(r, x1 + d, y0, x0 + d, y1);
+        }
+    }
 }
 
-void drawBatteryIcon(SDL_Renderer* r, int x, int y, int pct, SDL_Color borderCol) {
+void drawBatteryIcon(SDL_Renderer* r, int x, int y, int pct, bool charging, SDL_Color borderCol) {
     int bw = 26, bh = 14;
-    strokeRoundedRect(r, x, y, bw, bh, 3, borderCol);
-    fillRect(r, x + bw, y + 4, 3, 6, borderCol);
+    strokeRoundedRect(r, x, y, bw, bh, 3, charging ? COL_GREEN : borderCol);
+    fillRect(r, x + bw, y + 4, 3, 6, charging ? COL_GREEN : borderCol);
     int fillW = static_cast<int>((bw - 6) * std::clamp(pct, 0, 100) / 100);
-    SDL_Color fillCol = (pct <= 15) ? COL_LIVE_RED : (pct <= 30 ? COL_GOLD : COL_GREEN);
+    SDL_Color fillCol = charging ? COL_GREEN : ((pct <= 15) ? COL_LIVE_RED : (pct <= 30 ? COL_GOLD : COL_GREEN));
     if (fillW > 0) {
         fillRoundedRect(r, x + 3, y + 3, fillW, bh - 6, 1, fillCol);
+    }
+    if (charging) {
+        // Small white lightning bolt inside the battery bar when plugged in / docked
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
+        int bx = x + bw / 2;
+        int by = y + bh / 2;
+        SDL_RenderDrawLine(r, bx + 1, by - 4, bx - 2, by);
+        SDL_RenderDrawLine(r, bx - 2, by, bx + 2, by);
+        SDL_RenderDrawLine(r, bx + 2, by, bx - 1, by + 4);
     }
 }
 
@@ -2361,7 +2388,19 @@ public:
             if (R_SUCCEEDED(psmGetBatteryChargePercentage(&pct))) {
                 batteryPct_ = static_cast<int>(pct);
             }
+            PsmChargerType ct = PsmChargerType_Unconnected;
+            if (R_SUCCEEDED(psmGetChargerType(&ct))) {
+                batteryCharging_ = (ct != PsmChargerType_Unconnected);
+            }
         }
+        if (R_SUCCEEDED(nifmInitialize(NifmServiceType_User))) {
+            nifmReady_ = true;
+            pollSwitchNetwork();
+        }
+        if (R_SUCCEEDED(timeInitialize())) {
+            timeReady_ = true;
+        }
+        pollSwitchClock();
 
         // Auto-load configured Channels + Movies/Series sources first; otherwise fallback to saved/local M3U
         if (!config_.channelsSourceUrl.empty() || !config_.vodSourceUrl.empty()) {
@@ -2419,7 +2458,7 @@ public:
                 tickWatchHistoryAutoSave(now);
             }
 
-            // Live FPS counter (updated every 500ms) & Switch battery poll (every 5s)
+            // Live FPS counter (every 500ms), Switch Battery/Charger (every 3s), Wi-Fi/Network (every 2s), Clock (every 1s)
             ++fpsFrames_;
             if (fpsLastTick_ == 0) fpsLastTick_ = now;
             if (now - fpsLastTick_ >= 500) {
@@ -2429,11 +2468,23 @@ public:
                 fpsLastTick_ = now;
             }
             if (psmReady_ && now >= nextBatteryTick_) {
-                nextBatteryTick_ = now + 5000;
+                nextBatteryTick_ = now + 3000;
                 u32 pct = 100;
                 if (R_SUCCEEDED(psmGetBatteryChargePercentage(&pct))) {
                     batteryPct_ = static_cast<int>(pct);
                 }
+                PsmChargerType ct = PsmChargerType_Unconnected;
+                if (R_SUCCEEDED(psmGetChargerType(&ct))) {
+                    batteryCharging_ = (ct != PsmChargerType_Unconnected);
+                }
+            }
+            if (nifmReady_ && now >= nextNetTick_) {
+                nextNetTick_ = now + 2000;
+                pollSwitchNetwork();
+            }
+            if (now >= nextClockTick_) {
+                nextClockTick_ = now + 1000;
+                pollSwitchClock();
             }
 
             // Smooth spring animation for hidden slide-out Menu drawer (respects Effects mode!)
@@ -2574,6 +2625,14 @@ public:
         text_.shutdown();
         if (renderer_) { SDL_DestroyRenderer(renderer_); renderer_ = nullptr; }
         if (window_) { SDL_DestroyWindow(window_); window_ = nullptr; }
+        if (timeReady_) {
+            timeExit();
+            timeReady_ = false;
+        }
+        if (nifmReady_) {
+            nifmExit();
+            nifmReady_ = false;
+        }
         if (psmReady_) {
             psmExit();
             psmReady_ = false;
@@ -8622,14 +8681,16 @@ private:
         fillCircle(renderer_, dotX, 36, 3, accent_);
         text_.draw(text_.small(), curSec, dotX + 10, 27, accentBright_);
 
-        // RIGHT: Floating Rounded Status Pill (FPS:60 | Clock | Wi-Fi | Battery % — Nano Banana Design #1!)
+        // RIGHT: Floating Rounded Status Pill (Real Switch FPS | Real Switch Clock | Real Switch Wi-Fi/X | Real Switch Battery %)
         std::string batStr = std::to_string(batteryPct_) + "%";
-        std::string clkStr = formatClockHHMM(static_cast<int64_t>(std::time(nullptr)));
+        std::string clkStr = switchClockStr_.empty()
+            ? formatClockHHMM(static_cast<int64_t>(std::time(nullptr)))
+            : switchClockStr_;
         std::string fpsStr = "FPS:" + std::to_string(fpsDisplay_);
         int batW = text_.measureWidth(text_.small(), batStr);
         int clkW = text_.measureWidth(text_.small(), clkStr);
         int fpsW = text_.measureWidth(text_.small(), fpsStr);
-        int statW = fpsW + 18 + clkW + 18 + 26 + 10 + batW + 10 + 30 + 30;
+        int statW = fpsW + 18 + clkW + 18 + 30 + 10 + batW + 10 + 30 + 30;
         int statX = SCREEN_W - 22 - statW;
         drawSoftCardShadow(renderer_, statX, 15, statW, 42, 21);
         fillRoundedRect(renderer_, statX, 15, statW, 42, 21, COL_SURFACE);
@@ -8637,15 +8698,17 @@ private:
 
         int rx = SCREEN_W - 36;
         rx -= 30;
-        drawBatteryIcon(renderer_, rx, 29, batteryPct_, COL_TEXT);
+        drawBatteryIcon(renderer_, rx, 29, batteryPct_, batteryCharging_, COL_TEXT);
         rx -= (batW + 10);
-        text_.draw(text_.small(), batStr, rx, 27, COL_TEXT);
-        rx -= 30;
-        drawWifiIcon(renderer_, rx + 8, 35, COL_TEXT_MUTED);
+        text_.draw(text_.small(), batStr, rx, 27, batteryCharging_ ? COL_GREEN : COL_TEXT);
+        rx -= 34;
+        drawWifiIcon(renderer_, rx + 8, 35, netConnected_, netWifiStrength_,
+                     netIsEthernet_ ? accent_ : COL_TEXT, COL_TEXT_MUTED);
         rx -= (clkW + 16);
         text_.draw(text_.small(), clkStr, rx, 27, COL_TEXT);
         rx -= (fpsW + 16);
-        text_.draw(text_.small(), fpsStr, rx, 27, COL_TEXT_DIM);
+        SDL_Color fpsCol = (fpsDisplay_ >= 55) ? COL_TEXT_DIM : (fpsDisplay_ >= 30 ? COL_GOLD : COL_LIVE_RED);
+        text_.draw(text_.small(), fpsStr, rx, 27, fpsCol);
     }
 
     void renderFooter(const std::string& leftHint, const std::string& rightHint) {
@@ -8690,7 +8753,7 @@ private:
         // Drawer Header ("☰ Menu   v4.2.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.4.2";
+        std::string ver = "v4.4.3";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -8914,7 +8977,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.4.2");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.4.3");
             return;
         }
 
@@ -8944,7 +9007,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.4.2");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.4.3");
             return;
         }
 
@@ -8978,7 +9041,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.4.2");
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.4.3");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -9005,7 +9068,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.4.2");
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.4.3");
         }
     }
 
@@ -9266,7 +9329,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.4.2");
+            "HajinTV v4.4.3");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -9563,7 +9626,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.4.2");
+            "HajinTV v4.4.3");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -9621,7 +9684,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.4.2");
+                         "HajinTV v4.4.3");
             return;
         }
 
@@ -9741,7 +9804,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.2");
+                     "HajinTV v4.4.3");
     }
 
     // =========================================================================
@@ -10190,7 +10253,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v4.4.2");
+                     "HajinTV v4.4.3");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -10472,7 +10535,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.4.2");
+                         "HajinTV v4.4.3");
             return;
         }
 
@@ -10702,7 +10765,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.4.2");
+                         "HajinTV v4.4.3");
             return;
         }
 
@@ -11272,7 +11335,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.4.2");
+                     "HajinTV v4.4.3");
     }
 
     void renderHistoryTab() {
@@ -11418,7 +11481,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.2");
+                     "HajinTV v4.4.3");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -11976,7 +12039,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.4.2");
+                         "HajinTV v4.4.3");
             return;
         }
 
@@ -12026,7 +12089,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.4.2");
+                         "HajinTV v4.4.3");
             return;
         }
 
@@ -12087,7 +12150,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.4.2");
+                         "HajinTV v4.4.3");
             return;
         }
 
@@ -12143,7 +12206,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.4.2");
+                     "HajinTV v4.4.3");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -12524,7 +12587,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.4.2");
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.4.3");
             return;
         }
 
@@ -12812,7 +12875,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.2");
+                     "HajinTV v4.4.3");
     }
 
     // Clean Prime Video style Video Player!
@@ -13436,7 +13499,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v4.4.2");
+                     "HajinTV v4.4.3");
     }
 
     // =========================================================================
@@ -13554,7 +13617,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v4.4.2");
+                     "HajinTV v4.4.3");
     }
 
     void renderLoadingOverlay(Uint32 now) {
@@ -13810,9 +13873,53 @@ private:
     int fpsFrames_ = 0;
     Uint32 fpsLastTick_ = 0;
     int fpsDisplay_ = 60;
+    void pollSwitchNetwork() {
+        if (!nifmReady_) return;
+        NifmInternetConnectionType connType = NifmInternetConnectionType_WiFi;
+        u32 strength = 0;
+        NifmInternetConnectionStatus connStatus = NifmInternetConnectionStatus_ConnectingUnknown1;
+        if (R_SUCCEEDED(nifmGetInternetConnectionStatus(&connType, &strength, &connStatus))) {
+            netConnected_ = (connStatus == NifmInternetConnectionStatus_Connected);
+            netIsEthernet_ = (connType == NifmInternetConnectionType_Ethernet);
+            netWifiStrength_ = netIsEthernet_ ? 3 : static_cast<int>(std::min<u32>(strength, 3));
+        } else {
+            netConnected_ = false;
+            netIsEthernet_ = false;
+            netWifiStrength_ = 0;
+        }
+    }
+
+    void pollSwitchClock() {
+        if (timeReady_) {
+            u64 posixNow = 0;
+            if (R_SUCCEEDED(timeGetCurrentTime(TimeType_UserSystemClock, &posixNow))) {
+                TimeCalendarTime cal{};
+                TimeCalendarAdditionalInfo addInfo{};
+                if (R_SUCCEEDED(timeToCalendarTimeWithMyRule(posixNow, &cal, &addInfo))) {
+                    char buf[16];
+                    std::snprintf(buf, sizeof(buf), "%02u:%02u",
+                                  static_cast<unsigned>(cal.hour),
+                                  static_cast<unsigned>(cal.minute));
+                    switchClockStr_ = buf;
+                    return;
+                }
+            }
+        }
+        switchClockStr_ = formatClockHHMM(static_cast<int64_t>(std::time(nullptr)));
+    }
+
     bool psmReady_ = false;
+    bool nifmReady_ = false;
+    bool timeReady_ = false;
     int batteryPct_ = 100;
+    bool batteryCharging_ = false;
+    bool netConnected_ = true;
+    bool netIsEthernet_ = false;
+    int netWifiStrength_ = 3;
+    std::string switchClockStr_;
     Uint32 nextBatteryTick_ = 0;
+    Uint32 nextNetTick_ = 0;
+    Uint32 nextClockTick_ = 0;
 
     bool splashActive_ = false;
     Uint32 splashStartTick_ = 0;
