@@ -2670,8 +2670,8 @@ private:
             case AppTab::Lists:     return tr("Config", "Config");
             case AppTab::Visual:    return tr("Tema & Cores", "Theme & Colors");
             case AppTab::Feedback:  return tr("Avaliar", "Feedback");
-            case AppTab::Updates:   return tr("Atualizar", "Updates");
-            case AppTab::WhatsNew:  return tr("Novidades", "What's New");
+            case AppTab::Updates:   return tr("Histórico de Versões", "Version History");
+            case AppTab::WhatsNew:  return tr("Histórico de Versões", "Version History");
             case AppTab::Account:   return tr("Conta / Admin", "Account / Admin");
         }
         return "";
@@ -6075,42 +6075,34 @@ private:
             return true;
         }
 
-        // Check Updates Tab ("Procurar Atualização")
-        if (currentTab_ == AppTab::Updates) {
-            if (kDown & HidNpadButton_A) {
-                if (updatePhase_ == UpdatePhase::UpdateAvailable) {
-                    updateModalOpen_ = true;
-                    updateModalBtn_ = 1;
-                } else if (updatePhase_ != UpdatePhase::Checking && updatePhase_ != UpdatePhase::Downloading) {
-                    startUpdateCheck(true);
-                }
-            } else if (kDown & HidNpadButton_Y) {
-                switchTab(AppTab::WhatsNew);
+        // Unified Version History & OTA Updates Tab (EXACT match to reference video!)
+        if (currentTab_ == AppTab::Updates || currentTab_ == AppTab::WhatsNew) {
+            if (kDown & HidNpadButton_B) {
+                switchTab(AppTab::Catalog);
+                return true;
             }
-            return true;
-        }
-
-        // What's New / Version History Tab ("O que tem de novo")
-        if (currentTab_ == AppTab::WhatsNew) {
             int cnt = static_cast<int>(releaseHistory_.size());
             if (cnt > 0) {
                 if (kDir & HidNpadButton_AnyUp) {
                     whatsNewSelectedIdx_ = (whatsNewSelectedIdx_ + cnt - 1) % cnt;
                 } else if (kDir & HidNpadButton_AnyDown) {
                     whatsNewSelectedIdx_ = (whatsNewSelectedIdx_ + 1) % cnt;
-                } else if (kDown & HidNpadButton_Y) {
-                    switchTab(AppTab::Updates);
-                } else if (kDown & HidNpadButton_A) {
-                    if (updatePhase_ == UpdatePhase::UpdateAvailable) {
-                        updateModalOpen_ = true;
-                        updateModalBtn_ = 1;
-                    } else {
-                        startUpdateCheck(true);
-                    }
                 }
-                constexpr int maxVis = 7;
+                constexpr int maxVis = 6;
                 if (whatsNewSelectedIdx_ < whatsNewScroll_) whatsNewScroll_ = whatsNewSelectedIdx_;
                 if (whatsNewSelectedIdx_ >= whatsNewScroll_ + maxVis) whatsNewScroll_ = whatsNewSelectedIdx_ - maxVis + 1;
+            }
+            if (kDown & HidNpadButton_A) {
+                if (updatePhase_ == UpdatePhase::UpdateAvailable) {
+                    startUpdateDownload();
+                    updateModalOpen_ = true;
+                } else if (updatePhase_ != UpdatePhase::Checking && updatePhase_ != UpdatePhase::Downloading) {
+                    startUpdateCheck(true);
+                }
+            } else if (kDown & HidNpadButton_Y) {
+                if (updatePhase_ != UpdatePhase::Checking && updatePhase_ != UpdatePhase::Downloading) {
+                    startUpdateCheck(true);
+                }
             }
             return true;
         }
@@ -7765,30 +7757,30 @@ private:
             }
         }
 
-        if (currentTab_ == AppTab::Updates) {
-            if (tx >= 54 && tx <= 370 && ty >= 432 && ty <= 492) {
+        if (currentTab_ == AppTab::Updates || currentTab_ == AppTab::WhatsNew) {
+            // Left Version Pills (x: 28..312, y: 92..572, 6 visible rows @ 78px pitch)
+            if (tx >= 24 && tx <= 318 && ty >= 88 && ty <= 576) {
+                int rel = (ty - 92) / 78;
+                int idx = whatsNewScroll_ + rel;
+                if (idx >= 0 && idx < static_cast<int>(releaseHistory_.size())) {
+                    whatsNewSelectedIdx_ = idx;
+                }
+                return;
+            }
+            // Top-Right inline OTA Check / Update button inside right panel (x: 960..1230, y: 108..154)
+            if (tx >= 960 && tx <= 1236 && ty >= 104 && ty <= 158) {
                 if (updatePhase_ == UpdatePhase::UpdateAvailable) {
+                    startUpdateDownload();
                     updateModalOpen_ = true;
-                    updateModalBtn_ = 1;
                 } else if (updatePhase_ != UpdatePhase::Checking && updatePhase_ != UpdatePhase::Downloading) {
                     startUpdateCheck(true);
                 }
                 return;
             }
-            if (tx >= 386 && tx <= 684 && ty >= 432 && ty <= 492) {
-                switchTab(AppTab::WhatsNew);
+            // Bottom-Right "(B) Voltar" button (x: 1090..1256, y: 652..704)
+            if (tx >= 1090 && tx <= 1260 && ty >= 648 && ty <= 708) {
+                switchTab(AppTab::Catalog);
                 return;
-            }
-            return;
-        }
-
-        if (currentTab_ == AppTab::WhatsNew) {
-            if (tx >= 24 && tx <= 334 && ty >= 126 && ty <= 648) {
-                int rel = (ty - 130) / 72;
-                int idx = whatsNewScroll_ + rel;
-                if (idx >= 0 && idx < static_cast<int>(releaseHistory_.size())) {
-                    whatsNewSelectedIdx_ = idx;
-                }
             }
             return;
         }
@@ -8767,7 +8759,7 @@ private:
         // Drawer Header ("☰ Menu   v4.2.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.4.4";
+        std::string ver = "v4.4.5";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -8785,7 +8777,7 @@ private:
             {"Configurar Listas", "Manage Sources", "CF"},
             {"Tema & Cores", "Theme & Colors", "DS"},
             {"Procurar Atualização", "Check Updates", "UP"},
-            {"O que tem de novo", "What's New", "NW"},
+            {"Histórico de Versões", "Version History", "VH"},
             {"Melhorias & Feedback", "Improvements & Feedback", "★"},
             {"Conta & Admin 🛡", "Account & Admin 🛡", "🛡"}
         };
@@ -8869,6 +8861,11 @@ private:
             ensureArisAssetsLoaded();
             drawMatchaArisBackdrop(renderer_, arisSunburstTex_, now);
         }
+        if (currentTab_ == AppTab::Updates || currentTab_ == AppTab::WhatsNew) {
+            renderWhatsNewTab(now);
+            renderSlideOutMenu(now);
+            return;
+        }
         renderTopBar(now);
         if (currentTab_ == AppTab::Search) {
             renderSearchTab(now);
@@ -8886,10 +8883,6 @@ private:
             renderVisualTab(now);
         } else if (currentTab_ == AppTab::Feedback) {
             renderFeedbackTab(now);
-        } else if (currentTab_ == AppTab::Updates) {
-            renderUpdatesTab(now);
-        } else if (currentTab_ == AppTab::WhatsNew) {
-            renderWhatsNewTab(now);
         } else if (currentTab_ == AppTab::Account) {
             renderAccountAdminTab(now);
         }
@@ -8991,7 +8984,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.4.4");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.4.5");
             return;
         }
 
@@ -9021,7 +9014,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.4.4");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.4.5");
             return;
         }
 
@@ -9055,7 +9048,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.4.4");
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.4.5");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -9082,7 +9075,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.4.4");
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.4.5");
         }
     }
 
@@ -9343,7 +9336,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.4.4");
+            "HajinTV v4.4.5");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -9640,7 +9633,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.4.4");
+            "HajinTV v4.4.5");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -9698,7 +9691,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.4.4");
+                         "HajinTV v4.4.5");
             return;
         }
 
@@ -9818,7 +9811,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.4");
+                     "HajinTV v4.4.5");
     }
 
     // =========================================================================
@@ -10267,7 +10260,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v4.4.4");
+                     "HajinTV v4.4.5");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -10568,7 +10561,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.4.4");
+                         "HajinTV v4.4.5");
             return;
         }
 
@@ -10798,7 +10791,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.4.4");
+                         "HajinTV v4.4.5");
             return;
         }
 
@@ -11368,7 +11361,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.4.4");
+                     "HajinTV v4.4.5");
     }
 
     void renderHistoryTab() {
@@ -11514,7 +11507,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.4");
+                     "HajinTV v4.4.5");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -12072,7 +12065,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.4.4");
+                         "HajinTV v4.4.5");
             return;
         }
 
@@ -12122,7 +12115,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.4.4");
+                         "HajinTV v4.4.5");
             return;
         }
 
@@ -12183,7 +12176,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.4.4");
+                         "HajinTV v4.4.5");
             return;
         }
 
@@ -12239,7 +12232,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.4.4");
+                     "HajinTV v4.4.5");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -12620,7 +12613,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.4.4");
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.4.5");
             return;
         }
 
@@ -12908,7 +12901,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.4");
+                     "HajinTV v4.4.5");
     }
 
     // Clean Prime Video style Video Player!
@@ -13418,239 +13411,158 @@ private:
     }
 
     // =========================================================================
-    // TAB: PROCURAR ATUALIZAÇÃO ("Atualizar" / "Check Updates")
-    // =========================================================================
-    void renderUpdatesTab(Uint32 now) {
-        double pulse = uiPulse(now, 230.0);
-
-        // Left Panel: Status & Manual Update Check
-        const int lx = 24, ly = 86, lw = 684, lh = 578;
-        fillRoundedRect(renderer_, lx, ly, lw, lh, 20, COL_SURFACE);
-        strokeRoundedRect(renderer_, lx, ly, lw, lh, 20, accent_);
-
-        text_.draw(text_.title(), tr("Procurar Atualização", "Check for Updates"), lx + 28, ly + 22, COL_TEXT);
-        text_.draw(text_.small(),
-                   tr("O HajinTV verifica automaticamente toda vez que você abre o aplicativo.",
-                      "HajinTV checks automatically every time you open the app."),
-                   lx + 28, ly + 58, COL_TEXT_MUTED, lw - 56);
-
-        // Version Comparison Card
-        fillRoundedRect(renderer_, lx + 28, 178, lw - 56, 224, 18, COL_PANEL);
-        strokeRoundedRect(renderer_, lx + 28, 178, lw - 56, 224, 18, COL_BORDER);
-
-        text_.draw(text_.small(), tr("VERSÃO INSTALADA", "INSTALLED VERSION"), lx + 50, 198, COL_TEXT_DIM);
-        text_.draw(text_.hero(), std::string("v") + hajin::APP_CURRENT_VERSION, lx + 50, 222, COL_TEXT);
-
-        text_.draw(text_.small(), tr("ÚLTIMA NO SERVIDOR", "LATEST ON SERVER"), lx + 356, 198, COL_TEXT_DIM);
-        std::string srvVer = latestManifest_.latestVersion.empty()
-                                 ? (updatePhase_ == UpdatePhase::Checking ? tr("Verificando...", "Checking...") : "—")
-                                 : (std::string("v") + latestManifest_.latestVersion);
-        text_.draw(text_.hero(), srvVer, lx + 356, 222, accentBright_);
-
-        fillRect(renderer_, lx + 50, 286, lw - 100, 1, COL_BORDER);
-
-        // Dynamic Status Badge
-        std::string stLabel;
-        SDL_Color stBg = COL_CARD;
-        SDL_Color stTxt = COL_TEXT;
-        if (updatePhase_ == UpdatePhase::Checking) {
-            stLabel = tr("● Procurando atualizações no GitHub...", "● Checking GitHub for updates...");
-            stBg = accentSoft_; stTxt = accentBright_;
-        } else if (updatePhase_ == UpdatePhase::UpdateAvailable) {
-            stLabel = tr("★ Nova atualização disponível! Clique abaixo para atualizar.",
-                         "★ New update available! Press below to update now.");
-            stBg = COL_LIVE_RED; stTxt = COL_WHITE;
-        } else if (updatePhase_ == UpdatePhase::UpToDate) {
-            stLabel = tr("✓ Você já está usando a versão mais recente do HajinTV!",
-                         "✓ You are already running the latest version of HajinTV!");
-            stBg = SDL_Color{22, 163, 74, 255}; stTxt = COL_WHITE;
-        } else if (updatePhase_ == UpdatePhase::Error) {
-            stLabel = std::string(tr("⚠ ", "⚠ ")) +
-                      (updateErrorMsg_.empty() ? tr("Sem conexão com a internet", "No internet connection") : updateErrorMsg_);
-            stBg = COL_CARD; stTxt = COL_LIVE_RED;
-        } else {
-            stLabel = tr("Pressione [A] para verificar atualizações agora.",
-                         "Press [A] to check for updates now.");
-        }
-        fillRoundedRect(renderer_, lx + 50, 304, lw - 100, 40, 20, stBg);
-        text_.draw(text_.small(), stLabel, lx + 50 + (lw - 100) / 2, 315, stTxt, lw - 124, true);
-
-        std::string metaLine = std::string(tr("Destino: ", "Target: ")) + selfNroPath_;
-        if (!lastUpdateCheckTime_.empty()) {
-            metaLine += std::string(tr("   •   Última checagem: ", "   •   Last check: ")) + lastUpdateCheckTime_;
-        }
-        text_.draw(text_.small(), metaLine, lx + 50, 362, COL_TEXT_DIM, lw - 100);
-
-        // Two Action Pill Buttons: [A] Procurar Atualização / Atualizar  |  [Y] O que tem de novo
-        fillRoundedRect(renderer_, lx + 28, 434, 318, 56, 28, accent_);
-        drawFocusEffect(renderer_, lx + 28, 434, 318, 56, 28, accent_, accentBright_, pulse);
-        text_.draw(text_.body(),
-                   updatePhase_ == UpdatePhase::UpdateAvailable
-                       ? tr("[A] Atualizar Agora", "[A] Update Now")
-                       : tr("[A] Procurar Atualização", "[A] Check for Updates"),
-                   lx + 28 + 159, 450, COL_WHITE, 0, true);
-
-        fillRoundedRect(renderer_, lx + 362, 434, 294, 56, 28, COL_CARD);
-        strokeRoundedRect(renderer_, lx + 362, 434, 294, 56, 28, COL_BORDER);
-        text_.draw(text_.body(), tr("[Y] O que tem de novo", "[Y] What's New"),
-                   lx + 362 + 147, 450, COL_TEXT, 0, true);
-
-        text_.draw(text_.small(),
-                   tr("Fonte oficial: github.com/craftclassicg-create/HajinTV (updates.json + GitHub Releases)",
-                      "Official source: github.com/craftclassicg-create/HajinTV (updates.json + GitHub Releases)"),
-                   lx + 28, 524, COL_TEXT_DIM, lw - 56);
-
-        // Right Panel: How Auto-Update Works
-        const int rx = 726, ry = 86, rw = 530, rh = 578;
-        fillRoundedRect(renderer_, rx, ry, rw, rh, 20, COL_SURFACE);
-        strokeRoundedRect(renderer_, rx, ry, rw, rh, 20, COL_BORDER);
-
-        text_.draw(text_.heading(), tr("Como funciona o Auto-Update", "How Auto-Update Works"),
-                   rx + 26, ry + 22, COL_TEXT);
-
-        const char* stepsPt[4][2] = {
-            {"1. Checagem obrigatória ao abrir", "Sempre que lançamos uma nova versão, a janela de atualização abre automaticamente."},
-            {"2. Escolha Atualizar ou Fechar", "Se apertar 'Fechar', o app encerra. Se apertar 'Atualizar', inicia o download na hora."},
-            {"3. Download seguro com barra ao vivo", "Mostra velocidade (KB/s), tamanho, porcentagem e valida o cabeçalho NRO0 antes de instalar."},
-            {"4. Reinício automático no Switch", "Ao terminar, o HajinTV reinicia automaticamente já na versão mais nova!"}
-        };
-        const char* stepsEn[4][2] = {
-            {"1. Automatic check on launch", "Whenever we publish a new release, the update dialog appears automatically."},
-            {"2. Choose Update or Exit", "Pressing 'Exit' closes the app. Pressing 'Update' starts downloading immediately."},
-            {"3. Safe live-progress download", "Displays live speed (KB/s), size, percentage, and verifies NRO0 binary integrity."},
-            {"4. Automatic Switch relaunch", "Once installed, HajinTV restarts right into the new version!"}
-        };
-
-        int syCard = ry + 78;
-        for (int i = 0; i < 4; ++i) {
-            fillRoundedRect(renderer_, rx + 24, syCard, rw - 48, 108, 16, COL_PANEL);
-            strokeRoundedRect(renderer_, rx + 24, syCard, rw - 48, 108, 16, COL_BORDER);
-            text_.draw(text_.body(), isEn() ? stepsEn[i][0] : stepsPt[i][0], rx + 42, syCard + 14, accentBright_, rw - 84);
-            text_.draw(text_.small(), isEn() ? stepsEn[i][1] : stepsPt[i][1], rx + 42, syCard + 48, COL_TEXT_MUTED, rw - 84);
-            syCard += 120;
-        }
-
-        renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
-                        "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v4.4.4");
-    }
-
-    // =========================================================================
-    // TAB: O QUE TEM DE NOVO ("Novidades" / "Version History")
+    // TAB: HISTÓRICO DE VERSÕES & UPDATES (EXACT MATCH TO REFERENCE VIDEO!)
+    // Clean dedicated header (NO circular top nav), 6 centered version pills on
+    // the left + "1 / N" counter, full clean "| vX.Y.Z / | Changelog" card on
+    // the right, and "(B) Voltar" pill in the bottom right!
     // =========================================================================
     void renderWhatsNewTab(Uint32 now) {
         double pulse = uiPulse(now, 230.0);
 
-        // Left Pane: Version Timeline List (Switch OS style!)
-        const int sx = 24, sy = 86, sw = 310, sh = 578;
-        fillRoundedRect(renderer_, sx, sy, sw, sh, 20, COL_SURFACE);
-        strokeRoundedRect(renderer_, sx, sy, sw, sh, 20, accent_);
+        // 1. Clean Dedicated Top Header Bar (matching reference video 00:03-00:23!)
+        fillRect(renderer_, 0, 0, SCREEN_W, 72, COL_BG);
+        fillRect(renderer_, 24, 71, SCREEN_W - 48, 1, COL_BORDER);
 
-        text_.draw(text_.small(), tr("VERSÕES LANÇADAS", "RELEASE HISTORY"), sx + 20, sy + 14, accentBright_);
+        // Left: Dark circular icon + "Histórico de Versões"
+        fillCircle(renderer_, 46, 36, 15, COL_TEXT);
+        text_.draw(text_.small(), "v", 46, 27, COL_SURFACE, 0, true);
+        text_.draw(text_.heading(), tr("Histórico de Versões", "Version History"), 72, 23, COL_TEXT);
 
+        // Right: Real Switch Telemetry (FPS | Switch Clock | Real Wi-Fi/X | Real Battery %)
+        {
+            std::string batStr = std::to_string(batteryPct_) + "%";
+            std::string clkStr = switchClockStr_.empty()
+                ? formatClockHHMM(static_cast<int64_t>(std::time(nullptr)))
+                : switchClockStr_;
+            std::string fpsStr = "FPS:" + std::to_string(fpsDisplay_);
+            int batW = text_.measureWidth(text_.small(), batStr);
+            int clkW = text_.measureWidth(text_.small(), clkStr);
+            int fpsW = text_.measureWidth(text_.small(), fpsStr);
+
+            int rx = SCREEN_W - 28;
+            rx -= 30;
+            drawBatteryIcon(renderer_, rx, 29, batteryPct_, batteryCharging_, COL_TEXT);
+            rx -= (batW + 10);
+            text_.draw(text_.small(), batStr, rx, 27, batteryCharging_ ? COL_GREEN : COL_TEXT);
+            rx -= 34;
+            drawWifiIcon(renderer_, rx + 8, 35, netConnected_, netWifiStrength_,
+                         netIsEthernet_ ? accent_ : COL_TEXT, COL_TEXT_MUTED);
+            rx -= (clkW + 16);
+            text_.draw(text_.small(), clkStr, rx, 27, COL_TEXT);
+            rx -= (fpsW + 16);
+            SDL_Color fpsCol = (fpsDisplay_ >= 55) ? COL_TEXT_DIM : (fpsDisplay_ >= 30 ? COL_GOLD : COL_LIVE_RED);
+            text_.draw(text_.small(), fpsStr, rx, 27, fpsCol);
+        }
+
+        // 2. LEFT COLUMN: 6 Clean Centered Version Pills (v4.4.5, v4.4.4, v4.4.3...) + "1 / N" bottom-left pill
         int cnt = static_cast<int>(releaseHistory_.size());
-        constexpr int maxVis = 7;
+        constexpr int maxVis = 6;
         for (int i = 0; i < maxVis; ++i) {
             int idx = whatsNewScroll_ + i;
             if (idx >= cnt) break;
             const auto& rel = releaseHistory_[idx];
             bool sel = (idx == whatsNewSelectedIdx_);
-            bool isInstalled = (hajin::compareSemVer(rel.version, hajin::APP_CURRENT_VERSION) == 0);
 
-            int rx = sx + 12, ry = 130 + i * 72, rw = sw - 24, rh = 62;
-            fillRoundedRect(renderer_, rx, ry, rw, rh, 14, sel ? COL_CARD_FOCUS : COL_CARD);
+            int rx = 28, ry = 92 + i * 78, rw = 284, rh = 66;
             if (sel) {
-                drawFocusEffect(renderer_, rx, ry, rw, rh, 14, accent_, accentBright_, pulse);
-                fillRoundedRect(renderer_, rx + 6, ry + 12, 4, rh - 24, 2, accent_);
+                fillRoundedRect(renderer_, rx, ry, rw, rh, 12, accentSoft_);
+                drawFocusEffect(renderer_, rx, ry, rw, rh, 12, accent_, accentBright_, pulse);
             } else {
-                strokeRoundedRect(renderer_, rx, ry, rw, rh, 14, COL_BORDER);
+                fillRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_SURFACE);
+                strokeRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_BORDER);
             }
-
-            text_.draw(text_.heading(), std::string("v") + rel.version, rx + 20, ry + 8, COL_TEXT);
-            if (isInstalled) {
-                int bx = rx + rw - 84;
-                drawBadge(renderer_, text_, tr("ATUAL", "NOW"), bx, ry + 10, accent_, COL_WHITE, bx);
-            }
-            text_.draw(text_.small(), rel.date, rx + 20, ry + 36, sel ? accentBright_ : COL_TEXT_DIM);
+            text_.draw(text_.heading(), std::string("v") + rel.version, rx + rw / 2, ry + 20,
+                       COL_TEXT, rw - 24, true);
         }
 
-        // Right Pane: Detailed Release Notes (Novidades + Erros Corrigidos)
-        const int px = 350, py = 86, pw = 906, ph = 578;
-        fillRoundedRect(renderer_, px, py, pw, ph, 20, COL_SURFACE);
-        strokeRoundedRect(renderer_, px, py, pw, ph, 20, COL_BORDER);
+        // Bottom-Left Version Counter Pill ("1 / 18") — exact match to reference video!
+        std::string cntPill = std::to_string(cnt > 0 ? (whatsNewSelectedIdx_ + 1) : 0) + " / " + std::to_string(cnt);
+        drawSoftCardShadow(renderer_, 28, 654, 118, 42, 12);
+        fillRoundedRect(renderer_, 28, 654, 118, 42, 12, COL_SURFACE);
+        strokeRoundedRect(renderer_, 28, 654, 118, 42, 12, COL_BORDER);
+        text_.draw(text_.body(), cntPill, 28 + 59, 663, COL_TEXT, 100, true);
+
+        // 3. RIGHT PANEL: Single Clean Full-Height Changelog Card ("| vX.Y.Z", "Publicado em ...", "| Changelog", "- ...")
+        const int px = 332, py = 92, pw = 920, ph = 548;
+        drawSoftCardShadow(renderer_, px, py, pw, ph, 16);
+        fillRoundedRect(renderer_, px, py, pw, ph, 16, COL_SURFACE);
+        strokeRoundedRect(renderer_, px, py, pw, ph, 16, COL_BORDER);
 
         if (cnt > 0 && whatsNewSelectedIdx_ >= 0 && whatsNewSelectedIdx_ < cnt) {
             const auto& rel = releaseHistory_[whatsNewSelectedIdx_];
-            int bx = px + 28;
-            drawBadge(renderer_, text_, std::string("v") + rel.version, bx, py + 22, accent_, COL_WHITE, bx);
-            if (!rel.date.empty()) {
-                drawBadge(renderer_, text_, rel.date, bx, py + 22, COL_PANEL, COL_TEXT_MUTED, bx);
+
+            // Top-Left inside card: "| v4.4.5"
+            fillRoundedRect(renderer_, px + 30, py + 28, 3, 24, 1, COL_TEXT_MUTED);
+            text_.draw(text_.heading(), std::string("v") + rel.version, px + 44, py + 26, COL_TEXT);
+
+            // Top-Right inside card: Inline OTA Update / Check button (no extra modal/circle!)
+            std::string updBtnTxt;
+            SDL_Color updBg = COL_PANEL;
+            SDL_Color updFg = COL_TEXT;
+            if (updatePhase_ == UpdatePhase::Checking) {
+                updBtnTxt = tr("Verificando GitHub...", "Checking GitHub...");
+                updBg = accentSoft_; updFg = accentBright_;
+            } else if (updatePhase_ == UpdatePhase::UpdateAvailable) {
+                updBtnTxt = tr("⬆ Atualizar Agora [A]", "⬆ Update Now [A]");
+                updBg = accent_; updFg = COL_WHITE;
+            } else if (updatePhase_ == UpdatePhase::UpToDate) {
+                updBtnTxt = tr("✓ Atualizado  •  [A] Checar", "✓ Up to date  •  [A] Check");
+                updBg = COL_PANEL; updFg = COL_GREEN;
+            } else {
+                updBtnTxt = tr("↻ Procurar Atualização [A]", "↻ Check Updates [A]");
+                updBg = COL_PANEL; updFg = COL_TEXT;
             }
+            int ubW = std::clamp(text_.measureWidth(text_.small(), updBtnTxt) + 34, 200, 290);
+            int ubX = px + pw - 28 - ubW;
+            fillRoundedRect(renderer_, ubX, py + 20, ubW, 38, 19, updBg);
+            strokeRoundedRect(renderer_, ubX, py + 20, ubW, 38, 19,
+                              updatePhase_ == UpdatePhase::UpdateAvailable ? accent_ : COL_BORDER);
+            text_.draw(text_.small(), updBtnTxt, ubX + ubW / 2, py + 30, updFg, ubW - 16, true);
+
+            // Subtitle: "Publicado em 2026-12-07" (just like "Published 1 d ago" in the video!)
+            std::string pubLine = std::string(tr("Publicado em ", "Published ")) +
+                                  (rel.date.empty() ? "2026-12-07" : rel.date);
             if (hajin::compareSemVer(rel.version, hajin::APP_CURRENT_VERSION) == 0) {
-                drawBadge(renderer_, text_, tr("✓ VERSÃO INSTALADA", "✓ INSTALLED"), bx, py + 22, COL_GREEN, COL_WHITE, bx);
+                pubLine += tr("   •   Versão instalada no Switch", "   •   Installed on Switch");
             }
+            text_.draw(text_.small(), pubLine, px + 30, py + 62, COL_TEXT_DIM, pw - 60);
 
-            text_.draw(text_.title(), rel.title, px + 28, py + 62, COL_TEXT, pw - 56);
-            fillRect(renderer_, px + 28, py + 106, pw - 56, 1, COL_BORDER);
+            // Section Title: "| Changelog"
+            fillRoundedRect(renderer_, px + 30, py + 98, 3, 22, 1, COL_TEXT_MUTED);
+            text_.draw(text_.heading(), tr("Changelog", "Changelog"), px + 44, py + 96, COL_TEXT);
 
-            // 1) Novidades Card
-            int ny = py + 116;
-            int nH = 190;
-            fillRoundedRect(renderer_, px + 28, ny, pw - 56, nH, 16, COL_PANEL);
-            strokeRoundedRect(renderer_, px + 28, ny, pw - 56, nH, 16, COL_BORDER);
-            text_.draw(text_.heading(), tr("✦ Novidades desta atualização", "✦ What's New in this Update"),
-                       px + 48, ny + 12, accentBright_);
-            int ly = ny + 46;
-            for (size_t i = 0; i < rel.novidades.size() && i < 4; ++i) {
-                fillCircle(renderer_, px + 54, ly + 8, 4, accent_);
-                text_.draw(text_.small(), rel.novidades[i], px + 68, ly, COL_TEXT, pw - 130);
-                ly += 33;
+            // Clean Hyphenated Changelog Lines ("- ...") covering Added, Changed, Fixed, Removed!
+            int ly = py + 136;
+            const int maxY = py + ph - 24;
+            const int textW = pw - 68;
+            auto drawBullet = [&](const std::string& line, SDL_Color col) {
+                if (ly >= maxY - 18) return;
+                int availLines = std::max(1, (maxY - ly) / 24);
+                int used = drawWrappedText(text_.small(), line, px + 34, ly, textW, 24, std::min(3, availLines), col);
+                ly += used * 24 + 6;
+            };
+
+            if (!rel.title.empty()) {
+                drawBullet("- " + rel.title, COL_TEXT);
             }
-
-            // 2) Erros Corrigidos Card
-            int fy = ny + nH + 12;
-            int fH = 122;
-            fillRoundedRect(renderer_, px + 28, fy, pw - 56, fH, 16, COL_PANEL);
-            strokeRoundedRect(renderer_, px + 28, fy, pw - 56, fH, 16, COL_BORDER);
-            text_.draw(text_.heading(), tr("✔ Erros Corrigidos", "✔ Bug Fixes"),
-                       px + 48, fy + 12, COL_GREEN);
-            int cly = fy + 46;
-            if (rel.correcoes.empty()) {
-                text_.draw(text_.small(), tr("Melhorias gerais de estabilidade e desempenho.",
-                                             "General stability and performance improvements."),
-                           px + 54, cly, COL_TEXT_MUTED, pw - 110);
-            } else {
-                for (size_t i = 0; i < rel.correcoes.size() && i < 2; ++i) {
-                    fillCircle(renderer_, px + 54, cly + 8, 4, COL_GREEN);
-                    text_.draw(text_.small(), rel.correcoes[i], px + 68, cly, COL_TEXT, pw - 130);
-                    cly += 32;
-                }
+            for (const auto& n : rel.novidades) {
+                drawBullet(std::string("- [Adicionado] ") + n, COL_TEXT);
             }
-
-            // 3) Diagnóstico Técnico do que Alterou Card
-            int dy = fy + fH + 12;
-            int dH = 114;
-            fillRoundedRect(renderer_, px + 28, dy, pw - 56, dH, 16, COL_PANEL);
-            strokeRoundedRect(renderer_, px + 28, dy, pw - 56, dH, 16, COL_BORDER);
-            text_.draw(text_.heading(), tr("◆ Diagnóstico do que alterou", "◆ Change Diagnostics"),
-                       px + 48, dy + 12, COL_GOLD);
-            int dly = dy + 44;
-            if (rel.diagnostico.empty()) {
-                text_.draw(text_.small(), tr("Atualização empacotada e verificada via GitHub Actions (NRO0).",
-                                             "Release built and verified via GitHub Actions (NRO0)."),
-                           px + 54, dly, COL_TEXT_MUTED, pw - 110);
-            } else {
-                for (size_t i = 0; i < rel.diagnostico.size() && i < 2; ++i) {
-                    fillCircle(renderer_, px + 54, dly + 8, 4, COL_GOLD);
-                    text_.draw(text_.small(), rel.diagnostico[i], px + 68, dly, COL_TEXT, pw - 130);
-                    dly += 30;
-                }
+            for (const auto& c : rel.correcoes) {
+                drawBullet(std::string("- [Corrigido / Ajustado] ") + c, COL_TEXT_MUTED);
+            }
+            for (const auto& d : rel.diagnostico) {
+                drawBullet(std::string("- [Alterado / Removido] ") + d, COL_TEXT_DIM);
             }
         }
 
-        renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
-                        "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v4.4.4");
+        // 4. Bottom-Right Floating "(B) Voltar" Pill — EXACT match to reference video 00:09!
+        drawSoftCardShadow(renderer_, SCREEN_W - 172, 654, 144, 42, 21);
+        fillRoundedRect(renderer_, SCREEN_W - 172, 654, 144, 42, 21, COL_SURFACE);
+        strokeRoundedRect(renderer_, SCREEN_W - 172, 654, 144, 42, 21, COL_BORDER);
+        fillCircle(renderer_, SCREEN_W - 144, 675, 12, COL_TEXT);
+        text_.draw(text_.small(), "B", SCREEN_W - 144, 666, COL_SURFACE, 0, true);
+        text_.draw(text_.body(), tr("Voltar", "Back"), SCREEN_W - 122, 663, COL_TEXT);
     }
 
     void renderLoadingOverlay(Uint32 now) {

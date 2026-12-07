@@ -1,9 +1,24 @@
 {
-  "latest_version": "4.4.4",
+  "latest_version": "4.4.5",
   "required": true,
   "published_at": "2026-12-07",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.4/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.5/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.4.5",
+      "date": "2026-12-07",
+      "title": "Tela Histórico de Versões & Updates idêntica à referência Switch",
+      "novidades": [
+        "Tela dedicada 'Histórico de Versões' abrindo direto do Menu (X) sem círculos extras: lista limpa de versões à esquerda com contador (1 / N) e cartão '| vX.Y.Z' + '| Changelog' à direita mostrando tudo o que mudou, adicionou e removeu",
+        "Checagem e instalação OTA integrada no topo direito + botão '(B) Voltar' no canto inferior direito"
+      ],
+      "correcoes": [
+        "Removida sobreposição da barra de círculos ao abrir Histórico de Versões pelo Menu (X)"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp (renderWhatsNewTab, renderBrowser, handleBrowserInput, handleTouch), source/m3u.hpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "4.4.4",
       "date": "2026-12-07",

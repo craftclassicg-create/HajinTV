@@ -2639,7 +2639,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.4.4";
+constexpr const char* APP_CURRENT_VERSION = "4.4.5";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2845,6 +2845,11 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.4.5", "2026-12-07", "Tela Histórico de Versões & Updates idêntica à referência Switch",
+         {"Nova tela dedicada 'Histórico de Versões' abrindo direto pelo Menu (X) sem círculos extras: lista limpa de versões centralizadas à esquerda com contador (1 / N) e cartão branco completo '| vX.Y.Z' + '| Changelog' à direita listando tudo o que mudou, adicionou e removeu",
+          "Botão inline no topo direito para checar/baixar atualizações OTA e botão flutuante '(B) Voltar' no canto inferior direito"},
+         {"Removida tela intermediária redundante ao abrir Atualizações/Versões pelo Menu (X)"},
+         {"Arquivos alterados: source/main.cpp (renderWhatsNewTab, renderBrowser, handleBrowserInput, handleTouch), source/m3u.hpp, updates.json, Makefile"}},
         {"4.4.4", "2026-12-07", "Catálogo VOD: Histórico (O que já vi & Onde parei) no Topo + Catálogo abaixo",
          {"Catálogo dedicado exclusivamente a Filmes, Séries, Animes, Doramas, Desenhos e Novelas (sem canais ao vivo misturados)",
           "Logo no topo do Catálogo: faixa 'Histórico — O que já vi & Onde parei' com capa real, episódio, tempo exato onde parou, barra de progresso e selo ✓ VISTO para os já concluídos",
