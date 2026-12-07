@@ -3471,8 +3471,11 @@ private:
         for (size_t i = 0; i < history_.size(); ++i) {
             const auto& e = history_[i];
             historyByUrl_[e.url] = i;
+            // Catalog top History strip: ONLY Movies & Series (VOD — never Live TV channels!),
+            // showing both where you stopped AND titles you already finished watching!
             if (continueWatchingCache_.size() < 12 &&
-                e.category != hajin::MediaCategory::Live && !e.completed && e.positionSec >= 5.0) {
+                e.category != hajin::MediaCategory::Live &&
+                (e.positionSec >= 5.0 || e.completed)) {
                 continueWatchingCache_.push_back(i);
             }
         }
@@ -6484,32 +6487,37 @@ private:
 
             bool inHub = (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty());
             if (inHub) {
+                // Row order in Catalog Hub:
+                // Row 0 = Histórico (O que já vi & Onde parei — apenas Filmes e Séries!)
+                // Row 1 = Catálogo: 6 Cards de Temas & Ranking (★ Melhores, 2026, Séries, Desenho, Terror, Comédia)
+                // Row 2 = Em alta (Filmes & Séries)
                 const auto& contList = getContinueWatchingIndices();
                 bool hasCont = !contList.empty();
+                if (!hasCont && catalogHubRow_ == 0) catalogHubRow_ = 1;
 
                 if (kDir & HidNpadButton_AnyUp) {
-                    if (catalogHubRow_ == 2) catalogHubRow_ = hasCont ? 1 : 0;
-                    else if (catalogHubRow_ == 1) catalogHubRow_ = 0;
+                    if (catalogHubRow_ == 2) catalogHubRow_ = 1;
+                    else if (catalogHubRow_ == 1 && hasCont) catalogHubRow_ = 0;
                     catalogFocusTick_ = SDL_GetTicks();
                 } else if (kDir & HidNpadButton_AnyDown) {
-                    if (catalogHubRow_ == 0) catalogHubRow_ = hasCont ? 1 : 2;
+                    if (catalogHubRow_ == 0) catalogHubRow_ = 1;
                     else if (catalogHubRow_ == 1) catalogHubRow_ = 2;
                     catalogFocusTick_ = SDL_GetTicks();
                 } else if (kDir & HidNpadButton_AnyLeft) {
-                    if (catalogHubRow_ == 0) {
-                        catalogCatCardIdx_ = std::max(0, catalogCatCardIdx_ - 1);
-                    } else if (catalogHubRow_ == 1 && hasCont) {
+                    if (catalogHubRow_ == 0 && hasCont) {
                         catalogContIdx_ = std::max(0, catalogContIdx_ - 1);
+                    } else if (catalogHubRow_ == 1) {
+                        catalogCatCardIdx_ = std::max(0, catalogCatCardIdx_ - 1);
                     } else if (catalogHubRow_ == 2 && !catalogTrending_.empty()) {
                         catalogTrendIdx_ = std::max(0, catalogTrendIdx_ - 1);
                     }
                     clampCatalogScrolls();
                     catalogFocusTick_ = SDL_GetTicks();
                 } else if (kDir & HidNpadButton_AnyRight) {
-                    if (catalogHubRow_ == 0) {
-                        catalogCatCardIdx_ = std::min(5, catalogCatCardIdx_ + 1);
-                    } else if (catalogHubRow_ == 1 && hasCont) {
+                    if (catalogHubRow_ == 0 && hasCont) {
                         catalogContIdx_ = std::min(static_cast<int>(contList.size()) - 1, catalogContIdx_ + 1);
+                    } else if (catalogHubRow_ == 1) {
+                        catalogCatCardIdx_ = std::min(5, catalogCatCardIdx_ + 1);
                     } else if (catalogHubRow_ == 2 && !catalogTrending_.empty()) {
                         catalogTrendIdx_ = std::min(static_cast<int>(catalogTrending_.size()) - 1, catalogTrendIdx_ + 1);
                     }
@@ -6518,7 +6526,11 @@ private:
                 }
 
                 if (kDown & HidNpadButton_A) {
-                    if (catalogHubRow_ == 0) {
+                    if (catalogHubRow_ == 0 && hasCont &&
+                        catalogContIdx_ < static_cast<int>(contList.size())) {
+                        const auto& he = history_[contList[catalogContIdx_]];
+                        playFromHistoryIndex(contList[catalogContIdx_], he.completed);
+                    } else if (catalogHubRow_ == 1) {
                         // Enter chosen Hub Theme Card directly into Vitrine 3D!
                         static constexpr CatalogSubView hubMap[6] = {
                             CatalogSubView::TopRanked, CatalogSubView::Year2026, CatalogSubView::Series,
@@ -6529,9 +6541,6 @@ private:
                         rebuildCatalogSubList(true);
                         catalogFocusTick_ = SDL_GetTicks();
                         seriesFocusTick_ = catalogFocusTick_;
-                    } else if (catalogHubRow_ == 1 && hasCont &&
-                               catalogContIdx_ < static_cast<int>(contList.size())) {
-                        playFromHistoryIndex(contList[catalogContIdx_], false);
                     } else if (catalogHubRow_ == 2 && !catalogTrending_.empty() &&
                                catalogTrendIdx_ < static_cast<int>(catalogTrending_.size())) {
                         const auto& it = catalogTrending_[catalogTrendIdx_];
@@ -6543,12 +6552,12 @@ private:
                         }
                     }
                 } else if (kDown & HidNpadButton_Y) {
-                    if (catalogHubRow_ == 1 && hasCont && catalogContIdx_ < static_cast<int>(contList.size())) {
+                    if (catalogHubRow_ == 0 && hasCont && catalogContIdx_ < static_cast<int>(contList.size())) {
                         size_t remIdx = contList[catalogContIdx_];
                         history_.erase(history_.begin() + static_cast<std::ptrdiff_t>(remIdx));
                         hajin::saveWatchHistory(history_);
                         rebuildHistoryLookup();
-                        setToast(tr("Removido de Continue assistindo", "Removed from Continue watching"), 2000);
+                        setToast(tr("Removido do Histórico do Catálogo", "Removed from Catalog History"), 2000);
                     } else if (catalogHubRow_ == 2 && !catalogTrending_.empty() &&
                                catalogTrendIdx_ < static_cast<int>(catalogTrending_.size())) {
                         const auto& it = catalogTrending_[catalogTrendIdx_];
@@ -8045,15 +8054,32 @@ private:
 
             bool inHub = (catalogSubView_ == CatalogSubView::Hub && searchQuery_.empty());
             if (inHub) {
-                // Row 0: 6 Hub Theme cards (★ Melhores, 2026, Séries, Desenho, Terror, Comédia)
-                if (ty >= 230 && ty <= 328) {
+                const auto& contList = getContinueWatchingIndices();
+                bool hasCont = !contList.empty();
+                int themeCardTop = hasCont ? 396 : 272;
+                int trendCardTop = hasCont ? 520 : 400;
+
+                // Row 0 (TOP): Histórico — O que já vi & Onde parei (y: 230..366)
+                if (hasCont && ty >= 224 && ty <= 368) {
+                    int col = (tx - 28) / 206;
+                    int idx = catalogContScroll_ + col;
+                    if (col >= 0 && col < 6 && idx >= 0 && idx < static_cast<int>(contList.size())) {
+                        catalogHubRow_ = 0;
+                        catalogContIdx_ = idx;
+                        const auto& he = history_[contList[idx]];
+                        playFromHistoryIndex(contList[idx], he.completed);
+                    }
+                    return;
+                }
+                // Row 1 (MIDDLE): 6 Hub Theme cards (★ Melhores, 2026, Séries, Desenho, Terror, Comédia)
+                if (ty >= themeCardTop - 4 && ty <= themeCardTop + 92) {
                     int col = (tx - 28) / 206;
                     if (col >= 0 && col < 6) {
                         static constexpr CatalogSubView hubMap[6] = {
                             CatalogSubView::TopRanked, CatalogSubView::Year2026, CatalogSubView::Series,
                             CatalogSubView::Kids,      CatalogSubView::Horror,   CatalogSubView::Comedy
                         };
-                        catalogHubRow_ = 0;
+                        catalogHubRow_ = 1;
                         catalogCatCardIdx_ = col;
                         catalogSubView_ = hubMap[col];
                         catalogShowcaseMode_ = true;
@@ -8063,20 +8089,8 @@ private:
                     }
                     return;
                 }
-                // Row 1: Continue watching posters (y: 360..498)
-                const auto& contList = getContinueWatchingIndices();
-                if (!contList.empty() && ty >= 358 && ty <= 502) {
-                    int col = (tx - 28) / 206;
-                    int idx = catalogContScroll_ + col;
-                    if (col >= 0 && col < 6 && idx >= 0 && idx < static_cast<int>(contList.size())) {
-                        catalogHubRow_ = 1;
-                        catalogContIdx_ = idx;
-                        playFromHistoryIndex(contList[idx], false);
-                    }
-                    return;
-                }
-                // Row 2: Trending ("Em alta") posters (y: 528..672)
-                if (ty >= 522 && ty <= 676) {
+                // Row 2 (BOTTOM): Em alta — Filmes & Séries
+                if (ty >= trendCardTop - 4 && ty <= 676) {
                     int col = (tx - 28) / 206;
                     int idx = catalogTrendScroll_ + col;
                     if (col >= 0 && col < 6 && idx >= 0 && idx < static_cast<int>(catalogTrending_.size())) {
@@ -8753,7 +8767,7 @@ private:
         // Drawer Header ("☰ Menu   v4.2.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.4.3";
+        std::string ver = "v4.4.4";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -8977,7 +8991,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.4.3");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.4.4");
             return;
         }
 
@@ -9007,7 +9021,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.4.3");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.4.4");
             return;
         }
 
@@ -9041,7 +9055,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.4.3");
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.4.4");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -9068,7 +9082,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.4.3");
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.4.4");
         }
     }
 
@@ -9329,7 +9343,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.4.3");
+            "HajinTV v4.4.4");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -9626,7 +9640,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.4.3");
+            "HajinTV v4.4.4");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -9684,7 +9698,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.4.3");
+                         "HajinTV v4.4.4");
             return;
         }
 
@@ -9804,7 +9818,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.3");
+                     "HajinTV v4.4.4");
     }
 
     // =========================================================================
@@ -10253,7 +10267,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v4.4.3");
+                     "HajinTV v4.4.4");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -10362,59 +10376,24 @@ private:
         }
 
         if (inHub) {
-            // ROW 0: 6 Vibrant Theme Cards (★ Melhores, Séries 2026, Séries, Desenho, Terror, Comédia!)
-            text_.draw(text_.body(), tr("Temas & Ranking (12 categorias com [ZL/ZR])", "Themes & Ranking (12 themes w/ [ZL/ZR])"), 28, 204, COL_TEXT);
-
-            struct CatCardSpec { const char* pt; const char* en; const char* icon; SDL_Color colA; SDL_Color colB; };
-            static const CatCardSpec specs[6] = {
-                {"★ Melhores",  "★ Top Rated", "★", {245, 168,  18, 255}, {214,  88,  16, 255}},
-                {"Séries 2026", "2026 Picks",  "26",{ 14, 198, 212, 255}, {  0, 118, 218, 255}},
-                {"Séries",      "Series",      "S", {168,  66, 228, 255}, { 88,  92, 232, 255}},
-                {"Desenho",     "Cartoons",    "D", {252, 138,  32, 255}, {234,  68, 142, 255}},
-                {"Terror",      "Horror",      "T", {218,  38,  64, 255}, { 88,  16,  42, 255}},
-                {"Comédia",     "Comedy",      "C", { 16, 185, 148, 255}, {  8, 124, 178, 255}}
-            };
-
-            for (int i = 0; i < 6; ++i) {
-                int cx = 28 + i * 206;
-                int cy = 232;
-                int cw = 194;
-                int chH = 88;
-                bool sel = (catalogHubRow_ == 0 && catalogCatCardIdx_ == i);
-
-                if (sel) cy -= uiLift(6);
-                drawSoftCardShadow(renderer_, cx, cy, cw, chH, 20);
-                fillGradientRoundedRect(renderer_, cx, cy, cw, chH, 20, specs[i].colA, specs[i].colB);
-
-                if (sel) {
-                    drawFocusEffect(renderer_, cx, cy, cw, chH, 20, specs[i].colA, COL_WHITE, uiPulse(now, 220.0));
-                }
-
-                // Frosted circular badge icon + crisp white bold typography
-                fillCircle(renderer_, cx + 30, cy + 44, 17, SDL_Color{255, 255, 255, 58});
-                text_.draw(text_.body(), specs[i].icon, cx + 30, cy + 34, COL_WHITE, 0, true);
-
-                text_.draw(text_.heading(), isEn() ? specs[i].en : specs[i].pt, cx + 56, cy + 24, COL_WHITE, cw - 64);
-                std::string cnt = std::to_string(catCounts_[i]) + tr(" títulos", " titles");
-                text_.draw(text_.small(), cnt, cx + 56, cy + 54, SDL_Color{255, 255, 255, 220}, cw - 64);
-            }
-
-            // ROW 1: Continue Assistindo ("Continue watching" — floating rounded cards!)
+            // ROW 0 (LOGO EM CIMA!): Histórico — O que já vi & Onde parei (APENAS Filmes, Séries, Animes & Doramas!)
             const auto& contList = getContinueWatchingIndices();
-            int nextRowY = 334;
+            int nextRowY = 202;
             if (!contList.empty()) {
-                text_.draw(text_.body(), tr("Continue assistindo", "Continue watching"), 28, nextRowY, COL_TEXT);
+                text_.draw(text_.body(),
+                           tr("Histórico — O que já vi & Onde parei", "History — Watched & Where You Stopped"),
+                           28, nextRowY, COL_TEXT);
                 constexpr int visCont = 6;
                 int cardY = nextRowY + 26;
                 for (int i = 0; i < visCont; ++i) {
                     int idx = catalogContScroll_ + i;
                     if (idx >= static_cast<int>(contList.size())) break;
                     const auto& e = history_[contList[idx]];
-                    bool sel = (catalogHubRow_ == 1 && catalogContIdx_ == idx);
+                    bool sel = (catalogHubRow_ == 0 && catalogContIdx_ == idx);
                     int cx = 28 + i * 206;
                     int cy = cardY - (sel ? uiLift(6) : 0);
                     int cw = 194;
-                    int chH = 136;
+                    int chH = 132;
 
                     drawSoftCardShadow(renderer_, cx, cy, cw, chH, 16);
                     fillRoundedRect(renderer_, cx, cy, cw, chH, 16, sel ? COL_CARD_FOCUS : COL_CARD);
@@ -10424,8 +10403,8 @@ private:
                         strokeRoundedRect(renderer_, cx, cy, cw, chH, 16, COL_BORDER);
                     }
 
-                    // Top rounded art + real cover image + progress bar
-                    fillRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, 74, 12, sel ? accentSoft_ : COL_PANEL);
+                    // Top rounded art + real cover image + progress bar (or ✓ Visto badge!)
+                    fillRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, 72, 12, sel ? accentSoft_ : COL_PANEL);
                     {
                         std::string pKey = (!e.seriesName.empty()) ? ("s:" + e.seriesName) : ("m:" + e.title);
                         std::string pUrl;
@@ -10445,37 +10424,91 @@ private:
                         SDL_Texture* pTex = posterCache_.getOrRequest(
                             pKey, pUrl, e.seriesName, (e.category == hajin::MediaCategory::Series), pw, ph);
                         if (pTex) {
-                            drawCoverPoster(renderer_, pTex, pw, ph, cx + 6, cy + 6, cw - 12, 74, false);
-                            strokeRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, 74, 12, sel ? accent_ : COL_BORDER);
+                            drawCoverPoster(renderer_, pTex, pw, ph, cx + 6, cy + 6, cw - 12, 72, false);
+                            strokeRoundedRect(renderer_, cx + 6, cy + 6, cw - 12, 72, 12, sel ? accent_ : COL_BORDER);
                         }
                     }
-                    if (sel) {
-                        fillCircle(renderer_, cx + cw / 2, cy + 43, 18, SDL_Color{accent_.r, accent_.g, accent_.b, 228});
-                        drawPlayIcon(renderer_, cx + cw / 2, cy + 43, 12, COL_WHITE);
+                    if (e.completed) {
+                        int bx = cx + 10;
+                        drawBadge(renderer_, text_, tr("✓ VISTO", "✓ WATCHED"), bx, cy + 10, COL_GREEN, COL_WHITE, bx);
                     }
-                    if (e.durationSec > 0.0) {
+                    if (sel) {
+                        fillCircle(renderer_, cx + cw / 2, cy + 42, 18, SDL_Color{accent_.r, accent_.g, accent_.b, 228});
+                        drawPlayIcon(renderer_, cx + cw / 2, cy + 42, 12, COL_WHITE);
+                    }
+                    if (e.completed) {
+                        fillRoundedRect(renderer_, cx + 10, cy + 70, cw - 20, 4, 2, COL_GREEN);
+                    } else if (e.durationSec > 0.0) {
                         double frac = std::clamp(e.positionSec / e.durationSec, 0.0, 1.0);
-                        fillRoundedRect(renderer_, cx + 10, cy + 72, cw - 20, 4, 2, SDL_Color{10, 13, 20, 180});
+                        fillRoundedRect(renderer_, cx + 10, cy + 70, cw - 20, 4, 2, SDL_Color{10, 13, 20, 180});
                         int pwFill = std::max(4, static_cast<int>((cw - 20) * frac));
-                        fillRoundedRect(renderer_, cx + 10, cy + 72, pwFill, 4, 2, accent_);
+                        fillRoundedRect(renderer_, cx + 10, cy + 70, pwFill, 4, 2, accent_);
                     }
 
                     std::string dispTitle = (!e.seriesName.empty()) ? e.seriesName : e.title;
-                    std::string dispSub = formatTimeSec(e.positionSec);
+                    std::string dispSub = e.completed ? tr("Já visto • Rever", "Watched • Replay") : formatTimeSec(e.positionSec);
                     if (e.category == hajin::MediaCategory::Series && e.episode > 0) {
                         char epBuf[32];
                         std::snprintf(epBuf, sizeof(epBuf), "%s%d E%02d • ",
                                       tr("T", "S"), std::max(1, e.season), e.episode);
                         dispSub = std::string(epBuf) + dispSub;
                     }
-                    text_.draw(text_.small(), dispTitle, cx + 10, cy + 88, COL_TEXT, cw - 20);
-                    text_.draw(text_.small(), dispSub, cx + 10, cy + 109, accentBright_, cw - 20);
+                    text_.draw(text_.small(), dispTitle, cx + 10, cy + 84, COL_TEXT, cw - 20);
+                    text_.draw(text_.small(), dispSub, cx + 10, cy + 105, e.completed ? COL_GREEN : accentBright_, cw - 20);
                 }
-                nextRowY = 504;
+                nextRowY = 368;
+            } else {
+                // Clean compact top banner showing where Watch History will appear above the Catalog
+                fillRoundedRect(renderer_, 28, nextRowY, SCREEN_W - 56, 36, 14, COL_SURFACE);
+                strokeRoundedRect(renderer_, 28, nextRowY, SCREEN_W - 56, 36, 14, COL_BORDER);
+                text_.draw(text_.small(),
+                           tr("Histórico — Seus filmes e séries assistidos e exatamente onde você parou aparecerão aqui em cima!",
+                              "History — Your watched movies & series and where you stopped will appear right here at the top!"),
+                           44, nextRowY + 9, COL_TEXT_MUTED, SCREEN_W - 88);
+                nextRowY = 246;
             }
 
-            // ROW 2: Em alta ("Trending" — KAMUI + Nano Banana floating poster strip with pagination dots!)
-            text_.draw(text_.body(), tr("Em alta", "Trending"), 28, nextRowY, COL_TEXT);
+            // ROW 1 (LOGO ABAIXO!): Todo o Catálogo — Temas & Ranking (12 categorias: Filmes, Séries, 2026, Desenho, Terror, Comédia...)
+            text_.draw(text_.body(), tr("Catálogo — Temas & Ranking (12 categorias com [ZL/ZR])", "Catalog — Themes & Ranking (12 themes w/ [ZL/ZR])"), 28, nextRowY, COL_TEXT);
+
+            struct CatCardSpec { const char* pt; const char* en; const char* icon; SDL_Color colA; SDL_Color colB; };
+            static const CatCardSpec specs[6] = {
+                {"★ Melhores",  "★ Top Rated", "★", {245, 168,  18, 255}, {214,  88,  16, 255}},
+                {"Séries 2026", "2026 Picks",  "26",{ 14, 198, 212, 255}, {  0, 118, 218, 255}},
+                {"Séries",      "Series",      "S", {168,  66, 228, 255}, { 88,  92, 232, 255}},
+                {"Desenho",     "Cartoons",    "D", {252, 138,  32, 255}, {234,  68, 142, 255}},
+                {"Terror",      "Horror",      "T", {218,  38,  64, 255}, { 88,  16,  42, 255}},
+                {"Comédia",     "Comedy",      "C", { 16, 185, 148, 255}, {  8, 124, 178, 255}}
+            };
+
+            int catCardY = nextRowY + 26;
+            for (int i = 0; i < 6; ++i) {
+                int cx = 28 + i * 206;
+                int cy = catCardY;
+                int cw = 194;
+                int chH = 84;
+                bool sel = (catalogHubRow_ == 1 && catalogCatCardIdx_ == i);
+
+                if (sel) cy -= uiLift(6);
+                drawSoftCardShadow(renderer_, cx, cy, cw, chH, 20);
+                fillGradientRoundedRect(renderer_, cx, cy, cw, chH, 20, specs[i].colA, specs[i].colB);
+
+                if (sel) {
+                    drawFocusEffect(renderer_, cx, cy, cw, chH, 20, specs[i].colA, COL_WHITE, uiPulse(now, 220.0));
+                }
+
+                // Frosted circular badge icon + crisp white bold typography
+                fillCircle(renderer_, cx + 30, cy + 42, 17, SDL_Color{255, 255, 255, 58});
+                text_.draw(text_.body(), specs[i].icon, cx + 30, cy + 32, COL_WHITE, 0, true);
+
+                text_.draw(text_.heading(), isEn() ? specs[i].en : specs[i].pt, cx + 56, cy + 22, COL_WHITE, cw - 64);
+                std::string cnt = std::to_string(catCounts_[i]) + tr(" títulos", " titles");
+                text_.draw(text_.small(), cnt, cx + 56, cy + 50, SDL_Color{255, 255, 255, 220}, cw - 64);
+            }
+            nextRowY = catCardY + 96;
+
+            // ROW 2 (LOGO ABAIXO!): Em alta — Filmes & Séries (Apenas VOD!)
+            text_.draw(text_.body(), tr("Em alta — Filmes & Séries", "Trending — Movies & Series"), 28, nextRowY, COL_TEXT);
             if (catalogTrending_.empty()) {
                 text_.draw(text_.small(),
                            tr("Carregue um catálogo na aba Config para ver os destaques aqui.",
@@ -10535,7 +10568,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.4.3");
+                         "HajinTV v4.4.4");
             return;
         }
 
@@ -10765,7 +10798,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.4.3");
+                         "HajinTV v4.4.4");
             return;
         }
 
@@ -11335,7 +11368,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.4.3");
+                     "HajinTV v4.4.4");
     }
 
     void renderHistoryTab() {
@@ -11481,7 +11514,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.3");
+                     "HajinTV v4.4.4");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -12039,7 +12072,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.4.3");
+                         "HajinTV v4.4.4");
             return;
         }
 
@@ -12089,7 +12122,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.4.3");
+                         "HajinTV v4.4.4");
             return;
         }
 
@@ -12150,7 +12183,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.4.3");
+                         "HajinTV v4.4.4");
             return;
         }
 
@@ -12206,7 +12239,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.4.3");
+                     "HajinTV v4.4.4");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -12587,7 +12620,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.4.3");
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.4.4");
             return;
         }
 
@@ -12875,7 +12908,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.4.3");
+                     "HajinTV v4.4.4");
     }
 
     // Clean Prime Video style Video Player!
@@ -13499,7 +13532,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v4.4.3");
+                     "HajinTV v4.4.4");
     }
 
     // =========================================================================
@@ -13617,7 +13650,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v4.4.3");
+                     "HajinTV v4.4.4");
     }
 
     void renderLoadingOverlay(Uint32 now) {

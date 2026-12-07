@@ -1,9 +1,25 @@
 {
-  "latest_version": "4.4.3",
+  "latest_version": "4.4.4",
   "required": true,
   "published_at": "2026-12-07",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.3/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.4/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.4.4",
+      "date": "2026-12-07",
+      "title": "Catálogo VOD: Histórico (O que já vi & Onde parei) no Topo + Catálogo abaixo",
+      "novidades": [
+        "Catálogo exclusivo de Filmes, Séries, Animes, Doramas, Desenhos e Novelas (sem canais ao vivo)",
+        "Logo em cima no Catálogo: faixa 'Histórico — O que já vi & Onde parei' mostrando capa, episódio, tempo exato onde parou, barra de progresso e selo ✓ VISTO",
+        "Logo abaixo: todo o Catálogo completo (12 Temas, Ranking ★ Melhores, Em alta e Vitrine 3D com Zoom Lateral)"
+      ],
+      "correcoes": [
+        "Sincronizado Joy-Con e tela de toque com o Histórico no topo do Catálogo"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp (rebuildHistoryLookup, renderCatalogTab, handleBrowserInput, handleTouch), source/m3u.hpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "4.4.3",
       "date": "2026-12-07",

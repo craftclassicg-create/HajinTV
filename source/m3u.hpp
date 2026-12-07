@@ -2639,7 +2639,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.4.3";
+constexpr const char* APP_CURRENT_VERSION = "4.4.4";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2845,6 +2845,12 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.4.4", "2026-12-07", "Catálogo VOD: Histórico (O que já vi & Onde parei) no Topo + Catálogo abaixo",
+         {"Catálogo dedicado exclusivamente a Filmes, Séries, Animes, Doramas, Desenhos e Novelas (sem canais ao vivo misturados)",
+          "Logo no topo do Catálogo: faixa 'Histórico — O que já vi & Onde parei' com capa real, episódio, tempo exato onde parou, barra de progresso e selo ✓ VISTO para os já concluídos",
+          "Logo abaixo do Histórico: todo o Catálogo organizado em 12 Temas, Ranking ★ Melhores, Em alta e Vitrine 3D com Zoom Lateral"},
+         {"Navegação Joy-Con (↑/↓/←/→, A, Y) e tela de toque atualizadas para a nova ordem com Histórico no topo"},
+         {"Arquivos alterados: source/main.cpp (rebuildHistoryLookup, renderCatalogTab, handleBrowserInput, handleTouch), source/m3u.hpp, updates.json, Makefile"}},
         {"4.4.3", "2026-12-07", "Telemetria Real do Switch: Wi-Fi (c/ X sem rede), Bateria, Horário & FPS",
          {"Rede real via libnx (nifmGetInternetConnectionStatus): mostra força real do sinal Wi-Fi (1-3 barras) e um ícone de Wi-Fi com X vermelho quando não estiver conectado à internet",
           "Bateria real do Switch via psmGetBatteryChargePercentage + detecção de carregador (raio ⚡ quando carregando ou no Dock)",
