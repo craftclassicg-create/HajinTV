@@ -6659,10 +6659,10 @@ private:
         fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v3.8.0")
+        // Drawer Header ("☰ Menu   v3.8.1")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v3.8.0";
+        std::string ver = "v3.8.1";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -7088,7 +7088,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v3.8.0");
+            "HajinTV v3.8.1");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -7353,7 +7353,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v3.8.0");
+            "HajinTV v3.8.1");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -7411,7 +7411,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v3.8.0");
+                         "HajinTV v3.8.1");
             return;
         }
 
@@ -7531,7 +7531,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.8.0");
+                     "HajinTV v3.8.1");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -7742,7 +7742,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v3.8.0");
+                         "HajinTV v3.8.1");
             return;
         }
 
@@ -8278,7 +8278,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v3.8.0");
+                     "HajinTV v3.8.1");
     }
 
     void renderHistoryTab() {
@@ -8424,7 +8424,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.8.0");
+                     "HajinTV v3.8.1");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -8910,7 +8910,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v3.8.0");
+                         "HajinTV v3.8.1");
             return;
         }
 
@@ -8966,7 +8966,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v3.8.0");
+                     "HajinTV v3.8.1");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -9534,7 +9534,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.8.0");
+                     "HajinTV v3.8.1");
     }
 
     // Clean Prime Video style Video Player!
@@ -9963,22 +9963,26 @@ private:
                           "Check Switch Wi-Fi and press 'Update' to retry, or 'Exit' to close."),
                        cbX + 20, cbY + 114, COL_TEXT_MUTED, cbW - 40);
         } else {
-            struct LineRow { bool header; bool isFix; std::string text; };
+            struct LineRow { bool header; int kind; std::string text; }; // kind: 0=novidade, 1=correcao, 2=diagnostico
             std::vector<LineRow> lines;
             const hajin::ReleaseNoteEntry* topRel = !latestManifest_.releases.empty()
                                                         ? &latestManifest_.releases[0]
                                                         : (!releaseHistory_.empty() ? &releaseHistory_[0] : nullptr);
             if (topRel) {
                 if (!topRel->title.empty()) {
-                    lines.push_back({true, false, topRel->title});
+                    lines.push_back({true, 0, topRel->title});
                 }
                 if (!topRel->novidades.empty()) {
-                    lines.push_back({true, false, tr("✦ Novidades", "✦ What's New")});
-                    for (const auto& s : topRel->novidades) lines.push_back({false, false, "• " + s});
+                    lines.push_back({true, 0, tr("✦ Novidades", "✦ What's New")});
+                    for (const auto& s : topRel->novidades) lines.push_back({false, 0, "• " + s});
                 }
                 if (!topRel->correcoes.empty()) {
-                    lines.push_back({true, true, tr("✔ Erros Corrigidos", "✔ Bug Fixes")});
-                    for (const auto& s : topRel->correcoes) lines.push_back({false, true, "• " + s});
+                    lines.push_back({true, 1, tr("✔ Erros Corrigidos", "✔ Bug Fixes")});
+                    for (const auto& s : topRel->correcoes) lines.push_back({false, 1, "• " + s});
+                }
+                if (!topRel->diagnostico.empty()) {
+                    lines.push_back({true, 2, tr("◆ Diagnóstico do que alterou", "◆ Change Diagnostics")});
+                    for (const auto& s : topRel->diagnostico) lines.push_back({false, 2, "• " + s});
                 }
             }
             constexpr int maxLines = 9;
@@ -9989,7 +9993,12 @@ private:
                 int idx = updateModalScroll_ + i;
                 if (idx >= static_cast<int>(lines.size())) break;
                 const auto& ln = lines[idx];
-                SDL_Color col = ln.header ? (ln.isFix ? COL_GREEN : accentBright_) : COL_TEXT;
+                SDL_Color col = COL_TEXT;
+                if (ln.header) {
+                    if (ln.kind == 1) col = COL_GREEN;
+                    else if (ln.kind == 2) col = COL_GOLD;
+                    else col = accentBright_;
+                }
                 text_.draw(ln.header ? text_.body() : text_.small(), ln.text, cbX + 18, ly, col, cbW - 36);
                 ly += 29;
             }
@@ -10146,7 +10155,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v3.8.0");
+                     "HajinTV v3.8.1");
     }
 
     // =========================================================================
@@ -10207,44 +10216,64 @@ private:
             text_.draw(text_.title(), rel.title, px + 28, py + 62, COL_TEXT, pw - 56);
             fillRect(renderer_, px + 28, py + 106, pw - 56, 1, COL_BORDER);
 
-            // Novidades Card
-            int ny = py + 124;
-            int nH = 250;
-            fillRoundedRect(renderer_, px + 28, ny, pw - 56, nH, 18, COL_PANEL);
-            strokeRoundedRect(renderer_, px + 28, ny, pw - 56, nH, 18, COL_BORDER);
+            // 1) Novidades Card
+            int ny = py + 116;
+            int nH = 190;
+            fillRoundedRect(renderer_, px + 28, ny, pw - 56, nH, 16, COL_PANEL);
+            strokeRoundedRect(renderer_, px + 28, ny, pw - 56, nH, 16, COL_BORDER);
             text_.draw(text_.heading(), tr("✦ Novidades desta atualização", "✦ What's New in this Update"),
-                       px + 48, ny + 16, accentBright_);
-            int ly = ny + 54;
-            for (size_t i = 0; i < rel.novidades.size() && i < 5; ++i) {
-                fillCircle(renderer_, px + 56, ly + 9, 4, accent_);
-                text_.draw(text_.body(), rel.novidades[i], px + 70, ly, COL_TEXT, pw - 134);
-                ly += 36;
+                       px + 48, ny + 12, accentBright_);
+            int ly = ny + 46;
+            for (size_t i = 0; i < rel.novidades.size() && i < 4; ++i) {
+                fillCircle(renderer_, px + 54, ly + 8, 4, accent_);
+                text_.draw(text_.small(), rel.novidades[i], px + 68, ly, COL_TEXT, pw - 130);
+                ly += 33;
             }
 
-            // Erros Corrigidos Card
-            int fy = ny + nH + 18;
-            int fH = 162;
-            fillRoundedRect(renderer_, px + 28, fy, pw - 56, fH, 18, COL_PANEL);
-            strokeRoundedRect(renderer_, px + 28, fy, pw - 56, fH, 18, COL_BORDER);
+            // 2) Erros Corrigidos Card
+            int fy = ny + nH + 12;
+            int fH = 122;
+            fillRoundedRect(renderer_, px + 28, fy, pw - 56, fH, 16, COL_PANEL);
+            strokeRoundedRect(renderer_, px + 28, fy, pw - 56, fH, 16, COL_BORDER);
             text_.draw(text_.heading(), tr("✔ Erros Corrigidos", "✔ Bug Fixes"),
-                       px + 48, fy + 16, COL_GREEN);
-            int cly = fy + 54;
+                       px + 48, fy + 12, COL_GREEN);
+            int cly = fy + 46;
             if (rel.correcoes.empty()) {
-                text_.draw(text_.body(), tr("Melhorias gerais de estabilidade e desempenho.",
-                                            "General stability and performance improvements."),
+                text_.draw(text_.small(), tr("Melhorias gerais de estabilidade e desempenho.",
+                                             "General stability and performance improvements."),
                            px + 54, cly, COL_TEXT_MUTED, pw - 110);
             } else {
-                for (size_t i = 0; i < rel.correcoes.size() && i < 3; ++i) {
-                    fillCircle(renderer_, px + 56, cly + 9, 4, COL_GREEN);
-                    text_.draw(text_.body(), rel.correcoes[i], px + 70, cly, COL_TEXT, pw - 134);
-                    cly += 34;
+                for (size_t i = 0; i < rel.correcoes.size() && i < 2; ++i) {
+                    fillCircle(renderer_, px + 54, cly + 8, 4, COL_GREEN);
+                    text_.draw(text_.small(), rel.correcoes[i], px + 68, cly, COL_TEXT, pw - 130);
+                    cly += 32;
+                }
+            }
+
+            // 3) Diagnóstico Técnico do que Alterou Card
+            int dy = fy + fH + 12;
+            int dH = 114;
+            fillRoundedRect(renderer_, px + 28, dy, pw - 56, dH, 16, COL_PANEL);
+            strokeRoundedRect(renderer_, px + 28, dy, pw - 56, dH, 16, COL_BORDER);
+            text_.draw(text_.heading(), tr("◆ Diagnóstico do que alterou", "◆ Change Diagnostics"),
+                       px + 48, dy + 12, COL_GOLD);
+            int dly = dy + 44;
+            if (rel.diagnostico.empty()) {
+                text_.draw(text_.small(), tr("Atualização empacotada e verificada via GitHub Actions (NRO0).",
+                                             "Release built and verified via GitHub Actions (NRO0)."),
+                           px + 54, dly, COL_TEXT_MUTED, pw - 110);
+            } else {
+                for (size_t i = 0; i < rel.diagnostico.size() && i < 2; ++i) {
+                    fillCircle(renderer_, px + 54, dly + 8, 4, COL_GOLD);
+                    text_.draw(text_.small(), rel.diagnostico[i], px + 68, dly, COL_TEXT, pw - 130);
+                    dly += 30;
                 }
             }
         }
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v3.8.0");
+                     "HajinTV v3.8.1");
     }
 
     void renderLoadingOverlay(Uint32 now) {

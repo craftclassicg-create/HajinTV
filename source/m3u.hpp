@@ -2489,7 +2489,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "3.8.0";
+constexpr const char* APP_CURRENT_VERSION = "3.8.1";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2500,6 +2500,7 @@ struct ReleaseNoteEntry {
     std::string title;
     std::vector<std::string> novidades;
     std::vector<std::string> correcoes;
+    std::vector<std::string> diagnostico;
 };
 
 struct UpdateManifest {
@@ -2668,6 +2669,8 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
                             entry.novidades = parseJsonStringArrayAt(json, pos);
                         } else if (rk == "correcoes" || rk == "fixes") {
                             entry.correcoes = parseJsonStringArrayAt(json, pos);
+                        } else if (rk == "diagnostico" || rk == "diagnostics" || rk == "changes") {
+                            entry.diagnostico = parseJsonStringArrayAt(json, pos);
                         } else {
                             skipJsonValueAt(json, pos);
                         }
@@ -2692,73 +2695,78 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"3.8.1", "2026-12-06", "Publicação Completa em Releases (GitHub) + Diagnóstico de Alterações no Switch",
+         {"Notas de Release completas e automáticas no GitHub Releases com novidades, correções, diagnóstico técnico e SHA-256",
+          "Nova seção 'Diagnóstico do que alterou' exibida no Menu de Atualização obrigatório e na aba 'O que tem de novo' no Switch",
+          "Sincronização automática entre GitHub Releases, updates.json e a notificação de atualização dentro do aplicativo"},
+         {"Corrigido texto genérico nas páginas de GitHub Releases anteriores (v3.4.0 a v3.8.0 agora com changelog detalhado)",
+          "Garantido selo 'Latest' automático no GitHub Releases a cada nova versão lançada"},
+         {"Arquivos alterados: .github/workflows/build.yml, updates.json, source/m3u.hpp, source/main.cpp, tests/stress_test.cpp",
+          "Novo campo 'diagnostico' em ReleaseNoteEntry + painel dedicado no modal OTA e na aba Novidades"}},
         {"3.8.0", "2026-12-06", "Novo Estilo Vidro Iridescente 3D (Galeria 3x3) + Saudação Inteligente",
          {"Novo 9o estilo exclusivo 'Vidro Iridescente' inspirado em glassmorfismo espacial com orbes holográficos animados (violeta, rosa, ciano e pêssego)",
           "Superfícies em vidro fosco translúcido com brilho especular branco e sombras lavanda suaves em todas as abas",
           "Galeria de Temas evoluída para grade 3x3 (9 estilos completos, mantendo Switch Branco como padrão inicial)",
-          "Pílula de saudação inteligente no Catálogo com horário real do Switch ('Bom dia / Boa tarde / Boa noite, <Usuário>')",
-          "Cartão de vidro fosco sobre orbe líquido 3D na abertura Clean quando o tema Vidro Iridescente estiver ativo"},
-         {"Preserva o brilho do fundo iridescente sem sobreposição opaca na barra superior e nas abas Avaliar/Atualizar",
-          "Compatibilidade total com config.ini anterior e todos os perfis de tela Switch V1, Lite, V2 e OLED"}},
+          "Pílula de saudação inteligente no Catálogo com horário real do Switch ('Bom dia / Boa tarde / Boa noite, <Usuário>')"},
+         {"Preserva o brilho do fundo iridescente sem sobreposição opaca na barra superior e nas abas Avaliar/Buscar",
+          "Compatibilidade total com config.ini anterior e todos os perfis de tela Switch V1, Lite, V2 e OLED"},
+         {"Alterado: source/main.cpp (drawIridescentGlassBackdrop, drawIridescentLiquidOrb, Galeria 3x3) e source/m3u.hpp (theme_preset 0..8)",
+          "Zero impacto de RAM: orbes 3D e vidro fosco renderizados proceduralmente em 60 FPS via SDL2"}},
         {"3.7.0", "2026-12-06", "Abertura Welcome Personalizada com Nome do Switch + 10 Estilos Anime",
          {"Leitura automática do nome de usuário do perfil do Nintendo Switch na abertura ('Bem-vindo' / 'Welcome')",
           "Fonte estilizada estilo sticker/bolha anime com borda branca espessa, contorno colorido e brilho",
           "10 estilos selecionáveis de abertura (Switch Branco Clean + 9 banners anime exclusivos embutidos no app)",
           "Nova seção 'Abertura (Welcome)' na aba Design com grade visual 5x2 e botão [Y] Testar Abertura"},
          {"Decodificação nativa via FFmpeg + ROMFS com liberação imediata de memória após a tela de abertura",
-          "Fallback automático seguro caso o console esteja sem perfil pré-selecionado"}},
+          "Fallback automático seguro caso o console esteja sem perfil pré-selecionado"},
+         {"Adicionado: romfs/welcome/welcome_1..9.jpg (~640 KB total) + ROMFS ativado no Makefile",
+          "Alterado: source/main.cpp (libnx account, loadImageTextureFFmpeg, drawStickerText, seção Abertura)"}},
         {"3.6.0", "2026-12-06", "6 Novos Estilos de Design Inspirados no Pinterest (Galeria 8 Temas)",
          {"Galeria visual 4x2 na aba Design -> Tema & Fundo com 8 estilos prontos (inicia sempre no Switch Branco)",
           "6 novos temas exclusivos: Neo-Apple, Vidro Aurora, Bento Pop, Creme & Pink, Sakura Rosa e Nuvem Azul",
-          "Cada estilo aplica paleta própria, cor de destaque e brilho suave mantendo compatibilidade com a Roda de Cores",
-          "Navegação completa em grade 2D com Joy-Con (Setas/A) ou toque direto nos cartões de tema"},
+          "Cada estilo aplica paleta própria, cor de destaque e brilho suave mantendo compatibilidade com a Roda de Cores"},
          {"Compatibilidade retroativa de config.ini mantendo Tema Branco (Letras Pretas) como padrão inicial",
-          "Transição suave Day <-> Night ao alternar entre qualquer um dos 8 estilos de design"}},
+          "Transição suave Day <-> Night ao alternar entre qualquer um dos 8 estilos de design"},
+         {"Alterado: source/main.cpp (THEME_PRESETS + grade de temas) e source/m3u.hpp (chave theme_preset em config.ini)"}},
         {"3.5.0", "2026-12-06", "Design Nano Banana + Pinterest otimizado para Switch V1, Lite, V2 e OLED",
          {"Perfis dedicados de tela na aba Design: Auto, Switch Lite (5.5\" alto contraste), V1/V2 e OLED (Preto Puro #000000)",
           "Barra superior com pílulas flutuantes brancas (HAJIN TV e FPS/Hora/Wi-Fi/Bateria) e sombras macias",
           "Cards de categoria em degradê vibrante, pontos de carrossel estilo KAMUI e partículas ambientais",
-          "Transição suave Day <-> Night ao alternar entre Tema Branco e Versão Preto (OLED)",
-          "Botões full-pill com halo ciano luminoso na janela de Auto-Update obrigatório"},
+          "Transição suave Day <-> Night ao alternar entre Tema Branco e Versão Preto (OLED)"},
          {"Escala bilinear nítida (SDL_HINT_RENDER_SCALE_QUALITY) garantindo nitidez no Modo Portátil e Dock 1080p",
-          "Detecção em tempo real do modo Portátil vs TV (Dock) exibida na aba Design"}},
+          "Detecção em tempo real do modo Portátil vs TV (Dock) exibida na aba Design"},
+         {"Alterado: source/main.cpp (drawSoftCardShadow, fillGradientRoundedRect, drawFloatingParticles, displayProfile 0..3)"}},
         {"3.4.0", "2026-12-06", "Auto-Update Obrigatório, Procurar Atualização e Novidades",
          {"Sistema de atualização automática obrigatória ao abrir o app (janela estilo Switch com Fechar ou Atualizar)",
           "Download OTA real do HajinTV.nro com barra de progresso, velocidade (KB/s), tamanho e ETA",
           "Nova aba 'Atualizar' para procurar novas versões manualmente a qualquer momento",
-          "Nova aba 'Novidades' (O que tem de novo) listando o histórico completo de updates lançados",
-          "Reinício automático direto na nova versão após atualizar no Nintendo Switch"},
+          "Nova aba 'Novidades' (O que tem de novo) listando o histórico completo de updates lançados"},
          {"Verificação de integridade do cabeçalho NRO0 antes de substituir o aplicativo no SD",
-          "Fallback offline seguro: se o console estiver sem internet, o app abre normalmente"}},
+          "Fallback offline seguro: se o console estiver sem internet, o app abre normalmente"},
+         {"Adicionado: updates.json + job publish-release no GitHub Actions + cliente OTA com libcurl em source/m3u.hpp e source/main.cpp"}},
         {"3.3.0", "2026-12-06", "Tema Branco Padrão (Letras Pretas) e Aba Design Switch",
          {"Aplicativo inicia no Tema Branco limpo com Letras Pretas, cantos arredondados e efeitos ativos",
           "Nova aba 'Design' no layout de Configurações do Nintendo Switch",
-          "Controle de Cantos (Suave, Arredondado, Ultra Redondo), Efeitos e Brilho de Foco em tempo real",
-          "Pré-visualização ao vivo na aba Design e botão Restaurar Padrão [-]"},
+          "Controle de Cantos (Suave, Arredondado, Ultra Redondo), Efeitos e Brilho de Foco em tempo real"},
          {"Melhor contraste de textos e ícones no Tema Branco e na Versão Preto (OLED)",
-          "Persistência completa das preferências de design em config.ini"}},
+          "Persistência completa das preferências de design em config.ini"},
+         {"Alterado: source/main.cpp (nova aba Design Switch com pré-visualização ao vivo) e source/m3u.hpp"}},
         {"3.2.0", "2026-12-06", "Interface 100% Arredondada",
          {"Todos os painéis, cartões, pôsteres, listas, episódios, modais, barras de progresso e scrollbars arredondados",
           "Menu lateral (X) convertido em painel flutuante arredondado estilo Nintendo Switch"},
-         {"Eliminadas bordas quadradas restantes em Favoritos, Eventos, Histórico, Config e Player Clean"}},
+         {"Eliminadas bordas quadradas restantes em Favoritos, Eventos, Histórico, Config e Player Clean"},
+         {"Alterado: source/main.cpp (substituição de strokeRect por fillRoundedRect / strokeRoundedRect)"}},
         {"3.1.0", "2026-12-06", "Visual Claro por Padrão + Versão Preto OLED",
          {"Tela de abertura (Splash Intro) adaptada automaticamente ao tema Claro ou Preto",
           "Alternância rápida Claro / Preto com [Y], D-Pad ou toque mantendo a Roda de Cores"},
-         {"Corrigido contraste do mini player de preview no Modo Claro"}},
+         {"Corrigido contraste do mini player de preview no Modo Claro"},
+         {"Alterado: source/main.cpp e source/m3u.hpp (lightTheme = true por padrão)"}},
         {"3.0.0", "2026-12-06", "Design Nintendo Switch OS Clean + Menu Oculto Animado",
          {"Barra superior minimalista com 5 ícones circulares, FPS:60, relógio, Wi-Fi e bateria real",
           "Menu oculto lateral (X) com animação suave, borda ciano pulsante e cartão flutuante",
           "Barra inferior com botões circulares nativos do Nintendo Switch"},
-         {"Navegação unificada por Joy-Con e toque em todas as telas"}},
-        {"2.1.0", "2026-12-05", "Aba Avaliar & Otimização Switch RAM",
-         {"Aba Avaliar com nota de 1 a 5 estrelas, dicas de melhoria, histórico no SD e Webhook",
-          "Cache LRU de textos, busca sem alocação para 50.000+ títulos e índice EPG O(log N)"},
-         {"Liberação automática de ~6 MB de buffers de vídeo ao sair do player",
-          "Cancelamento imediato de downloads de rede ao fechar o app"}},
-        {"1.9.0", "2026-12-05", "Abas Buscar e Eventos Esportivos ao Vivo",
-         {"Aba Buscar estilo SaimoTV com buscas recentes e filtros por categoria",
-          "Aba Eventos alimentada por epg.json com pulo direto para o canal ao vivo"},
-         {"Correspondência inteligente de canais esportivos e programação EPG ao vivo"}}
+         {"Navegação unificada por Joy-Con e toque em todas as telas"},
+         {"Alterado: source/main.cpp (barra superior estilo Switch OS + menu lateral deslizante animado)"}}
     };
 }
 

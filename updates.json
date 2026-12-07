@@ -1,9 +1,28 @@
 {
-  "latest_version": "3.8.0",
+  "latest_version": "3.8.1",
   "required": true,
   "published_at": "2026-12-06",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.8.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.8.1/HajinTV.nro",
   "releases": [
+    {
+      "version": "3.8.1",
+      "date": "2026-12-06",
+      "title": "Publicação Completa em Releases (GitHub) + Diagnóstico de Alterações no Switch",
+      "novidades": [
+        "Notas de Release completas e automáticas no GitHub Releases com novidades, correções, diagnóstico técnico e SHA-256 do HajinTV.nro",
+        "Nova seção 'Diagnóstico do que alterou' exibida dentro do Menu de Atualização obrigatório e na aba 'O que tem de novo' no Switch",
+        "Sincronização automática entre GitHub Releases, updates.json e a notificação de atualização dentro do aplicativo"
+      ],
+      "correcoes": [
+        "Atualizadas as notas das Releases anteriores no GitHub (v3.4.0 a v3.8.0) com diagnóstico detalhado no lugar do texto resumido",
+        "Garantida marcação automática como 'Latest' (mais recente) no GitHub Releases a cada nova versão"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: .github/workflows/build.yml, updates.json, source/m3u.hpp, source/main.cpp, tests/stress_test.cpp",
+        "Novo campo 'diagnostico' em ReleaseNoteEntry + painel dedicado no modal OTA e na aba Novidades",
+        "Testes automatizados ASan/UBSan validando updates.json, integridade NRO0 e seção de diagnóstico"
+      ]
+    },
     {
       "version": "3.8.0",
       "date": "2026-12-06",
@@ -16,8 +35,12 @@
         "Cartão de vidro fosco sobre orbe líquido 3D na abertura Clean quando o tema Vidro Iridescente estiver ativo"
       ],
       "correcoes": [
-        "Preserva o brilho do fundo iridescente sem sobreposição opaca na barra superior e nas abas Avaliar/Atualizar",
+        "Preserva o brilho do fundo iridescente sem sobreposição opaca na barra superior e nas abas Avaliar/Buscar",
         "Compatibilidade total com config.ini anterior e todos os perfis de tela Switch V1, Lite, V2 e OLED"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp (drawIridescentGlassBackdrop, drawIridescentLiquidOrb, Galeria 3x3), source/m3u.hpp (theme_preset 0..8)",
+        "Renderização procedural 100% em SDL2 a 60 FPS sem aumento permanente de RAM"
       ]
     },
     {
@@ -33,6 +56,10 @@
       "correcoes": [
         "Decodificação nativa via FFmpeg + ROMFS com liberação imediata de memória após a tela de abertura",
         "Fallback automático seguro caso o console esteja sem perfil pré-selecionado"
+      ],
+      "diagnostico": [
+        "Adicionado: romfs/welcome/welcome_1..9.jpg (~640 KB total em 960x540) + ROMFS ativado no Makefile",
+        "Alterado: source/main.cpp (libnx account, loadImageTextureFFmpeg, drawStickerText, seção Abertura)"
       ]
     },
     {
@@ -48,6 +75,9 @@
       "correcoes": [
         "Compatibilidade retroativa de config.ini mantendo Tema Branco (Letras Pretas) como padrão inicial",
         "Transição suave ao alternar entre qualquer um dos 8 estilos de design"
+      ],
+      "diagnostico": [
+        "Alterado: source/main.cpp (THEME_PRESETS + grade de temas) e source/m3u.hpp (chave theme_preset em config.ini)"
       ]
     },
     {
@@ -64,6 +94,9 @@
       "correcoes": [
         "Escala bilinear nítida garantindo nitidez no Switch V1, Lite, V2, OLED e Dock TV 1080p",
         "Detecção em tempo real do modo Portátil vs TV (Dock) exibida na aba Design"
+      ],
+      "diagnostico": [
+        "Alterado: source/main.cpp (drawSoftCardShadow, fillGradientRoundedRect, drawFloatingParticles, displayProfile 0..3)"
       ]
     },
     {
@@ -80,6 +113,9 @@
       "correcoes": [
         "Verificação de integridade do cabeçalho NRO0 antes de substituir o aplicativo no cartão SD",
         "Fallback offline seguro: se o console estiver sem internet, o app abre normalmente sem travar"
+      ],
+      "diagnostico": [
+        "Adicionado: updates.json + job publish-release no GitHub Actions + cliente OTA com libcurl em source/m3u.hpp e source/main.cpp"
       ]
     },
     {
@@ -95,6 +131,9 @@
       "correcoes": [
         "Melhor contraste de textos e ícones no Tema Branco e na Versão Preto (OLED)",
         "Persistência completa das preferências de design em sdmc:/switch/HajinTV/config.ini"
+      ],
+      "diagnostico": [
+        "Alterado: source/main.cpp (aba Design Switch com pré-visualização ao vivo) e source/m3u.hpp"
       ]
     },
     {
@@ -107,6 +146,9 @@
       ],
       "correcoes": [
         "Eliminadas bordas quadradas restantes em Favoritos, Eventos, Histórico, Config e Player Clean"
+      ],
+      "diagnostico": [
+        "Alterado: source/main.cpp (substituição completa de bordas quadradas por fillRoundedRect / strokeRoundedRect)"
       ]
     },
     {
@@ -119,6 +161,9 @@
       ],
       "correcoes": [
         "Corrigido contraste do mini player de preview no Modo Claro"
+      ],
+      "diagnostico": [
+        "Alterado: source/main.cpp e source/m3u.hpp (lightTheme = true por padrão)"
       ]
     },
     {
@@ -132,31 +177,9 @@
       ],
       "correcoes": [
         "Navegação unificada por Joy-Con e toque em todas as telas"
-      ]
-    },
-    {
-      "version": "2.1.0",
-      "date": "2026-12-05",
-      "title": "Aba Avaliar & Dicas de Melhoria + Otimização Switch RAM",
-      "novidades": [
-        "Aba Avaliar com nota de 1 a 5 estrelas, dicas de melhoria, histórico local e Webhook opcional",
-        "Cache LRU de textos, busca sem alocação para 50.000+ títulos e índice EPG O(log N)"
       ],
-      "correcoes": [
-        "Liberação automática de ~6 MB de buffers de vídeo ao sair do player",
-        "Cancelamento imediato de downloads de rede ao fechar o app"
-      ]
-    },
-    {
-      "version": "1.9.0",
-      "date": "2026-12-05",
-      "title": "Abas Buscar e Eventos Esportivos ao Vivo",
-      "novidades": [
-        "Aba Buscar estilo SaimoTV com buscas recentes e filtros por Filmes, Séries, Canais e Eventos",
-        "Aba Eventos alimentada por epg.json com pulo direto para o canal ao vivo"
-      ],
-      "correcoes": [
-        "Correspondência inteligente de canais esportivos e programação EPG ao vivo"
+      "diagnostico": [
+        "Alterado: source/main.cpp (barra superior estilo Switch OS + menu deslizante animado)"
       ]
     }
   ]

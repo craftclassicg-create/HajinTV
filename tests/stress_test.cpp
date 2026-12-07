@@ -279,6 +279,7 @@ static void testAutoUpdateManifestAndNroVerify() {
     assert(mf.releases.size() >= 7);
     assert(!mf.releases[0].novidades.empty());
     assert(!mf.releases[0].correcoes.empty());
+    assert(!mf.releases[0].diagnostico.empty());
 
     // Verify NRO0 magic validation & atomic install swap
     std::string tmpNro = "/tmp/hajin_test_update.nro.tmp";

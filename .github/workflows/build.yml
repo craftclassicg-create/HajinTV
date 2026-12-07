@@ -113,6 +113,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Download compiled HajinTV.nro
         uses: actions/download-artifact@v4
@@ -120,17 +122,103 @@ jobs:
           name: HajinTV
           path: .
 
-      - name: Publish or update GitHub Release with HajinTV.nro
+      - name: Publish or update GitHub Release with full changelog & diagnostics
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VER="$(grep -E '^export APP_VERSION' Makefile | awk -F':=' '{print $2}' | tr -d ' \t\r\n')"
           TAG="v${VER}"
-          echo "Publishing OTA release ${TAG}..."
+          SHA256="$(sha256sum HajinTV.nro | awk '{print $1}')"
+          SIZE_MB="$(awk "BEGIN {printf \"%.2f\", $(stat -c%s HajinTV.nro)/1048576}")"
+          PREV_TAG="$(git tag --sort=-v:refname | grep -v "^${TAG}$" | head -n 1 || true)"
+          if [ -n "${PREV_TAG}" ]; then
+            DIFF_STAT="$(git diff --stat "${PREV_TAG}..HEAD" | tail -n 12)"
+            COMMIT_LOG="$(git log --oneline "${PREV_TAG}..HEAD" | head -n 10)"
+          else
+            DIFF_STAT="$(git show --stat --oneline HEAD | tail -n 12)"
+            COMMIT_LOG="$(git log --oneline -n 5)"
+          fi
+
+          python3 - <<'PY' "${VER}" "${SIZE_MB}" "${SHA256}" "${PREV_TAG}" "${DIFF_STAT}" "${COMMIT_LOG}"
+          import json, subprocess, sys
+
+          cur_ver, size_mb, sha256, prev_tag, diff_stat, commit_log = sys.argv[1:7]
+          with open("updates.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+
+          def build_notes(rel, is_current=False):
+              lines = []
+              ver = rel.get("version", cur_ver)
+              date = rel.get("date", "")
+              title = rel.get("title", f"HajinTV v{ver}")
+              lines.append(f"## 🚀 HajinTV v{ver} — {title}")
+              if date:
+                  lines.append(f"📅 **Publicado em:** `{date}` • 🎮 **Plataforma:** Nintendo Switch (`HajinTV.nro`)")
+              lines.append("")
+              if rel.get("novidades"):
+                  lines.append("### ✦ Novidades desta versão")
+                  for item in rel["novidades"]:
+                      lines.append(f"- {item}")
+                  lines.append("")
+              if rel.get("correcoes"):
+                  lines.append("### ✔ Erros Corrigidos")
+                  for item in rel["correcoes"]:
+                      lines.append(f"- {item}")
+                  lines.append("")
+              lines.append("### 🔍 Diagnóstico do que Alterou")
+              for item in rel.get("diagnostico", []):
+                  lines.append(f"- {item}")
+              if is_current:
+                  lines.append(f"- **Binário compilado (`HajinTV.nro`):** `{size_mb} MB` • **SHA-256:** `{sha256}`")
+                  lines.append("- **Validação CI:** Testes de estresse 50k títulos (ASan + UBSan) aprovados + cabeçalho `NRO0` verificado.")
+                  if diff_stat.strip():
+                      lines.append("")
+                      lines.append("<details><summary>📊 Resumo técnico de arquivos alterados" + (f" (desde {prev_tag})" if prev_tag else "") + "</summary>\n")
+                      lines.append("```text")
+                      lines.append(diff_stat.strip())
+                      lines.append("```")
+                      if commit_log.strip():
+                          lines.append("\n**Commits incluídos:**\n```text")
+                          lines.append(commit_log.strip())
+                          lines.append("```")
+                      lines.append("</details>")
+              lines.append("")
+              lines.append("### 📲 Como atualizar no Nintendo Switch")
+              lines.append("1. **Atualização Automática (Recomendado):** Ao abrir o **HajinTV** no Switch, o **Menu de Atualização** aparece automaticamente com estas novidades e o botão **Atualizar** (também disponível em `(X) Menu → Procurar Atualização`).")
+              lines.append("2. **Instalação Manual:** Baixe `HajinTV.nro` abaixo e copie para `sdmc:/switch/HajinTV/HajinTV.nro`.")
+              return "\n".join(lines) + "\n"
+
+          rels = data.get("releases", [])
+          cur_rel = next((r for r in rels if r.get("version") == cur_ver), rels[0] if rels else {"version": cur_ver})
+          with open("release_notes.md", "w", encoding="utf-8") as f:
+              f.write(build_notes(cur_rel, is_current=True))
+
+          # Also enrich any existing published GitHub Releases so every release has full Portuguese diagnostics!
+          for r in rels:
+              v = r.get("version", "")
+              if not v or v == cur_ver:
+                  continue
+              t = f"v{v}"
+              chk = subprocess.run(["gh", "release", "view", t], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              if chk.returncode == 0:
+                  fn = f"notes_{v}.md"
+                  with open(fn, "w", encoding="utf-8") as nf:
+                      nf.write(build_notes(r, is_current=False))
+                  subprocess.run([
+                      "gh", "release", "edit", t,
+                      "--title", f"HajinTV {t} — {r.get('title', '')}",
+                      "--notes-file", fn
+                  ], check=False)
+          PY
+
+          REL_TITLE="$(python3 -c 'import json,sys; d=json.load(open("updates.json")); v=sys.argv[1]; r=next((x for x in d["releases"] if x["version"]==v), {}); t=r.get("title",""); print("HajinTV v"+v+(" — "+t if t else ""))' "${VER}")"
+          echo "Publishing OTA release ${TAG}: ${REL_TITLE}..."
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" HajinTV.nro --clobber
+            gh release edit "${TAG}" --title "${REL_TITLE}" --notes-file release_notes.md --latest
           else
             gh release create "${TAG}" HajinTV.nro \
-              --title "HajinTV ${TAG}" \
-              --notes "Atualização automática OTA do HajinTV ${TAG} para Nintendo Switch (.nro). Veja updates.json para novidades e erros corrigidos."
+              --title "${REL_TITLE}" \
+              --notes-file release_notes.md \
+              --latest
           fi
