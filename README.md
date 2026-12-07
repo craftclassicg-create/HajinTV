@@ -4,6 +4,10 @@ Leitor de filmes, séries e listas **M3U / IPTV** em C++ para **Nintendo Switch*
 
 ## Funcionalidades
 
+- **Novo Estilo `Vidro Iridescente ✦` (Glassmorfismo 3D) + Saudação Inteligente (`v3.8.0`)**:
+  - **9º tema exclusivo na Galeria 3×3 (`Design → Tema & Fundo`)**: fundo pérola-lavanda com **orbes holográficos líquidos animados** (violeta, magenta, ciano e pêssego) brilhando suavemente através de **cartões de vidro fosco translúcidos** com reflexo especular branco e sombras lavanda.
+  - **Saudação inteligente com o perfil do Switch no Catálogo**: exibe automaticamente **`Bom dia` / `Boa tarde` / `Boa noite, <Usuário>`** de acordo com o relógio do console.
+  - **Abertura Vidro Fosco 3D**: ao usar o estilo de abertura Clean junto do tema `Vidro Iridescente ✦`, exibe um cartão de vidro fosco flutuando sobre um orbe holográfico líquido 3D.
 - **Abertura Welcome Personalizada com Nome do Switch + 10 Estilos Anime (`v3.7.0`)**:
   - **Nome do usuário real do Nintendo Switch**: ao abrir o HajinTV, lê automaticamente o perfil ativo do console (`libnx account`) e exibe **`Bem-vindo <Usuário>`** (PT-BR) ou **`Welcome <Usuário>`** (EN) na tela de abertura.
   - **Fonte estilo sticker/bolha anime**: tipografia encorpada com sombra suave, halo branco espesso, contorno colorido e brilho no texto de abertura.

@@ -71,7 +71,7 @@ struct ThemePresetSpec {
     SDL_Color accent2;
 };
 
-constexpr int NUM_THEME_PRESETS = 8;
+constexpr int NUM_THEME_PRESETS = 9;
 constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
     {"Switch Branco ★", "Switch White ★", "Branco + Letras Pretas", "White + Black Text", true,
      {244, 246, 249, 255}, {255, 255, 255, 255}, {236, 239, 245, 255}, {255, 255, 255, 255},
@@ -104,7 +104,11 @@ constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
     {"Nuvem Azul", "Cloud Sky", "Céu Pastel Azul & Rosa", "Pastel Sky & Rose", true,
      {237, 245, 255, 255}, {255, 255, 255, 255}, {220, 235, 255, 255}, {255, 255, 255, 255},
      {232, 244, 255, 255}, {196, 220, 250, 255}, {21, 34, 56, 255}, {72, 96, 132, 255}, {116, 138, 172, 255},
-     {84, 158, 255, 255}, {244, 143, 177, 255}}
+     {84, 158, 255, 255}, {244, 143, 177, 255}},
+    {"Vidro Iridescente ✦", "Iridescent Glass ✦", "Vidro Fosco + Orbe 3D", "Frosted Liquid Holo", true,
+     {238, 236, 248, 255}, {255, 255, 255, 214}, {238, 234, 250, 198}, {255, 255, 255, 224},
+     {246, 240, 255, 238}, {226, 218, 244, 255}, {22, 20, 38, 255}, {84, 78, 114, 255}, {132, 126, 162, 255},
+     {124, 92, 255, 255}, {244, 86, 182, 255}}
 };
 
 struct WelcomeStyleSpec {
@@ -894,6 +898,11 @@ void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int radius, SD
             SDL_RenderDrawLine(r, x0, y + h - 1 - i, x1, y + h - 1 - i);
         }
     }
+    // Frosted spatial glass top specular rim highlight when Vidro Iridescente theme is active!
+    if (g_themePreset == 8 && c.a < 245 && c.a >= 165 && w >= 80 && h >= 32 && w > 2 * rad + 4) {
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 195);
+        SDL_RenderDrawLine(r, x + rad + 2, y + 1, x + w - 3 - rad, y + 1);
+    }
 }
 
 void strokeRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int radius, SDL_Color c) {
@@ -962,6 +971,11 @@ void drawFocusEffect(SDL_Renderer* r, int x, int y, int w, int h, int radius,
 // Pinterest & Nano Banana soft floating paper shadow (60 FPS zero-allocation!)
 void drawSoftCardShadow(SDL_Renderer* r, int x, int y, int w, int h, int radius) {
     if (g_effectsMode == 0) return;
+    if (g_themePreset == 8) {
+        fillRoundedRect(r, x + 2, y + 5, w, h, radius, SDL_Color{104, 88, 168, 22});
+        fillRoundedRect(r, x + 4, y + 10, w, h, radius + 1, SDL_Color{132, 92, 184, 11});
+        return;
+    }
     Uint8 a1 = g_lightTheme ? Uint8(16) : Uint8(55);
     Uint8 a2 = g_lightTheme ? Uint8(9)  : Uint8(28);
     fillRoundedRect(r, x + 2, y + 4, w, h, radius, SDL_Color{0, 0, 0, a1});
@@ -1012,6 +1026,60 @@ void drawFloatingParticles(SDL_Renderer* r, int x, int y, int w, int h, Uint32 n
         Uint8 alpha = static_cast<Uint8>((g_lightTheme ? 42 : 70) + 28 * std::sin(ts * 2.0 + phase));
         fillCircle(r, px, py, rad, SDL_Color{accent.r, accent.g, accent.b, alpha});
     }
+}
+
+// QClay-inspired Iridescent Holographic Liquid Sphere (pink / electric violet / holo cyan)
+void drawIridescentLiquidOrb(SDL_Renderer* r, int cx, int cy, int rad, Uint32 now) {
+    if (rad <= 4) return;
+    double ts = (g_effectsMode == 0) ? 0.0 : static_cast<double>(now) * 0.0011;
+    int ox1 = static_cast<int>(std::cos(ts) * rad * 0.24);
+    int oy1 = static_cast<int>(std::sin(ts * 1.15) * rad * 0.20);
+    int ox2 = static_cast<int>(std::cos(ts * 0.85 + 2.1) * rad * 0.26);
+    int oy2 = static_cast<int>(std::sin(ts * 0.95 + 1.4) * rad * 0.22);
+    int ox3 = static_cast<int>(std::cos(ts * 1.2 + 4.2) * rad * 0.20);
+    int oy3 = static_cast<int>(std::sin(ts * 0.8 + 3.6) * rad * 0.24);
+
+    // Outer dreamy aurora halo
+    fillCircle(r, cx, cy, (rad * 136) / 100, SDL_Color{146, 118, 255, 22});
+    fillCircle(r, cx + ox1 / 2, cy + oy1 / 2, (rad * 116) / 100, SDL_Color{244, 102, 196, 28});
+
+    // Core deep electric violet sphere
+    fillCircle(r, cx, cy, rad, SDL_Color{108, 72, 246, 220});
+    // Swirling magenta-pink liquid lobe
+    fillCircle(r, cx + ox1, cy + oy1, (rad * 78) / 100, SDL_Color{252, 86, 178, 190});
+    // Holographic liquid cyan lobe
+    fillCircle(r, cx + ox2, cy + oy2, (rad * 68) / 100, SDL_Color{56, 198, 255, 175});
+    // Soft lavender-peach iridescent sheen
+    fillCircle(r, cx + ox3, cy + oy3, (rad * 54) / 100, SDL_Color{255, 174, 214, 155});
+    // Pearl specular highlight
+    fillCircle(r, cx - (rad * 28) / 100, cy - (rad * 30) / 100, (rad * 26) / 100, SDL_Color{255, 255, 255, 150});
+}
+
+// QClay Spatial Frosted-Glass Ambient Iridescent Backdrop (Vidro Iridescente theme!)
+void drawIridescentGlassBackdrop(SDL_Renderer* r, Uint32 now) {
+    fillGradientRoundedRect(r, 0, 0, SCREEN_W, SCREEN_H, 0,
+                            SDL_Color{242, 240, 251, 255}, SDL_Color{234, 232, 247, 255});
+    double ts = (g_effectsMode == 0) ? 0.0 : static_cast<double>(now) * 0.00045;
+    auto drawSoftGlow = [&](int cx, int cy, int maxR, SDL_Color col) {
+        for (int k = 4; k >= 1; --k) {
+            int rr = (maxR * k) / 4;
+            Uint8 a = static_cast<Uint8>((static_cast<int>(col.a) * (5 - k)) / 10);
+            fillCircle(r, cx, cy, rr, SDL_Color{col.r, col.g, col.b, a});
+        }
+    };
+    int gx1 = 220 + static_cast<int>(std::sin(ts) * 34.0);
+    int gy1 = 175 + static_cast<int>(std::cos(ts * 0.8) * 24.0);
+    int gx2 = 1040 + static_cast<int>(std::cos(ts * 0.9) * 36.0);
+    int gy2 = 210 + static_cast<int>(std::sin(ts * 1.1) * 26.0);
+    int gx3 = 660 + static_cast<int>(std::sin(ts * 0.7 + 1.8) * 42.0);
+    int gy3 = 560 + static_cast<int>(std::cos(ts * 0.85 + 1.0) * 22.0);
+    int gx4 = 160 + static_cast<int>(std::cos(ts * 0.65 + 2.4) * 26.0);
+    int gy4 = 590 + static_cast<int>(std::sin(ts * 0.75 + 2.0) * 20.0);
+
+    drawSoftGlow(gx1, gy1, 270, SDL_Color{128, 102, 255, 72});  // Electric Lavender-Violet
+    drawSoftGlow(gx2, gy2, 290, SDL_Color{255, 136, 198, 72});  // Holographic Pink-Peach
+    drawSoftGlow(gx3, gy3, 310, SDL_Color{72, 198, 255, 64});   // Liquid Aqua Cyan
+    drawSoftGlow(gx4, gy4, 240, SDL_Color{255, 182, 148, 62});  // Warm Sunrise Peach
 }
 
 // KAMUI-style carousel pagination indicator ("━━ • • •")
@@ -4472,9 +4540,9 @@ private:
             }
 
             if (designSection_ == 0) {
-                // Galeria 4x2 de 8 Estilos de Design (Switch Branco, Preto OLED + 6 estilos Pinterest!)
+                // Galeria 3x3 de 9 Estilos de Design (Switch Branco, Preto OLED + 7 estilos Pinterest/Glass!)
                 if (kDir & HidNpadButton_AnyLeft) {
-                    if (designThemeCursor_ % 4 == 0) {
+                    if (designThemeCursor_ % 3 == 0) {
                         focusPane_ = FocusPane::Groups;
                     } else {
                         --designThemeCursor_;
@@ -4482,9 +4550,9 @@ private:
                 } else if (kDir & HidNpadButton_AnyRight) {
                     designThemeCursor_ = (designThemeCursor_ + 1) % NUM_THEME_PRESETS;
                 } else if (kDir & HidNpadButton_AnyUp) {
-                    designThemeCursor_ = (designThemeCursor_ + 4) % NUM_THEME_PRESETS;
+                    designThemeCursor_ = (designThemeCursor_ + 6) % NUM_THEME_PRESETS;
                 } else if (kDir & HidNpadButton_AnyDown) {
-                    designThemeCursor_ = (designThemeCursor_ + 4) % NUM_THEME_PRESETS;
+                    designThemeCursor_ = (designThemeCursor_ + 3) % NUM_THEME_PRESETS;
                 } else if (kDown & HidNpadButton_A) {
                     setThemePreset(designThemeCursor_);
                 } else if (kDown & HidNpadButton_ZL) {
@@ -5633,11 +5701,11 @@ private:
             // Right Switch OS Detail Panel controls
             if (tx >= 330 && tx <= 1256 && ty >= 86 && ty <= 454) {
                 focusPane_ = FocusPane::Items;
-                if (designSection_ == 0 && ty >= 162 && ty <= 442) {
-                    int col = (tx - 354) / 222;
-                    int row = (ty - 166) / 140;
-                    if (col >= 0 && col < 4 && row >= 0 && row < 2) {
-                        int idx = row * 4 + col;
+                if (designSection_ == 0 && ty >= 156 && ty <= 442) {
+                    int col = (tx - 354) / 300;
+                    int row = (ty - 160) / 94;
+                    if (col >= 0 && col < 3 && row >= 0 && row < 3) {
+                        int idx = row * 3 + col;
                         if (idx >= 0 && idx < NUM_THEME_PRESETS) {
                             setThemePreset(idx);
                             return;
@@ -6331,24 +6399,42 @@ private:
         std::string userTxt = displaySwitchUsername();
 
         if (styleIdx == 0 || !splashBgTex_) {
-            // Style 0: Switch Branco Clean (personalized Welcome + Switch Username in chunky sticker font!)
-            fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
-            drawFloatingParticles(renderer_, 0, 0, SCREEN_W, SCREEN_H, now, accent_);
-
+            // Style 0: Switch Branco Clean (or QClay Iridescent Liquid Orb + Frosted Glass Card when preset 8!)
             int cx = SCREEN_W / 2;
-            int cy = SCREEN_H / 2 - 20;
-            for (int ring = 0; ring < 3; ++ring) {
-                double rt = std::clamp((t - ring * 0.10) / 0.72, 0.0, 1.0);
-                if (rt <= 0.0) continue;
-                double e = easeOutCubic(rt);
-                int rad = static_cast<int>(50 + e * (280 + ring * 95));
-                Uint8 alpha = static_cast<Uint8>((1.0 - rt) * 110.0);
-                strokeCircle(renderer_, cx, cy, rad, 3, SDL_Color{accent_.r, accent_.g, accent_.b, alpha});
-            }
+            int cy = SCREEN_H / 2 - 14;
+            if (g_themePreset == 8) {
+                drawIridescentGlassBackdrop(renderer_, now);
+                drawFloatingParticles(renderer_, 0, 0, SCREEN_W, SCREEN_H, now, accent_);
+                double orbT = (g_effectsMode == 0) ? 1.0 : easeOutBack(std::clamp(t / 0.42, 0.0, 1.0));
+                int orbR = static_cast<int>(158.0 * std::clamp(orbT, 0.2, 1.08));
+                drawIridescentLiquidOrb(renderer_, cx, cy, orbR, now);
 
-            double auraT = easeOutCubic(std::min(1.0, t / 0.40));
-            fillCircle(renderer_, cx, cy, static_cast<int>(96 + auraT * 100),
-                       SDL_Color{accent_.r, accent_.g, accent_.b, static_cast<Uint8>(auraT * 36.0)});
+                // Floating Frosted Translucent Glass Card over the Liquid 3D Orb!
+                int gcW = 580, gcH = 296;
+                int gcX = cx - gcW / 2, gcY = cy - gcH / 2;
+                drawSoftCardShadow(renderer_, gcX, gcY, gcW, gcH, 28);
+                fillRoundedRect(renderer_, gcX, gcY, gcW, gcH, 28, SDL_Color{255, 255, 255, 196});
+                strokeRoundedRect(renderer_, gcX, gcY, gcW, gcH, 28, SDL_Color{255, 255, 255, 235});
+                // Mini holo dual-circle emblem top-right of glass card (nod to QClay card!)
+                fillCircle(renderer_, gcX + gcW - 56, gcY + 34, 13, SDL_Color{244, 86, 182, 210});
+                fillCircle(renderer_, gcX + gcW - 40, gcY + 34, 13, SDL_Color{56, 198, 255, 210});
+            } else {
+                fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, COL_BG);
+                drawFloatingParticles(renderer_, 0, 0, SCREEN_W, SCREEN_H, now, accent_);
+
+                for (int ring = 0; ring < 3; ++ring) {
+                    double rt = std::clamp((t - ring * 0.10) / 0.72, 0.0, 1.0);
+                    if (rt <= 0.0) continue;
+                    double e = easeOutCubic(rt);
+                    int rad = static_cast<int>(50 + e * (280 + ring * 95));
+                    Uint8 alpha = static_cast<Uint8>((1.0 - rt) * 110.0);
+                    strokeCircle(renderer_, cx, cy, rad, 3, SDL_Color{accent_.r, accent_.g, accent_.b, alpha});
+                }
+
+                double auraT = easeOutCubic(std::min(1.0, t / 0.40));
+                fillCircle(renderer_, cx, cy, static_cast<int>(96 + auraT * 100),
+                           SDL_Color{accent_.r, accent_.g, accent_.b, static_cast<Uint8>(auraT * 36.0)});
+            }
 
             // Top brand pill
             double pillT = easeOutCubic(std::clamp(t / 0.25, 0.0, 1.0));
@@ -6454,7 +6540,11 @@ private:
     }
 
     void renderTopBar(Uint32 now) {
-        fillRect(renderer_, 0, 0, SCREEN_W, 74, COL_BG);
+        if (g_themePreset == 8) {
+            fillRect(renderer_, 0, 0, SCREEN_W, 74, SDL_Color{255, 255, 255, 168});
+        } else {
+            fillRect(renderer_, 0, 0, SCREEN_W, 74, COL_BG);
+        }
         fillRect(renderer_, 0, 73, SCREEN_W, 1, COL_BORDER);
 
         double tabPulse = uiPulse(now, 260.0);
@@ -6569,10 +6659,10 @@ private:
         fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
         strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v3.7.0")
+        // Drawer Header ("☰ Menu   v3.8.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v3.7.0";
+        std::string ver = "v3.8.0";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -6713,6 +6803,9 @@ private:
             renderSlideOutMenu(now);
             return;
         }
+        if (g_themePreset == 8) {
+            drawIridescentGlassBackdrop(renderer_, now);
+        }
         renderTopBar(now);
         if (currentTab_ == AppTab::Search) {
             renderSearchTab(now);
@@ -6742,7 +6835,9 @@ private:
     void renderFeedbackTab(Uint32 now) {
         double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
 
-        fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 116, COL_BG);
+        if (g_themePreset != 8) {
+            fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 116, COL_BG);
+        }
         fillRect(renderer_, 0, 74, SCREEN_W, 110, {accent_.r, accent_.g, accent_.b, 14});
 
         // Header
@@ -6993,7 +7088,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v3.7.0");
+            "HajinTV v3.8.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -7001,7 +7096,9 @@ private:
         double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 260.0);
 
         // Subtle ambient cinema backdrop glow matching SaimoTV Buscar screenshot
-        fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 116, COL_BG);
+        if (g_themePreset != 8) {
+            fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 116, COL_BG);
+        }
         fillRect(renderer_, 0, 74, SCREEN_W, 140, {accent_.r, accent_.g, accent_.b, 14});
 
         // 1. Centered "Buscar" title + large glowing pill search bar (x: 240..1040)
@@ -7256,7 +7353,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v3.7.0");
+            "HajinTV v3.8.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -7314,7 +7411,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v3.7.0");
+                         "HajinTV v3.8.0");
             return;
         }
 
@@ -7434,7 +7531,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.7.0");
+                     "HajinTV v3.8.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -7444,7 +7541,7 @@ private:
         int slideX = static_cast<int>((1.0 - tabT) * 24.0) * tabSlideDir_;
         double pulse = 0.5 + 0.5 * std::sin(static_cast<double>(now) / 240.0);
 
-        // 1. Header Banner: "Catálogo" + total titles count + description
+        // 1. Header Banner: "Catálogo" + total titles count + personalized Switch time-of-day greeting pill!
         int totalVod = movieCount_ + static_cast<int>(allSeries_.size());
         text_.draw(text_.hero(), tr("Catálogo", "Catalog"), 28 + slideX, 82, COL_TEXT);
         std::string totalTxt = std::to_string(totalVod) + tr(" títulos", " titles");
@@ -7452,7 +7549,33 @@ private:
         text_.draw(text_.small(),
                    tr("Filmes, séries, animes, doramas, novelas e kids. Lançamentos, clássicos e produções completas.",
                       "Movies, series, anime, dramas, novelas and kids. New releases, classics and complete shows."),
-                   148 + slideX, 118, COL_TEXT_MUTED, 1080);
+                   148 + slideX, 118, COL_TEXT_MUTED, 780);
+
+        // QClay-inspired floating personalized greeting pill ("☀ Bom dia, <SwitchUsername>")
+        {
+            std::time_t nowT = std::time(nullptr);
+            struct std::tm lt{};
+#ifdef _WIN32
+            localtime_s(&lt, &nowT);
+#else
+            localtime_r(&nowT, &lt);
+#endif
+            int hr = lt.tm_hour;
+            const char* todGreeting = (hr >= 5 && hr < 12)
+                                          ? tr("Bom dia, ", "Good Morning, ")
+                                          : ((hr >= 12 && hr < 18) ? tr("Boa tarde, ", "Good Afternoon, ")
+                                                                   : tr("Boa noite, ", "Good Evening, "));
+            std::string greetLine = std::string(todGreeting) + displaySwitchUsername();
+            int gw = std::clamp(text_.measureWidth(text_.small(), greetLine) + 52, 160, 320);
+            int gx = SCREEN_W - 28 - gw;
+            int gy = 86;
+            drawSoftCardShadow(renderer_, gx, gy, gw, 32, 16);
+            fillRoundedRect(renderer_, gx, gy, gw, 32, 16, COL_SURFACE);
+            strokeRoundedRect(renderer_, gx, gy, gw, 32, 16, COL_BORDER);
+            SDL_Color dotCol = (hr >= 5 && hr < 18) ? SDL_Color{250, 176, 36, 255} : accent_;
+            fillCircle(renderer_, gx + 18, gy + 16, 6, dotCol);
+            text_.draw(text_.small(), greetLine, gx + 32, gy + 7, COL_TEXT, gw - 44);
+        }
 
         // 2. Clean Horizontal Sub-Navigation Bar (Catálogo | Filmes | Séries | Animes | Doramas | Novelas | Kids + Buscar)
         fillRoundedRect(renderer_, 28, 150, SCREEN_W - 56, 44, 22, COL_SURFACE);
@@ -7619,7 +7742,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v3.7.0");
+                         "HajinTV v3.8.0");
             return;
         }
 
@@ -8155,7 +8278,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v3.7.0");
+                     "HajinTV v3.8.0");
     }
 
     void renderHistoryTab() {
@@ -8301,7 +8424,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.7.0");
+                     "HajinTV v3.8.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -8408,50 +8531,63 @@ private:
         bool rightFocused = (focusPane_ == FocusPane::Items);
 
         if (designSection_ == 0) {
-            // SECTION 0: GALERIA 4x2 DE 8 ESTILOS DE DESIGN (Switch Branco, Preto OLED + 6 Estilos Pinterest!)
-            text_.draw(text_.heading(), tr("Estilos de Design & Temas (8 Opções)", "Design Styles & Themes (8 Presets)"),
-                       px + 28, py + 16, COL_TEXT);
+            // SECTION 0: GALERIA 3x3 DE 9 ESTILOS DE DESIGN (Switch Branco, Preto OLED + 7 Estilos Pinterest & Glass!)
+            text_.draw(text_.heading(), tr("Estilos de Design & Temas (9 Opções)", "Design Styles & Themes (9 Presets)"),
+                       px + 28, py + 14, COL_TEXT);
             text_.draw(text_.small(),
-                       tr("Inicia no Switch Branco (Letras Pretas). Escolha qualquer estilo abaixo com [Setas] + [A] ou toque:",
-                          "Starts in Switch White (Black Text). Pick any style below with [D-Pad] + [A] or touch:"),
-                       px + 28, py + 46, COL_TEXT_MUTED, pw - 56);
+                       tr("Inicia no Switch Branco (Letras Pretas). Escolha qualquer estilo na grade 3x3 com [Setas]+[A] ou toque:",
+                          "Starts in Switch White (Black Text). Pick any style in the 3x3 grid with [D-Pad]+[A] or touch:"),
+                       px + 28, py + 44, COL_TEXT_MUTED, pw - 56);
 
             for (int i = 0; i < NUM_THEME_PRESETS; ++i) {
                 const auto& pr = THEME_PRESETS[i];
-                int col = i % 4;
-                int row = i / 4;
+                int col = i % 3;
+                int row = i / 3;
                 bool active = (g_themePreset == i);
                 bool cursor = rightFocused && (designThemeCursor_ == i);
 
-                int cx = 354 + col * 222;
-                int cy = 166 + row * 140 - (cursor ? lift : 0);
-                int cw = 210;
-                int ch = 128;
+                int cx = 354 + col * 300;
+                int cy = 160 + row * 94 - (cursor ? lift : 0);
+                int cw = 288;
+                int ch = 84;
 
-                drawSoftCardShadow(renderer_, cx, cy, cw, ch, 18);
-                fillRoundedRect(renderer_, cx, cy, cw, ch, 18, pr.surface);
+                drawSoftCardShadow(renderer_, cx, cy, cw, ch, 16);
+                fillRoundedRect(renderer_, cx, cy, cw, ch, 16,
+                                SDL_Color{pr.surface.r, pr.surface.g, pr.surface.b, 255});
                 if (cursor) {
-                    drawFocusEffect(renderer_, cx, cy, cw, ch, 18, pr.accent, accentBright_, pulse);
+                    drawFocusEffect(renderer_, cx, cy, cw, ch, 16, pr.accent, accentBright_, pulse);
                 } else {
-                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 18, active ? pr.accent : pr.border);
-                    if (active) strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, ch - 2, 17, pr.accent);
+                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, active ? pr.accent : pr.border);
+                    if (active) strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, ch - 2, 15, pr.accent);
                 }
 
-                // Mini UI preview strip inside each theme card (shows exact bg + gradient banner + mini card!)
-                fillRoundedRect(renderer_, cx + 10, cy + 10, cw - 20, 56, 12, pr.bg);
-                fillGradientRoundedRect(renderer_, cx + 16, cy + 16, 86, 44, 10, pr.accent, pr.accent2);
-                fillRoundedRect(renderer_, cx + 108, cy + 16, 86, 20, 7, pr.card);
-                strokeRoundedRect(renderer_, cx + 108, cy + 16, 86, 20, 7, pr.border);
-                fillCircle(renderer_, cx + 120, cy + 50, 7, pr.accent);
-                fillCircle(renderer_, cx + 138, cy + 50, 7, pr.accent2);
-                fillCircle(renderer_, cx + 156, cy + 50, 7, pr.text);
+                // Left mini visual swatch inside each card
+                int swX = cx + 10, swY = cy + 10, swW = 86, swH = 64;
+                fillRoundedRect(renderer_, swX, swY, swW, swH, 12, pr.bg);
+                if (i == 8) {
+                    // Iridescent 3D liquid orb + frosted glass card miniature!
+                    fillCircle(renderer_, swX + 43, swY + 32, 20, SDL_Color{124, 92, 255, 220});
+                    fillCircle(renderer_, swX + 50, swY + 26, 14, SDL_Color{244, 86, 182, 210});
+                    fillCircle(renderer_, swX + 35, swY + 38, 13, SDL_Color{56, 198, 255, 200});
+                    fillRoundedRect(renderer_, swX + 12, swY + 18, 62, 32, 8, SDL_Color{255, 255, 255, 205});
+                    strokeRoundedRect(renderer_, swX + 12, swY + 18, 62, 32, 8, COL_WHITE);
+                } else {
+                    fillGradientRoundedRect(renderer_, swX + 6, swY + 6, swW - 12, 32, 8, pr.accent, pr.accent2);
+                    fillCircle(renderer_, swX + 18, swY + 50, 6, pr.accent);
+                    fillCircle(renderer_, swX + 34, swY + 50, 6, pr.accent2);
+                    fillCircle(renderer_, swX + 50, swY + 50, 6, pr.text);
+                }
 
-                // Theme title, subtitle, and active checkmark pill
-                text_.draw(text_.body(), isEn() ? pr.nameEn : pr.namePt, cx + 12, cy + 74, pr.text, cw - 44);
-                text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 12, cy + 99, pr.muted, cw - 24);
+                // Right text: Theme title, subtitle, NOVO badge (preset 8) & active checkmark
+                text_.draw(text_.body(), isEn() ? pr.nameEn : pr.namePt, cx + 106, cy + 16, pr.text, cw - 138);
+                text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 106, cy + 44, pr.muted, cw - 120);
+                if (i == 8 && !active) {
+                    fillRoundedRect(renderer_, cx + cw - 56, cy + 8, 48, 18, 9, pr.accent);
+                    text_.draw(text_.small(), tr("NOVO", "NEW"), cx + cw - 32, cy + 9, COL_WHITE, 0, true);
+                }
                 if (active) {
-                    fillCircle(renderer_, cx + cw - 20, cy + 84, 11, pr.accent);
-                    text_.draw(text_.small(), "✓", cx + cw - 20, cy + 76, COL_WHITE, 0, true);
+                    fillCircle(renderer_, cx + cw - 18, cy + 24, 11, pr.accent);
+                    text_.draw(text_.small(), "✓", cx + cw - 18, cy + 16, COL_WHITE, 0, true);
                 }
             }
 
@@ -8774,7 +8910,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v3.7.0");
+                         "HajinTV v3.8.0");
             return;
         }
 
@@ -8830,7 +8966,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v3.7.0");
+                     "HajinTV v3.8.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -9398,7 +9534,7 @@ private:
 
         renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
                         "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v3.7.0");
+                     "HajinTV v3.8.0");
     }
 
     // Clean Prime Video style Video Player!
@@ -10010,7 +10146,7 @@ private:
 
         renderFooter(tr("[A] Procurar / Atualizar   [Y] O que tem de novo   [X] Menu   [+] Sair",
                         "[A] Check / Update   [Y] What's New   [X] Menu   [+] Exit"),
-                     "HajinTV v3.7.0");
+                     "HajinTV v3.8.0");
     }
 
     // =========================================================================
@@ -10108,7 +10244,7 @@ private:
 
         renderFooter(tr("[Cima/Baixo] Escolher versão   [Y] Procurar Atualização   [X] Menu   [+] Sair",
                         "[Up/Down] Select version   [Y] Check Updates   [X] Menu   [+] Exit"),
-                     "HajinTV v3.7.0");
+                     "HajinTV v3.8.0");
     }
 
     void renderLoadingOverlay(Uint32 now) {

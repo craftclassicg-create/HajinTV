@@ -122,7 +122,7 @@ struct AppConfig {
     std::string feedbackWebhookUrl;
     std::string language = "pt-BR"; // "pt-BR" or "en"
     bool lightTheme = true;         // true = Tema Branco com letras pretas (padrão), false = Tema Preto (OLED)
-    int themePreset = 0;            // 0=Switch Branco, 1=Preto OLED, 2=Neo-Apple, 3=Vidro Aurora, 4=Bento Pop, 5=Creme & Pink, 6=Sakura Rosa, 7=Nuvem Azul
+    int themePreset = 0;            // 0=Switch Branco, 1=Preto OLED, 2=Neo-Apple, 3=Vidro Aurora, 4=Bento Pop, 5=Creme & Pink, 6=Sakura Rosa, 7=Nuvem Azul, 8=Vidro Iridescente
     int cornerStyle = 1;            // 0 = Suave, 1 = Arredondado (padrão), 2 = Ultra Redondo
     int effectsMode = 2;            // 0 = Desligados, 1 = Suaves, 2 = Completos (padrão)
     int focusStyle = 0;             // 0 = Brilho Pulsante (Switch), 1 = Borda Limpa, 2 = Sombra 3D
@@ -1322,7 +1322,7 @@ inline AppConfig loadConfig() {
             cfg.lightTheme = (lv != "dark" && lv != "black" && lv != "preto");
             if (!cfg.lightTheme && cfg.themePreset == 0) cfg.themePreset = 1;
         } else if (k == "theme_preset") {
-            cfg.themePreset = parseIntClamped(v, 0, 0, 7);
+            cfg.themePreset = parseIntClamped(v, 0, 0, 8);
             cfg.lightTheme = (cfg.themePreset != 1);
         } else if (k == "corner_style") {
             cfg.cornerStyle = parseIntClamped(v, 1, 0, 2);
@@ -1359,7 +1359,7 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "feedback_webhook_url=" << sanitizeTsvField(cfg.feedbackWebhookUrl) << '\n';
     f << "language=" << sanitizeTsvField(cfg.language) << '\n';
     f << "theme_mode=" << (cfg.lightTheme ? "light" : "dark") << '\n';
-    f << "theme_preset=" << std::clamp(cfg.themePreset, 0, 7) << '\n';
+    f << "theme_preset=" << std::clamp(cfg.themePreset, 0, 8) << '\n';
     f << "corner_style=" << std::clamp(cfg.cornerStyle, 0, 2) << '\n';
     f << "effects_mode=" << std::clamp(cfg.effectsMode, 0, 2) << '\n';
     f << "focus_style=" << std::clamp(cfg.focusStyle, 0, 2) << '\n';
@@ -2489,7 +2489,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "3.7.0";
+constexpr const char* APP_CURRENT_VERSION = "3.8.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2692,6 +2692,14 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"3.8.0", "2026-12-06", "Novo Estilo Vidro Iridescente 3D (Galeria 3x3) + Saudação Inteligente",
+         {"Novo 9o estilo exclusivo 'Vidro Iridescente' inspirado em glassmorfismo espacial com orbes holográficos animados (violeta, rosa, ciano e pêssego)",
+          "Superfícies em vidro fosco translúcido com brilho especular branco e sombras lavanda suaves em todas as abas",
+          "Galeria de Temas evoluída para grade 3x3 (9 estilos completos, mantendo Switch Branco como padrão inicial)",
+          "Pílula de saudação inteligente no Catálogo com horário real do Switch ('Bom dia / Boa tarde / Boa noite, <Usuário>')",
+          "Cartão de vidro fosco sobre orbe líquido 3D na abertura Clean quando o tema Vidro Iridescente estiver ativo"},
+         {"Preserva o brilho do fundo iridescente sem sobreposição opaca na barra superior e nas abas Avaliar/Atualizar",
+          "Compatibilidade total com config.ini anterior e todos os perfis de tela Switch V1, Lite, V2 e OLED"}},
         {"3.7.0", "2026-12-06", "Abertura Welcome Personalizada com Nome do Switch + 10 Estilos Anime",
          {"Leitura automática do nome de usuário do perfil do Nintendo Switch na abertura ('Bem-vindo' / 'Welcome')",
           "Fonte estilizada estilo sticker/bolha anime com borda branca espessa, contorno colorido e brilho",

@@ -1,9 +1,25 @@
 {
-  "latest_version": "3.7.0",
+  "latest_version": "3.8.0",
   "required": true,
   "published_at": "2026-12-06",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.7.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v3.8.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "3.8.0",
+      "date": "2026-12-06",
+      "title": "Novo Estilo Vidro Iridescente 3D (Galeria 3x3) + Saudação Inteligente",
+      "novidades": [
+        "Novo 9o estilo exclusivo 'Vidro Iridescente' com orbes holográficos animados (violeta, rosa, ciano e pêssego) atrás de vidro fosco translúcido",
+        "Superfícies em vidro fosco com borda especular branca e sombras lavanda suaves em todas as abas",
+        "Galeria de Temas evoluída para grade 3x3 (9 estilos completos, mantendo Switch Branco como padrão inicial)",
+        "Pílula de saudação inteligente no Catálogo com horário real do Switch ('Bom dia / Boa tarde / Boa noite, <Usuário>')",
+        "Cartão de vidro fosco sobre orbe líquido 3D na abertura Clean quando o tema Vidro Iridescente estiver ativo"
+      ],
+      "correcoes": [
+        "Preserva o brilho do fundo iridescente sem sobreposição opaca na barra superior e nas abas Avaliar/Atualizar",
+        "Compatibilidade total com config.ini anterior e todos os perfis de tela Switch V1, Lite, V2 e OLED"
+      ]
+    },
     {
       "version": "3.7.0",
       "date": "2026-12-06",
