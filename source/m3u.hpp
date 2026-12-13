@@ -2639,7 +2639,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.4.5";
+constexpr const char* APP_CURRENT_VERSION = "4.5.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2845,6 +2845,13 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.5.0", "2026-12-13", "Pacote Completo de Artes Exclusivas Nano Banana para os 9 Layouts UI",
+         {"8 artes exclusivas inéditas criadas pelo Nano Banana e otimizadas no romfs/layouts/ para rodar a 60 FPS no Switch:",
+          "Banner Hero Seinen exclusivo para Vision AnimeHub (vision_hero.jpg) e Banner Cyber-Hero Neon para Spatial Cinema Pro (spatial_hero.jpg)",
+          "Paisagem cinematográfica Nórdica com Aurora Boreal exclusiva para o Layout Horizonte Expedição (horizon_bg.jpg)",
+          "5 personagens anime inéditas em estilo Action RPG para as 5 Lâminas Anime Slash (Valkyrie Prata, Maga Safira, Cyber Samurai, Cavaleira Dourada e Arqueira Esmeralda)"},
+         {"Substituiu todos os fallbacks antigos por artes exclusivas dedicadas em romfs/layouts/ (total ultra-leve de ~518 KB)"},
+         {"Arquivos alterados: romfs/layouts/ (8 artes exclusivas Nano Banana), source/main.cpp (layoutSpatialHeroTex_), source/m3u.hpp, updates.json, Makefile"}},
         {"4.4.5", "2026-12-07", "Tela Histórico de Versões & Updates idêntica à referência Switch",
          {"Nova tela dedicada 'Histórico de Versões' abrindo direto pelo Menu (X) sem círculos extras: lista limpa de versões centralizadas à esquerda com contador (1 / N) e cartão branco completo '| vX.Y.Z' + '| Changelog' à direita listando tudo o que mudou, adicionou e removeu",
           "Botão inline no topo direito para checar/baixar atualizações OTA e botão flutuante '(B) Voltar' no canto inferior direito"},

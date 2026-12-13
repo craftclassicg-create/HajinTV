@@ -1,9 +1,26 @@
 {
-  "latest_version": "4.4.5",
+  "latest_version": "4.5.0",
   "required": true,
-  "published_at": "2026-12-07",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.4.5/HajinTV.nro",
+  "published_at": "2026-12-13",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.5.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.5.0",
+      "date": "2026-12-13",
+      "title": "Pacote Completo de Artes Exclusivas Nano Banana para os 9 Layouts UI",
+      "novidades": [
+        "8 artes inéditas criadas pelo Nano Banana e otimizadas no romfs/layouts/ a 60 FPS:",
+        "Banner Hero Seinen exclusivo para Vision AnimeHub (vision_hero.jpg) + Banner Cyber-Hero Neon para Spatial Cinema Pro (spatial_hero.jpg)",
+        "Paisagem Nórdica com Aurora Boreal exclusiva para o Layout Horizonte Expedição (horizon_bg.jpg)",
+        "5 personagens anime inéditas para as Lâminas Anime Slash (Valkyrie Prata, Maga Safira, Cyber Samurai, Cavaleira Dourada e Arqueira Esmeralda)"
+      ],
+      "correcoes": [
+        "Substituídos todos os fallbacks antigos por artes exclusivas dedicadas (~518 KB no romfs)"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: romfs/layouts/ (8 JPEGs otimizados), source/main.cpp (layoutSpatialHeroTex_), source/m3u.hpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "4.4.5",
       "date": "2026-12-07",
