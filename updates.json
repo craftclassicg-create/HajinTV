@@ -1,9 +1,25 @@
 {
-  "latest_version": "4.5.1",
+  "latest_version": "4.5.2",
   "required": true,
   "published_at": "2026-12-13",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.5.1/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.5.2/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.5.2",
+      "date": "2026-12-13",
+      "title": "Novo Efeito Chiclete (Elástico) no Menu (X) e nos Efeitos!",
+      "novidades": [
+        "Novo modo 'Chiclete' em Tema & Cores -> Cantos & Efeitos (Desligados / Suaves / Completos / Chiclete)",
+        "Menu (X) com física real de mola elástica (esticamento + quique chiclete ao abrir e squash-and-stretch ao navegar nos itens!)",
+        "Efeito chiclete elástico também aplicado nos cards da Vitrine 3D, foco e transições a 60 FPS"
+      ],
+      "correcoes": [
+        "Suporte completo a 4 modos de efeitos no Joy-Con, Touch e persistência em config.ini"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp (chicleteElasticWave, applyChicleteSquash, menuVel_ spring-damper), source/m3u.hpp, tests/stress_test.cpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "4.5.1",
       "date": "2026-12-13",

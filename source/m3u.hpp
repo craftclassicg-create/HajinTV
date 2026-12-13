@@ -140,7 +140,7 @@ struct AppConfig {
     int themePreset = 0;            // 0=Neumórfico 3D (Padrão), 1=Preto OLED, 2=Neo-Apple, 3=Vidro Aurora, 4=Bento Pop, 5=Creme & Pink, 6=Sakura Rosa, 7=Nuvem Azul, 8=Vidro Iridescente, 9=Futurista 3D, 10=Matcha Aris, 11=Switch Branco
     int uiLayout = 0;               // 0=Padrão Vitrine 3D, 1=Vision AnimeHub, 2=Spatial Cinema, 3=ColorSplit 4-Cols, 4=Horizonte Expedição, 5=Lâminas Anime Slash, 6=Pastel Accordion, 7=Poster Magazine, 8=Cinema Glow 3D
     int cornerStyle = 1;            // 0 = Suave, 1 = Arredondado (padrão), 2 = Ultra Redondo
-    int effectsMode = 2;            // 0 = Desligados, 1 = Suaves, 2 = Completos (padrão)
+    int effectsMode = 3;            // 0 = Desligados, 1 = Suaves, 2 = Completos, 3 = Chiclete 🫧 (padrão)
     int focusStyle = 0;             // 0 = Brilho Pulsante (Switch), 1 = Borda Limpa, 2 = Sombra 3D
     int displayProfile = 0;         // 0 = Auto (V1/V2/Lite/OLED), 1 = Switch Lite, 2 = V1/V2, 3 = OLED
     int splashStyle = 0;            // 0 = Neumórfico 3D Clean (Padrão), 1..9 = 9 Telas de Abertura Anime Welcome
@@ -1422,7 +1422,7 @@ inline AppConfig loadConfig() {
         } else if (k == "corner_style") {
             cfg.cornerStyle = parseIntClamped(v, 1, 0, 2);
         } else if (k == "effects_mode") {
-            cfg.effectsMode = parseIntClamped(v, 2, 0, 2);
+            cfg.effectsMode = parseIntClamped(v, 3, 0, 3);
         } else if (k == "focus_style") {
             cfg.focusStyle = parseIntClamped(v, 0, 0, 2);
         } else if (k == "display_profile") {
@@ -1457,7 +1457,7 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "theme_preset=" << std::clamp(cfg.themePreset, 0, 11) << '\n';
     f << "ui_layout=" << std::clamp(cfg.uiLayout, 0, 8) << '\n';
     f << "corner_style=" << std::clamp(cfg.cornerStyle, 0, 2) << '\n';
-    f << "effects_mode=" << std::clamp(cfg.effectsMode, 0, 2) << '\n';
+    f << "effects_mode=" << std::clamp(cfg.effectsMode, 0, 3) << '\n';
     f << "focus_style=" << std::clamp(cfg.focusStyle, 0, 2) << '\n';
     f << "display_profile=" << std::clamp(cfg.displayProfile, 0, 3) << '\n';
     f << "splash_style=" << std::clamp(cfg.splashStyle, 0, 9) << '\n';
@@ -2639,7 +2639,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.5.1";
+constexpr const char* APP_CURRENT_VERSION = "4.5.2";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2845,6 +2845,12 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.5.2", "2026-12-13", "Novo Efeito Chiclete (Elástico) no Menu (X) e nos Efeitos!",
+         {"Novo modo 'Chiclete' em Tema & Cores -> Cantos & Efeitos (Desligados / Suaves / Completos / Chiclete)",
+          "Menu (X) com física real de mola elástica (overshoot + esticamento tipo chiclete ao abrir e quique elástico em cada botão selecionado!)",
+          "Efeito squash-and-stretch (estica e volta macio) na Vitrine 3D, abas, botões e navegação a 60 FPS no Nintendo Switch"},
+         {"Persistência completa do modo Chiclete (effects_mode=3) em config.ini e testes automatizados atualizados"},
+         {"Arquivos alterados: source/main.cpp (chicleteElasticWave, applyChicleteSquash, spring-damper no Menu (X) e Vitrine 3D), source/m3u.hpp, tests/stress_test.cpp, updates.json, Makefile"}},
         {"4.5.1", "2026-12-13", "Links em branco ao iniciar + Tela Configurar Listas estilo Switch",
          {"Todos os links de Canais e Filmes/Séries agora iniciam 100% em branco para você colar qualquer link (.m3u, .m3u8, portal .txt/.json ou Cartão SD)",
           "Tela Configurar Listas redesenhada no estilo limpo do aplicativo de Nintendo Switch: cabeçalho dedicado (sem barra de círculos), títulos com barra vertical '|', borda de foco ciano e botão flutuante '(B) Voltar'"},

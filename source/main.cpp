@@ -50,7 +50,7 @@ SDL_Color COL_BADGE_TXT  = {9, 134, 148, 255};
 bool g_lightTheme = true;
 int g_themePreset = 0;    // 0=Switch Branco, 1=Preto OLED, 2=Neo-Apple, 3=Vidro Aurora, 4=Bento Pop, 5=Creme & Pink, 6=Sakura Rosa, 7=Nuvem Azul
 int g_cornerStyle = 1;    // 0 = Suave, 1 = Arredondado (Padrão), 2 = Ultra Redondo
-int g_effectsMode = 2;    // 0 = Desligados, 1 = Suaves, 2 = Completos (Padrão)
+int g_effectsMode = 3;    // 0 = Desligados, 1 = Suaves, 2 = Completos, 3 = Chiclete (Elástico)
 int g_focusStyle  = 0;    // 0 = Pulso Switch (Padrão), 1 = Borda Limpa, 2 = Sombra 3D
 int g_displayProfile = 0; // 0 = Auto (V1/V2/Lite/OLED), 1 = Switch Lite, 2 = V1/V2, 3 = OLED
 
@@ -850,13 +850,36 @@ private:
 
 double uiPulse(Uint32 now, double periodMs = 240.0) {
     if (g_effectsMode == 0) return 0.5;
-    double wave = std::sin(static_cast<double>(now) / periodMs);
-    return (g_effectsMode == 1) ? (0.5 + 0.22 * wave) : (0.5 + 0.5 * wave);
+    double p = (g_effectsMode == 3) ? (periodMs * 0.78) : periodMs;
+    double wave = std::sin(static_cast<double>(now) / p);
+    if (g_effectsMode == 1) return 0.5 + 0.22 * wave;
+    return 0.5 + 0.5 * wave;
 }
 
 int uiLift(int px) {
     if (g_effectsMode == 0) return 0;
-    return (g_effectsMode == 1) ? (px / 2) : px;
+    if (g_effectsMode == 1) return px / 2;
+    if (g_effectsMode == 3) return px + 3;
+    return px;
+}
+
+// Bubblegum ("Chiclete") elastic squash-and-stretch wave (60 FPS zero-allocation spring!)
+double chicleteElasticWave(Uint32 elapsedMs, double durationMs = 460.0) {
+    if (g_effectsMode != 3 || elapsedMs >= static_cast<Uint32>(durationMs)) return 0.0;
+    double u = static_cast<double>(elapsedMs) / durationMs;
+    return std::exp(-5.4 * u) * std::sin(u * 3.0 * PI);
+}
+
+void applyChicleteSquash(Uint32 elapsedMs, int& x, int& y, int& w, int& h, double strength = 1.0) {
+    if (g_effectsMode != 3) return;
+    double wave = chicleteElasticWave(elapsedMs, 440.0);
+    if (std::fabs(wave) < 0.002) return;
+    int dw = static_cast<int>(std::round(static_cast<double>(w) * 0.065 * strength * wave));
+    int dh = static_cast<int>(std::round(-static_cast<double>(h) * 0.095 * strength * wave));
+    x -= dw / 2;
+    w += dw;
+    y -= dh / 2;
+    h += dh;
 }
 
 void applyThemePalette(bool light) {
@@ -2487,11 +2510,23 @@ public:
                 pollSwitchClock();
             }
 
-            // Smooth spring animation for hidden slide-out Menu drawer (respects Effects mode!)
+            // Smooth spring animation for hidden slide-out Menu drawer (supports Bubblegum "Chiclete" spring physics!)
             double menuTarget = menuOpen_ ? 1.0 : 0.0;
             if (g_effectsMode == 0) {
                 menuAnim_ = menuTarget;
+                menuVel_ = 0.0;
+            } else if (g_effectsMode == 3) {
+                // Real spring-damper bubblegum overshoot & rubbery settle!
+                double force = (menuTarget - menuAnim_) * 0.22;
+                menuVel_ = (menuVel_ + force) * 0.68;
+                menuAnim_ += menuVel_;
+                if (menuAnim_ < 0.0) { menuAnim_ = 0.0; menuVel_ = 0.0; }
+                if (std::fabs(menuTarget - menuAnim_) < 0.002 && std::fabs(menuVel_) < 0.002) {
+                    menuAnim_ = menuTarget;
+                    menuVel_ = 0.0;
+                }
             } else {
+                menuVel_ = 0.0;
                 double speed = (g_effectsMode == 1) ? 0.34 : 0.24;
                 menuAnim_ += (menuTarget - menuAnim_) * speed;
                 if (std::fabs(menuTarget - menuAnim_) < 0.005) menuAnim_ = menuTarget;
@@ -2707,7 +2742,7 @@ private:
     void applyAccentFromConfig() {
         g_themePreset    = std::clamp(config_.themePreset, 0, NUM_THEME_PRESETS - 1);
         g_cornerStyle    = std::clamp(config_.cornerStyle, 0, 2);
-        g_effectsMode    = std::clamp(config_.effectsMode, 0, 2);
+        g_effectsMode    = std::clamp(config_.effectsMode, 0, 3);
         g_focusStyle     = std::clamp(config_.focusStyle, 0, 2);
         g_displayProfile = std::clamp(config_.displayProfile, 0, 3);
         applyThemePalette(config_.lightTheme);
@@ -2764,13 +2799,13 @@ private:
     }
 
     void setEffectsMode(int mode) {
-        int clamped = std::clamp(mode, 0, 2);
+        int clamped = std::clamp(mode, 0, 3);
         if (config_.effectsMode == clamped) return;
         config_.effectsMode = clamped;
         g_effectsMode = clamped;
         hajin::saveConfig(config_);
-        const char* namesPt[3] = {"Desligados", "Suaves", "Completos (Padrão)"};
-        const char* namesEn[3] = {"Off", "Subtle", "Full (Default)"};
+        const char* namesPt[4] = {"Desligados", "Suaves", "Completos", "Chiclete (Elástico) ★"};
+        const char* namesEn[4] = {"Off", "Subtle", "Full", "Bubblegum (Elastic) ★"};
         setToast(std::string(tr("Efeitos: ", "Effects: ")) + (isEn() ? namesEn[clamped] : namesPt[clamped]), 2000);
     }
 
@@ -2790,7 +2825,7 @@ private:
         config_.themePreset = 0;
         config_.uiLayout = 0;
         config_.cornerStyle = 1;
-        config_.effectsMode = 2;
+        config_.effectsMode = 3;
         config_.focusStyle = 0;
         config_.displayProfile = 0;
         config_.splashStyle = 0;
@@ -6343,7 +6378,7 @@ private:
                            (kDown & HidNpadButton_A)) {
                     bool isLeft = (kDir & HidNpadButton_AnyLeft) != 0;
                     if (designEffectRow_ == 0) setCornerStyle((config_.cornerStyle + (isLeft ? 2 : 1)) % 3);
-                    else if (designEffectRow_ == 1) setEffectsMode((config_.effectsMode + (isLeft ? 2 : 1)) % 3);
+                    else if (designEffectRow_ == 1) setEffectsMode((config_.effectsMode + (isLeft ? 3 : 1)) % 4);
                     else if (designEffectRow_ == 2) setFocusStyle((config_.focusStyle + (isLeft ? 2 : 1)) % 3);
                     else setDisplayProfile((config_.displayProfile + (isLeft ? 3 : 1)) % 4);
                 }
@@ -7639,9 +7674,9 @@ private:
                     for (int r = 0; r < 4; ++r) {
                         if (ty >= rowYs[r] - 6 && ty <= rowYs[r] + 54) {
                             designEffectRow_ = r;
-                            int optCount = (r == 3) ? 4 : 3;
-                            int optW = (r == 3) ? 136 : 182;
-                            int optStep = (r == 3) ? 144 : 194;
+                            int optCount = (r == 1 || r == 3) ? 4 : 3;
+                            int optW = (r == 1 || r == 3) ? 136 : 182;
+                            int optStep = (r == 1 || r == 3) ? 144 : 194;
                             for (int c = 0; c < optCount; ++c) {
                                 int bx = 640 + c * optStep;
                                 if (tx >= bx && tx <= bx + optW) {
@@ -8748,29 +8783,33 @@ private:
 
     void renderSlideOutMenu(Uint32 now) {
         if (menuAnim_ <= 0.005) return;
-        double t = easeOutCubic(menuAnim_);
+        double t = (g_effectsMode == 3) ? menuAnim_ : easeOutCubic(std::clamp(menuAnim_, 0.0, 1.0));
+        double tAlpha = std::clamp(t, 0.0, 1.0);
 
         // Soft dimmed backdrop over current screen
-        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {0, 0, 0, static_cast<Uint8>(t * 105.0)});
+        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {0, 0, 0, static_cast<Uint8>(tAlpha * 105.0)});
 
-        const int drawerW = 420;
-        int drawerX = SCREEN_W - static_cast<int>(std::round(t * drawerW));
+        // In Chiclete (Bubblegum) mode, the drawer stretches elastically with spring velocity!
+        int stretchW = (g_effectsMode == 3) ? static_cast<int>(std::round(menuVel_ * 95.0)) : 0;
+        const int drawerW = std::clamp(420 + stretchW, 386, 468);
+        int drawerX = SCREEN_W - static_cast<int>(std::round(t * 420.0)) - (stretchW / 2);
+        int drawerPadY = (g_effectsMode == 3) ? std::clamp(10 + static_cast<int>(std::round(menuVel_ * 34.0)), 4, 24) : 10;
 
         // Soft drop shadow on left edge of drawer
         for (int s = 0; s < 14; ++s) {
-            Uint8 sa = static_cast<Uint8>((14 - s) * 3 * t);
+            Uint8 sa = static_cast<Uint8>((14 - s) * 3 * tAlpha);
             fillRect(renderer_, drawerX - s - 1, 0, 1, SCREEN_H, {0, 0, 0, sa});
         }
 
         // Floating Rounded Right Drawer Surface (crisp white in Light Mode, OLED Black in Preto Mode)
-        drawSoftCardShadow(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22);
-        fillRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_SURFACE);
-        strokeRoundedRect(renderer_, drawerX + 6, 10, drawerW - 14, SCREEN_H - 20, 22, COL_BORDER);
+        drawSoftCardShadow(renderer_, drawerX + 6, drawerPadY, drawerW - 14, SCREEN_H - drawerPadY * 2, 22);
+        fillRoundedRect(renderer_, drawerX + 6, drawerPadY, drawerW - 14, SCREEN_H - drawerPadY * 2, 22, COL_SURFACE);
+        strokeRoundedRect(renderer_, drawerX + 6, drawerPadY, drawerW - 14, SCREEN_H - drawerPadY * 2, 22, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v4.2.0")
+        // Drawer Header ("☰ Menu   v4.5.2")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.5.1";
+        std::string ver = "v4.5.2";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -8793,17 +8832,24 @@ private:
             {"Conta & Admin 🛡", "Account & Admin 🛡", "🛡"}
         };
 
-        // 10 Clean Rounded Menu Rows (with Amazing 3D Spatial Perspective Stack when Futurista 3D is active!)
+        // 10 Clean Rounded Menu Rows (with Bubblegum Chiclete squash-and-stretch + 3D Spatial Perspective!)
         bool is3DMenu = (g_themePreset == 9);
         for (int i = 0; i < NUM_MENU_ITEMS; ++i) {
             int dist = std::abs(i - menuSelectedIdx_);
             int pop3D = is3DMenu ? (dist == 0 ? -16 : std::min(14, dist * 4)) : 0;
+            // Staggered bubblegum lag per row while sliding open!
+            int gumRowLag = (g_effectsMode == 3)
+                                ? static_cast<int>(std::round(menuVel_ * static_cast<double>(i - 4) * 14.0))
+                                : 0;
             int ry = 80 + i * 54;
-            int rx = drawerX + 22 + pop3D;
+            int rx = drawerX + 22 + pop3D + gumRowLag;
             int rw = drawerW - 44 - (is3DMenu ? std::max(0, pop3D) : 0);
             int rh = 47;
             bool sel = (i == menuSelectedIdx_);
             bool isCurrent = (menuItemTab(i) == currentTab_);
+            if (sel && g_effectsMode == 3) {
+                applyChicleteSquash(now - menuFocusTick_, rx, ry, rw, rh, 1.18);
+            }
 
             if (sel) {
                 if (is3DMenu) {
@@ -8998,7 +9044,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.5.1");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.5.2");
             return;
         }
 
@@ -9028,7 +9074,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.5.1");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.5.2");
             return;
         }
 
@@ -9062,7 +9108,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.5.1");
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.5.2");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -9089,7 +9135,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.5.1");
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.5.2");
         }
     }
 
@@ -9350,7 +9396,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.5.1");
+            "HajinTV v4.5.2");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -9647,7 +9693,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.5.1");
+            "HajinTV v4.5.2");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -9705,7 +9751,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.5.1");
+                         "HajinTV v4.5.2");
             return;
         }
 
@@ -9825,7 +9871,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.5.1");
+                     "HajinTV v4.5.2");
     }
 
     // =========================================================================
@@ -10280,7 +10326,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v4.5.1");
+                     "HajinTV v4.5.2");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -10581,7 +10627,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.5.1");
+                         "HajinTV v4.5.2");
             return;
         }
 
@@ -10647,6 +10693,9 @@ private:
                     int offX = (rel == 0) ? 0 : (rel == -1 ? -194 : (rel == 1 ? 194 : (rel == -2 ? -304 : 304)));
                     int pxC = stageCx + offX - baseW / 2;
                     int pyC = stageCy - baseH / 2 - (isCenter ? uiLift(8) : 0);
+                    if (isCenter && g_effectsMode == 3) {
+                        applyChicleteSquash(fEl, pxC, pyC, baseW, baseH, 0.95);
+                    }
 
                     drawSoftCardShadow(renderer_, pxC, pyC, baseW, baseH, isCenter ? 18 : 14);
                     fillRoundedRect(renderer_, pxC, pyC, baseW, baseH, isCenter ? 18 : 14,
@@ -10811,7 +10860,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.5.1");
+                         "HajinTV v4.5.2");
             return;
         }
 
@@ -11381,7 +11430,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.5.1");
+                     "HajinTV v4.5.2");
     }
 
     void renderHistoryTab() {
@@ -11527,7 +11576,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.5.1");
+                     "HajinTV v4.5.2");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -11552,7 +11601,7 @@ private:
         const char* secSubPt[7] = {
             THEME_PRESETS[g_themePreset].namePt,
             "Roda HSV + 8 cores",
-            g_effectsMode == 2 ? "Arredondado • Efeitos" : (g_effectsMode == 1 ? "Efeitos suaves" : "Sem animações"),
+            g_effectsMode == 3 ? "Efeito Chiclete" : (g_effectsMode == 2 ? "Arredondado • Efeitos" : (g_effectsMode == 1 ? "Efeitos suaves" : "Sem animações")),
             WELCOME_STYLES[curSplash].namePt,
             isEn() ? "English (US)" : "Português (BR)",
             "Neumórfico 3D",
@@ -11561,7 +11610,7 @@ private:
         const char* secSubEn[7] = {
             THEME_PRESETS[g_themePreset].nameEn,
             "HSV Wheel + 8 colors",
-            g_effectsMode == 2 ? "Rounded • Full FX" : (g_effectsMode == 1 ? "Subtle FX" : "No animations"),
+            g_effectsMode == 3 ? "Bubblegum Elastic" : (g_effectsMode == 2 ? "Rounded • Full FX" : (g_effectsMode == 1 ? "Subtle FX" : "No animations")),
             WELCOME_STYLES[curSplash].nameEn,
             isEn() ? "English (US)" : "Português (BR)",
             "3D Neumorphic",
@@ -11603,8 +11652,8 @@ private:
 
         const char* cornerNamesPt[3] = {"Suave", "Arredondado", "Ultra Redondo"};
         const char* cornerNamesEn[3] = {"Subtle", "Rounded", "Ultra Round"};
-        const char* fxNamesPt[3]     = {"Desligados", "Suaves", "Completos"};
-        const char* fxNamesEn[3]     = {"Off", "Subtle", "Full"};
+        const char* fxNamesPt[4]     = {"Desligados", "Suaves", "Completos", "Chiclete"};
+        const char* fxNamesEn[4]     = {"Off", "Subtle", "Full", "Bubblegum"};
         text_.draw(text_.small(),
                    std::string(tr("Tema: ", "Theme: ")) +
                        (isEn() ? THEME_PRESETS[g_themePreset].nameEn : THEME_PRESETS[g_themePreset].namePt),
@@ -11797,10 +11846,10 @@ private:
                  {"Subtle", "Rounded ★", "Ultra Round", ""},
                  3, config_.cornerStyle},
                 {"Efeitos & Animações", "Effects & Animations",
-                 "Sombras, morph e partículas", "Shadows, morph & particles",
-                 {"Desligados", "Suaves", "Completos ★", ""},
-                 {"Off", "Subtle", "Full ★", ""},
-                 3, config_.effectsMode},
+                 "Sombras, morph e efeito chiclete", "Shadows, morph & bubblegum elastic",
+                 {"Desligados", "Suaves", "Completos", "Chiclete ★"},
+                 {"Off", "Subtle", "Full", "Bubblegum ★"},
+                 4, config_.effectsMode},
                 {"Brilho de Foco", "Focus Highlight",
                  "Estilo ao navegar no Switch", "Joy-Con focus style",
                  {"Pulso Switch ★", "Borda Limpa", "Sombra 3D", ""},
@@ -12085,7 +12134,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.5.1");
+                         "HajinTV v4.5.2");
             return;
         }
 
@@ -12135,7 +12184,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.5.1");
+                         "HajinTV v4.5.2");
             return;
         }
 
@@ -12196,7 +12245,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.5.1");
+                         "HajinTV v4.5.2");
             return;
         }
 
@@ -12252,7 +12301,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.5.1");
+                     "HajinTV v4.5.2");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -12633,7 +12682,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.5.1");
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.5.2");
             return;
         }
 
@@ -13878,6 +13927,7 @@ private:
     // UI Animation states (Splash intro, tab slide/sweep, series focus & cascade, hidden slide-out Menu, FPS & Battery)
     bool menuOpen_ = false;
     double menuAnim_ = 0.0;
+    double menuVel_ = 0.0;
     int menuSelectedIdx_ = 0;
     Uint32 menuFocusTick_ = 0;
     int fpsFrames_ = 0;

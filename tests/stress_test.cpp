@@ -253,7 +253,7 @@ static void testDesignConfigDefaults() {
     assert(def.lightTheme == true);
     assert(def.themePreset == 0);
     assert(def.cornerStyle == 1);
-    assert(def.effectsMode == 2);
+    assert(def.effectsMode == 3);
     assert(def.focusStyle == 0);
     assert(def.displayProfile == 0);
     assert(def.splashStyle == 0);
