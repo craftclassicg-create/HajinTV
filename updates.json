@@ -1,9 +1,27 @@
 {
-  "latest_version": "4.5.4",
+  "latest_version": "5.0.0",
   "required": true,
   "published_at": "2026-12-13",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.5.4/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v5.0.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "5.0.0",
+      "date": "2026-12-13",
+      "title": "Sistema de Menu & Navegação Switch (Estilo NX-Mod-Manager) para Filmes & Séries!",
+      "novidades": [
+        "GlobalHeader estilo Switch com Cápsula de Navegação [ZL] ... [ZR] deslizante + Cápsula de Título + Cápsula de Status (FPS, RAM, Hora, Wi-Fi, Bateria)",
+        "GlobalFooter com Cápsula de Índice (1 / N) à esquerda e Cápsulas Individuais de Botões (CapsuleHints) à direita",
+        "ContextMenu lateral (X) idêntico ao NX-Mod-Manager: submenus aninhados (Gerenciar Listas, Ordenação, Conta & Admin, Config. Básicas, Config. Avançadas, Utilitários), Switches ON/OFF, Radios (12 Temas, 9 Layouts, Idioma), Cartão de Dicas ao vivo e física Chiclete!",
+        "Nova tela dedicada 'Sobre o HajinTV' em 2 colunas estilo Switch + pilha de retorno inteligente no botão (B)"
+      ],
+      "correcoes": [
+        "Cartão de Dicas do Menu sempre preenchido com guia em português (e configurável em Config. Avançadas)",
+        "Preservados: links em branco ao iniciar, 9 Layouts Nano Banana, Live-Anime 60 FPS, Comentários c/ Spoiler parcial e Painel Admin"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp, source/m3u.hpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "4.5.4",
       "date": "2026-12-13",

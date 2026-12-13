@@ -259,6 +259,11 @@ static void testDesignConfigDefaults() {
     assert(def.splashStyle == 0);
     assert(def.accentR == 127 && def.accentG == 168 && def.accentB == 248);
     assert(def.language == "pt-BR");
+    assert(def.showFps == true);
+    assert(def.showMem == false);
+    assert(def.showMenuHintCard == true);
+    assert(def.liveAnimeEnabled == true);
+    assert(def.catalogSortMode == 0);
     std::cout << "[PASS] testDesignConfigDefaults\n";
 }
 

@@ -147,6 +147,11 @@ struct AppConfig {
     uint8_t accentR = 127;          // Neumorphic Periwinkle Blue #7FA8F8
     uint8_t accentG = 168;
     uint8_t accentB = 248;
+    bool showFps = true;            // NX-Mod-Manager GlobalHeader FPS readout
+    bool showMem = false;           // NX-Mod-Manager GlobalHeader Heap/RAM readout
+    bool showMenuHintCard = true;   // NX-Mod-Manager ContextMenu description HintCard
+    bool liveAnimeEnabled = true;   // 60 FPS Live-Anime eye blink & hair breeze
+    int catalogSortMode = 0;        // 0 = Padrão/Recentes, 1 = Título A-Z, 2 = Melhores (Ranking ★)
 };
 
 struct FeedbackEntry {
@@ -1435,6 +1440,16 @@ inline AppConfig loadConfig() {
             cfg.accentG = static_cast<uint8_t>(parseIntClamped(v, 184, 0, 255));
         } else if (k == "accent_b") {
             cfg.accentB = static_cast<uint8_t>(parseIntClamped(v, 200, 0, 255));
+        } else if (k == "show_fps") {
+            cfg.showFps = (v != "0" && toLowerAscii(v) != "false");
+        } else if (k == "show_mem") {
+            cfg.showMem = (v == "1" || toLowerAscii(v) == "true");
+        } else if (k == "show_menu_hint_card") {
+            cfg.showMenuHintCard = (v != "0" && toLowerAscii(v) != "false");
+        } else if (k == "live_anime_enabled") {
+            cfg.liveAnimeEnabled = (v != "0" && toLowerAscii(v) != "false");
+        } else if (k == "catalog_sort_mode") {
+            cfg.catalogSortMode = parseIntClamped(v, 0, 0, 2);
         }
     }
     (void)hasChannelsKey;
@@ -1464,6 +1479,11 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "accent_r=" << static_cast<int>(cfg.accentR) << '\n';
     f << "accent_g=" << static_cast<int>(cfg.accentG) << '\n';
     f << "accent_b=" << static_cast<int>(cfg.accentB) << '\n';
+    f << "show_fps=" << (cfg.showFps ? 1 : 0) << '\n';
+    f << "show_mem=" << (cfg.showMem ? 1 : 0) << '\n';
+    f << "show_menu_hint_card=" << (cfg.showMenuHintCard ? 1 : 0) << '\n';
+    f << "live_anime_enabled=" << (cfg.liveAnimeEnabled ? 1 : 0) << '\n';
+    f << "catalog_sort_mode=" << std::clamp(cfg.catalogSortMode, 0, 2) << '\n';
     return true;
 }
 
@@ -2639,7 +2659,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.5.4";
+constexpr const char* APP_CURRENT_VERSION = "5.0.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2845,6 +2865,14 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"5.0.0", "2026-12-13", "Sistema de Menu & Navegação Switch (Estilo NX-Mod-Manager) para Filmes & Séries!",
+         {"Novo GlobalHeader com Cápsulas Flutuantes estilo Switch OS: barra [ZL] ••• [ZR] com destaque deslizante animado + Cápsula de Título + Cápsula de Status (FPS, RAM, Hora, Wi-Fi, Bateria)",
+          "Novo GlobalFooter com Cápsula de Índice (1 / N) à esquerda e Cápsulas Individuais de Botões (CapsuleHints) à direita",
+          "Novo Menu Lateral ContextMenu (X) idêntico ao NX-Mod-Manager com Submenus Aninhados (Gerenciar Listas, Ordenação, Conta & Admin, Config. Básicas, Config. Avançadas, Utilitários), Switches ON/OFF, Botões Radio (Temas/Layouts/Idioma), Cartão de Dicas ao vivo e física Chiclete!",
+          "Nova tela dedicada 'Sobre o HajinTV' (2 colunas estilo NX-Mod-Manager com tópicos à esquerda e painel '|' à direita) + pilha real de navegação no botão (B)"},
+         {"Cartão de Dicas do Menu sempre exibe título + guia completo em português (e pode ser ligado/desligado em Config. Avançadas)",
+          "Mantidos intactos: links em branco ao iniciar, 9 Layouts Nano Banana, 12 Temas, Live-Anime 60 FPS, Comentários c/ Spoiler parcial e Painel Admin"},
+         {"Arquivos alterados: source/main.cpp (AppShell, GlobalHeader, GlobalFooter, ContextMenu com submenus/switches/radios, renderAboutTab, tabBackStack_), source/m3u.hpp, updates.json, Makefile"}},
         {"4.5.4", "2026-12-13", "Revisão Completa Pré-Switch: Correções de Touch, Modais e Estabilidade",
          {"Suporte completo a tela de toque (Touchscreen) nos modais de Login/Cadastro/Admin, Confirmação de Spoiler e tela Conta & Admin",
           "Proteção extra contra índice negativo em layouts customizados quando o catálogo inicia vazio"},

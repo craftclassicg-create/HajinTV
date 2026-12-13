@@ -53,6 +53,7 @@ int g_cornerStyle = 1;    // 0 = Suave, 1 = Arredondado (Padrão), 2 = Ultra Red
 int g_effectsMode = 3;    // 0 = Desligados, 1 = Suaves, 2 = Completos, 3 = Chiclete (Elástico)
 int g_focusStyle  = 0;    // 0 = Pulso Switch (Padrão), 1 = Borda Limpa, 2 = Sombra 3D
 int g_displayProfile = 0; // 0 = Auto (V1/V2/Lite/OLED), 1 = Switch Lite, 2 = V1/V2, 3 = OLED
+bool g_liveAnimeEnabled = true; // 60 FPS Live-Anime eye blink & hair breeze toggle
 
 struct ThemePresetSpec {
     const char* namePt;
@@ -940,9 +941,49 @@ enum class AppTab {
     Feedback = 8,
     Updates = 9,
     WhatsNew = 10,
-    Account = 11
+    Account = 11,
+    About = 12
 };
-constexpr int NUM_TABS = 12;
+constexpr int NUM_TABS = 13;
+
+// Exact NX-Mod-Manager nested ContextMenu page hierarchy adapted for HajinTV Movies & Series
+enum class MenuPageId {
+    Root = 0,
+    ManageLists = 1,
+    SortCatalog = 2,
+    AccountCommunity = 3,
+    BasicSettings = 4,
+    ThemePicker = 5,
+    LayoutPicker = 6,
+    LangPicker = 7,
+    AdvancedSettings = 8,
+    Utilities = 9
+};
+
+enum class MenuRowKind {
+    Action = 0,
+    Submenu = 1,
+    Switch = 2,
+    Radio = 3
+};
+
+struct ContextMenuRow {
+    int id = 0;
+    MenuRowKind kind = MenuRowKind::Action;
+    std::string glyph;
+    std::string title;
+    std::string hint;
+    std::string badge;
+    bool stateOn = false;       // For Switch or Radio
+    bool highlightBadge = true; // Accent highlight on badge
+    MenuPageId targetSubmenu = MenuPageId::Root;
+};
+
+struct MenuStackEntry {
+    MenuPageId page = MenuPageId::Root;
+    int selectedIdx = 0;
+    int scrollOffset = 0;
+};
 
 enum class UpdatePhase {
     Idle = 0,
@@ -1713,7 +1754,7 @@ void drawNeuCardBarsIcon(SDL_Renderer* r, int cx, int cy, SDL_Color col) {
 
 // Natural periodic anime eye-blink curve (0.0 = open, 1.0 = softly closed, 180ms blink every ~4.4s!)
 double animeBlinkAmount(Uint32 now, Uint32 phaseMs) {
-    if (g_effectsMode == 0) return 0.0;
+    if (g_effectsMode == 0 || !g_liveAnimeEnabled) return 0.0;
     const Uint32 period = 4400;
     Uint32 t = (now + phaseMs) % period;
     if (t < 180) {
@@ -1731,7 +1772,7 @@ void drawLiveAnimeCharacter(SDL_Renderer* r, SDL_Texture* tex, SDL_Rect dst, Uin
                             Uint32 phaseMs = 0, double eyeBandY = 0.42, double hairAmp = 2.6,
                             SDL_Color lidCol = {245, 224, 214, 255}) {
     if (!tex || dst.w <= 4 || dst.h <= 4) return;
-    if (g_effectsMode == 0) {
+    if (g_effectsMode == 0 || !g_liveAnimeEnabled) {
         SDL_RenderCopy(r, tex, nullptr, &dst);
         return;
     }
@@ -1814,7 +1855,7 @@ void drawSlantedBlade(SDL_Renderer* r, SDL_Texture* tex, int xTop, int y, int w,
     if (w <= 2 || h <= 2) return;
     int texW = 0, texH = 0;
     if (tex) SDL_QueryTexture(tex, nullptr, nullptr, &texW, &texH);
-    bool anim = (g_effectsMode > 0 && now > 0);
+    bool anim = (g_effectsMode > 0 && g_liveAnimeEnabled && now > 0);
     double ph = static_cast<double>(phaseMs) * 0.0019;
     double breath = anim ? std::sin(static_cast<double>(now) * 0.0019 + ph) : 0.0;
     double amp = (g_effectsMode == 1) ? 1.1 : 2.4;
@@ -2300,6 +2341,7 @@ void drawBatteryIcon(SDL_Renderer* r, int x, int y, int pct, bool charging, SDL_
     }
 }
 
+// Exact NX-Mod-Manager CapsuleHints rounded button pill!
 int drawSwitchBtnHintRight(SDL_Renderer* r,
                            TextRenderer& tr,
                            const char* btnGlyph,
@@ -2307,12 +2349,17 @@ int drawSwitchBtnHintRight(SDL_Renderer* r,
                            int rightX,
                            int centerY) {
     int lw = tr.measureWidth(tr.small(), label);
-    int labelX = rightX - lw;
-    tr.draw(tr.small(), label, labelX, centerY - 9, COL_TEXT_MUTED);
-    int cx = labelX - 16;
-    fillCircle(r, cx, centerY, 11, COL_TEXT);
+    int pillH = 34;
+    int pillW = 14 + 22 + 8 + lw + 14;
+    int pillX = rightX - pillW;
+    int pillY = centerY - pillH / 2;
+    fillRoundedRect(r, pillX, pillY, pillW, pillH, pillH / 2, COL_SURFACE);
+    strokeRoundedRect(r, pillX, pillY, pillW, pillH, pillH / 2, COL_BORDER);
+    int cx = pillX + 21;
+    fillCircle(r, cx, centerY, 10, COL_TEXT);
     tr.draw(tr.small(), btnGlyph, cx, centerY - 9, COL_SURFACE, 0, true);
-    return cx - 26;
+    tr.draw(tr.small(), label, cx + 16, centerY - 9, COL_TEXT);
+    return pillX - 8;
 }
 
 void drawBadge(SDL_Renderer* r,
@@ -2633,6 +2680,22 @@ public:
                 nextClockTick_ = now + 1000;
                 pollSwitchClock();
             }
+            if (config_.showMem && now >= nextMemTick_) {
+                nextMemTick_ = now + 1500;
+                pollSwitchMemory();
+            }
+
+            // Smooth NX-Mod-Manager GlobalHeader sliding navigation highlight pill (cubic-out glide!)
+            {
+                int navIdx = topIconIndexForTab(currentTab_);
+                double targetNavX = (navIdx >= 0) ? static_cast<double>(navIdx) * 52.0 : navPillX_;
+                if (g_effectsMode == 0) {
+                    navPillX_ = targetNavX;
+                } else {
+                    navPillX_ += (targetNavX - navPillX_) * 0.28;
+                    if (std::fabs(targetNavX - navPillX_) < 0.25) navPillX_ = targetNavX;
+                }
+            }
 
             // Smooth spring animation for hidden slide-out Menu drawer (supports Bubblegum "Chiclete" spring physics!)
             double menuTarget = menuOpen_ ? 1.0 : 0.0;
@@ -2832,6 +2895,7 @@ private:
             case AppTab::Updates:   return tr("Histórico de Versões", "Version History");
             case AppTab::WhatsNew:  return tr("Histórico de Versões", "Version History");
             case AppTab::Account:   return tr("Conta / Admin", "Account / Admin");
+            case AppTab::About:     return tr("Sobre o HajinTV", "About HajinTV");
         }
         return "";
     }
@@ -2869,6 +2933,7 @@ private:
         g_effectsMode    = std::clamp(config_.effectsMode, 0, 3);
         g_focusStyle     = std::clamp(config_.focusStyle, 0, 2);
         g_displayProfile = std::clamp(config_.displayProfile, 0, 3);
+        g_liveAnimeEnabled = config_.liveAnimeEnabled;
         applyThemePalette(config_.lightTheme);
         accent_ = SDL_Color{config_.accentR, config_.accentG, config_.accentB, 255};
         accentSoft_ = mixColor(COL_SURFACE, accent_, g_lightTheme ? 0.16 : 0.30);
@@ -2956,6 +3021,11 @@ private:
         config_.accentR = 127;
         config_.accentG = 168;
         config_.accentB = 248;
+        config_.showFps = true;
+        config_.showMem = false;
+        config_.showMenuHintCard = true;
+        config_.liveAnimeEnabled = true;
+        config_.catalogSortMode = 0;
         selectedPresetIdx_ = 0;
         designThemeCursor_ = 0;
         designSplashCursor_ = 0;
@@ -4369,7 +4439,8 @@ private:
             case AppTab::Feedback:
             case AppTab::Updates:
             case AppTab::WhatsNew:
-            case AppTab::Account:   return false;
+            case AppTab::Account:
+            case AppTab::About:     return false;
         }
         return false;
     }
@@ -5437,8 +5508,17 @@ private:
         setToast(std::string(tr("Link removido: ", "Link removed: ")) + chosen.name);
     }
 
-    void switchTab(AppTab newTab) {
+    void switchTab(AppTab newTab, bool pushHistory = true) {
         if (currentTab_ == newTab) return;
+        // Track real NX-Mod-Manager navigation back-stack when entering dedicated sub-pages
+        if (pushHistory && topIconIndexForTab(newTab) < 0) {
+            if (tabBackStack_.empty() || tabBackStack_.back() != currentTab_) {
+                tabBackStack_.push_back(currentTab_);
+                if (tabBackStack_.size() > 8) tabBackStack_.erase(tabBackStack_.begin());
+            }
+        } else if (topIconIndexForTab(newTab) >= 0) {
+            tabBackStack_.clear();
+        }
         // Stop live inline background playback & release ~6 MB video RAM/VRAM when leaving the Live tab
         if (currentTab_ == AppTab::Live && liveInlinePlaying_) {
             saveCurrentPlaybackProgress(false);
@@ -5517,21 +5597,550 @@ private:
         return -1;
     }
 
-    static constexpr int NUM_MENU_ITEMS = 10;
-    static AppTab menuItemTab(int idx) {
-        static constexpr AppTab tabs[NUM_MENU_ITEMS] = {
-            AppTab::Catalog,
-            AppTab::Live,
-            AppTab::Events,
-            AppTab::History,
-            AppTab::Lists,
-            AppTab::Visual,
-            AppTab::Updates,
-            AppTab::WhatsNew,
-            AppTab::Feedback,
-            AppTab::Account
-        };
-        return tabs[std::clamp(idx, 0, NUM_MENU_ITEMS - 1)];
+    void popTabBack() {
+        if (!tabBackStack_.empty()) {
+            AppTab prev = tabBackStack_.back();
+            tabBackStack_.pop_back();
+            switchTab(prev, false);
+        } else {
+            switchTab(AppTab::Catalog, false);
+        }
+    }
+
+    void triggerNavEdgeShake(int dir, Uint32 now) {
+        navShakeDir_ = (dir >= 0) ? 1 : -1;
+        navShakeStartTick_ = now;
+    }
+
+    // =========================================================================
+    // Exact TOM-BadEN/NX-Mod-Manager Nested ContextMenu Engine for HajinTV!
+    // Supports: Root Menu -> Nested Submenus, ON/OFF Switches, Radio Selectors,
+    // Live Value Badges, Description HintCard & Bubblegum Spring Physics!
+    // =========================================================================
+    void openContextMenu(Uint32 now, MenuPageId startPage = MenuPageId::Root) {
+        menuOpen_ = true;
+        menuFocusTick_ = now;
+        menuStack_.clear();
+        MenuStackEntry root;
+        root.page = startPage;
+        root.selectedIdx = 0;
+        root.scrollOffset = 0;
+        menuStack_.push_back(root);
+        menuSelectedIdx_ = 0;
+    }
+
+    void closeContextMenu() {
+        menuOpen_ = false;
+    }
+
+    MenuPageId activeMenuPage() const {
+        return menuStack_.empty() ? MenuPageId::Root : menuStack_.back().page;
+    }
+
+    int& activeMenuSelectedIdx() {
+        if (menuStack_.empty()) menuStack_.push_back(MenuStackEntry{MenuPageId::Root, 0, 0});
+        return menuStack_.back().selectedIdx;
+    }
+
+    int& activeMenuScrollOffset() {
+        if (menuStack_.empty()) menuStack_.push_back(MenuStackEntry{MenuPageId::Root, 0, 0});
+        return menuStack_.back().scrollOffset;
+    }
+
+    void pushMenuSubmenu(MenuPageId sub, Uint32 now) {
+        menuStack_.push_back(MenuStackEntry{sub, 0, 0});
+        menuSelectedIdx_ = 0;
+        menuFocusTick_ = now;
+    }
+
+    void popMenuLevel(Uint32 now) {
+        if (menuStack_.size() > 1) {
+            menuStack_.pop_back();
+            menuSelectedIdx_ = menuStack_.back().selectedIdx;
+            menuFocusTick_ = now;
+        } else {
+            closeContextMenu();
+        }
+    }
+
+    std::string menuPageTitle(MenuPageId page) const {
+        switch (page) {
+            case MenuPageId::Root:             return tr("Menu", "Menu");
+            case MenuPageId::ManageLists:      return tr("Gerenciar Listas", "Manage Sources");
+            case MenuPageId::SortCatalog:      return tr("Ordenação & Catálogo", "Sort & Catalog");
+            case MenuPageId::AccountCommunity: return tr("Conta & Comunidade", "Account & Admin");
+            case MenuPageId::BasicSettings:    return tr("Configurações Básicas", "Basic Settings");
+            case MenuPageId::ThemePicker:      return tr("Cor do Tema", "Theme Style");
+            case MenuPageId::LayoutPicker:     return tr("Layout do Catálogo", "Catalog Layout");
+            case MenuPageId::LangPicker:       return tr("Idioma", "Language");
+            case MenuPageId::AdvancedSettings: return tr("Configurações Avançadas", "Advanced Settings");
+            case MenuPageId::Utilities:        return tr("Utilitários", "Utilities");
+        }
+        return "Menu";
+    }
+
+    std::string menuPageGlyph(MenuPageId page) const {
+        switch (page) {
+            case MenuPageId::Root:             return "≡";
+            case MenuPageId::ManageLists:      return "CF";
+            case MenuPageId::SortCatalog:      return "⇅";
+            case MenuPageId::AccountCommunity: return "🛡";
+            case MenuPageId::BasicSettings:    return "⚙";
+            case MenuPageId::ThemePicker:      return "🎨";
+            case MenuPageId::LayoutPicker:     return "⊞";
+            case MenuPageId::LangPicker:       return "🌐";
+            case MenuPageId::AdvancedSettings: return "⚡";
+            case MenuPageId::Utilities:        return "🧰";
+        }
+        return "≡";
+    }
+
+    std::vector<ContextMenuRow> buildMenuRows(MenuPageId page) const {
+        std::vector<ContextMenuRow> rows;
+        const auto& curTheme = THEME_PRESETS[std::clamp(config_.themePreset, 0, NUM_THEME_PRESETS - 1)];
+        const auto& curLayout = UI_LAYOUTS[std::clamp(config_.uiLayout, 0, NUM_UI_LAYOUTS - 1)];
+
+        if (page == MenuPageId::Root) {
+            rows.push_back({101, MenuRowKind::Submenu, "CF",
+                tr("Gerenciar Listas & Fontes", "Manage Sources & Lists"),
+                tr("Configure links de Canais, Filmes e Séries:\n• Adicionar links M3U / Portal / Cartão SD\n• Recarregar catálogo e canais\n• Ir direto para Ao Vivo e Eventos",
+                   "Manage Channels, Movies & Series links:\n• Add M3U / Portal / SD Card sources\n• Reload catalog and channels\n• Jump to Live TV and Events"),
+                ">", false, true, MenuPageId::ManageLists});
+
+            rows.push_back({102, MenuRowKind::Submenu, "⇅",
+                tr("Ordenação & Catálogo", "Sort & Catalog"),
+                tr("Escolha como ordenar e filtrar filmes e séries:\n• Ordenar por Recentes / Padrão\n• Ordenar por Título (A–Z)\n• Ordenar por Melhores (Ranking ★)\n• Abrir Busca Global e Favoritos",
+                   "Choose how to sort and browse movies & series:\n• Sort by Recent / Default\n• Sort by Title (A-Z)\n• Sort by Top Rated (Ranking ★)\n• Open Global Search & Favorites"),
+                config_.catalogSortMode == 1 ? "A–Z" : (config_.catalogSortMode == 2 ? "★ Top" : tr("Padrão", "Default")),
+                false, true, MenuPageId::SortCatalog});
+
+            std::string userBadge = (loggedInUserIdx_ >= 0 && loggedInUserIdx_ < static_cast<int>(users_.size()))
+                ? ("@" + users_[loggedInUserIdx_].username)
+                : tr("Entrar", "Sign In");
+            rows.push_back({103, MenuRowKind::Submenu, "🛡",
+                tr("Conta, Feedback & Admin", "Account, Feedback & Admin"),
+                tr("Comunidade, comentários e moderação:\n• Login / Cadastro para comentar séries\n• Enviar melhorias e feedback\n• Painel Exclusivo de Administrador",
+                   "Community, comments and moderation:\n• Sign In / Sign Up to comment on series\n• Send improvements and feedback\n• Exclusive Administrator Panel"),
+                userBadge, false, true, MenuPageId::AccountCommunity});
+
+            rows.push_back({104, MenuRowKind::Submenu, "⚙",
+                tr("Configurações Básicas", "Basic Settings"),
+                tr("Ajuste aparência, cores e estilo do app:\n• 12 Temas (Neumórfico 3D, Matcha Aris, OLED...)\n• 9 Layouts Nano Banana do Catálogo\n• Cantos dos cards e Idioma",
+                   "Adjust appearance, colors and app style:\n• 12 Themes (3D Neumorphic, Matcha Aris, OLED...)\n• 9 Nano Banana Catalog Layouts\n• Card corners and Language"),
+                ">", false, true, MenuPageId::BasicSettings});
+
+            rows.push_back({105, MenuRowKind::Submenu, "⚡",
+                tr("Configurações Avançadas", "Advanced Settings"),
+                tr("Desempenho, telemetria Switch e efeitos:\n• Monitor de FPS e Memória (RAM)\n• Efeito Chiclete (Elástico)\n• Personagens Live-Anime 60 FPS\n• Cartão de Dicas e Tela de Abertura",
+                   "Performance, Switch telemetry and effects:\n• FPS & Memory (RAM) Monitor\n• Bubblegum Elastic Effects\n• 60 FPS Live-Anime Characters\n• Menu Hint Card & Splash Screen"),
+                ">", false, true, MenuPageId::AdvancedSettings});
+
+            rows.push_back({106, MenuRowKind::Submenu, "🧰",
+                tr("Utilitários", "Utilities"),
+                tr("Ferramentas rápidas para gerenciar dados locais:\n• Histórico Assistido (Onde Parei)\n• Procurar Atualizações OTA\n• Reparar Cache de Capas\n• Restaurar Configurações Padrão",
+                   "Quick utilities for local data management:\n• Watch History (Continue Watching)\n• Check OTA Updates\n• Repair Cover Cache\n• Reset Default Settings"),
+                ">", false, true, MenuPageId::Utilities});
+
+            rows.push_back({107, MenuRowKind::Action, "v",
+                tr("Versões Anteriores", "Version History"),
+                tr("Veja o histórico completo de versões do HajinTV,\nnovidades adicionadas, correções e instale\natualizações OTA direto pelo GitHub.",
+                   "View complete HajinTV version history,\nchangelogs, fixes and install OTA\nupdates directly from GitHub."),
+                updatePhase_ == UpdatePhase::UpdateAvailable ? tr("NOVO!", "NEW!") : ">",
+                false, true, MenuPageId::Root});
+
+            rows.push_back({108, MenuRowKind::Action, "i",
+                tr("Sobre o HajinTV", "About HajinTV"),
+                tr("Guia completo do aplicativo e ajuda rápida:\n• Introdução e Início Rápido\n• Como adicionar links e listas M3U\n• Comentários, Spoilers e Perguntas Frequentes",
+                   "Complete app guide and quick help:\n• Introduction & Quick Start\n• How to add M3U & Portal links\n• Comments, Spoilers & FAQ"),
+                ">", false, true, MenuPageId::Root});
+        } else if (page == MenuPageId::ManageLists) {
+            rows.push_back({201, MenuRowKind::Action, "CF",
+                tr("Configurar Links (Canais / Filmes)", "Configure Sources (Live / VOD)"),
+                tr("Abre a tela dedicada Configurar Listas para colar\nseu link de Canais, Filmes/Séries (.m3u, .m3u8,\nportal .txt/.json) ou escolher lista no Cartão SD.",
+                   "Open the dedicated Manage Sources screen to paste\nLive TV or Movie/Series links or pick an SD list."),
+                ">", false, true, MenuPageId::Root});
+            rows.push_back({202, MenuRowKind::Action, "↻",
+                tr("Recarregar Listas Agora", "Reload Sources Now"),
+                tr("Atualiza imediatamente os canais, filmes e séries\na partir das fontes salvas em Configurar Listas.",
+                   "Immediately reloads channels, movies and series\nfrom your saved sources."),
+                std::to_string(channels_.size()), false, true, MenuPageId::Root});
+            rows.push_back({203, MenuRowKind::Action, "TV",
+                tr("Ir para Canais Ao Vivo", "Open Live TV"),
+                tr("Abre o player de Canais Ao Vivo com guia EPG\ne troca rápida de canais.",
+                   "Open the Live TV player with EPG guide\nand quick channel zapping."),
+                ">", false, true, MenuPageId::Root});
+            rows.push_back({204, MenuRowKind::Action, "EV",
+                tr("Ir para Eventos & Esportes", "Open Events & Sports"),
+                tr("Mostra os jogos e eventos ao vivo detectados\nnas suas listas de canais.",
+                   "Show live sports and events detected\nin your channel playlists."),
+                ">", false, true, MenuPageId::Root});
+            rows.push_back({205, MenuRowKind::Action, "✕",
+                tr("Limpar Links Salvos", "Clear Saved Links"),
+                tr("Deixa os campos de Link de Canais e Link de\nFilmes/Séries novamente 100% em branco.",
+                   "Clears both Channels and Movies/Series source\nURLs back to blank."),
+                tr("Limpar", "Clear"), false, false, MenuPageId::Root});
+        } else if (page == MenuPageId::SortCatalog) {
+            rows.push_back({301, MenuRowKind::Radio, "★",
+                tr("Ordenar: Padrão / Recentes", "Sort: Default / Recent"),
+                tr("Exibe os filmes e séries na ordem original\ne destaques mais recentes do catálogo.",
+                   "Displays movies and series in default\nand most recent catalog order."),
+                "", config_.catalogSortMode == 0, true, MenuPageId::Root});
+            rows.push_back({302, MenuRowKind::Radio, "AZ",
+                tr("Ordenar: Título (A–Z)", "Sort: Title (A-Z)"),
+                tr("Organiza séries e filmes em ordem alfabética\npara localizar títulos rapidamente.",
+                   "Sorts series and movies alphabetically\nto locate titles quickly."),
+                "", config_.catalogSortMode == 1, true, MenuPageId::Root});
+            rows.push_back({303, MenuRowKind::Radio, "🏆",
+                tr("Ordenar: Melhores (Ranking ★)", "Sort: Top Rated (Ranking ★)"),
+                tr("Coloca as séries e filmes mais bem avaliados\ne favoritados no topo do catálogo.",
+                   "Brings highest rated and favorited series\nand movies to the top of the catalog."),
+                "", config_.catalogSortMode == 2, true, MenuPageId::Root});
+            rows.push_back({304, MenuRowKind::Action, "🔍",
+                tr("Abrir Busca Global", "Open Global Search"),
+                tr("Pesquise instantaneamente em Filmes, Séries,\nCanais, Eventos e Ranking de Melhores Séries.",
+                   "Instantly search Movies, Series, Live TV,\nEvents and Top Ranked Series."),
+                "[-]", false, true, MenuPageId::Root});
+            rows.push_back({305, MenuRowKind::Action, "♥",
+                tr("Meus Favoritos", "My Favorites"),
+                tr("Acesse rapidamente todas as séries, filmes\ne canais que você marcou com favorito.",
+                   "Quickly access all series, movies and\nchannels you have favorited."),
+                std::to_string(favorites_.size()), false, true, MenuPageId::Root});
+        } else if (page == MenuPageId::AccountCommunity) {
+            std::string accStatus = (loggedInUserIdx_ >= 0 && loggedInUserIdx_ < static_cast<int>(users_.size()))
+                ? ("@" + users_[loggedInUserIdx_].username)
+                : tr("Visitante", "Guest");
+            rows.push_back({401, MenuRowKind::Action, "👤",
+                tr("Minha Conta / Login", "My Account / Sign In"),
+                tr("Entre ou crie sua conta para comentar em séries,\nmarcar trechos com ||spoiler|| e enviar feedback.",
+                   "Sign in or register to post series comments,\nuse ||spoiler|| tags and submit feedback."),
+                accStatus, false, true, MenuPageId::Root});
+            rows.push_back({402, MenuRowKind::Action, "★",
+                tr("Melhorias & Feedback", "Improvements & Feedback"),
+                tr("Avalie o HajinTV de 1 a 5 estrelas e envie\nsugestões de melhorias ou relatos de bugs.",
+                   "Rate HajinTV from 1 to 5 stars and send\nimprovement ideas or bug reports."),
+                ">", false, true, MenuPageId::Root});
+            rows.push_back({403, MenuRowKind::Action, "🛡",
+                tr("Painel Administrador", "Administrator Panel"),
+                tr("Acesso exclusivo do administrador: fila de revisão\nde palavrões e denúncias, tags, avisos, suspensão\npor dias e banimento de comentários.",
+                   "Exclusive admin moderation queue: profanity &\nreports review, tags, warnings, timed mute\nand comment bans."),
+                "Admin", false, true, MenuPageId::Root});
+        } else if (page == MenuPageId::BasicSettings) {
+            rows.push_back({501, MenuRowKind::Action, "🎨",
+                tr("Tema & Cores Completo (HSV)", "Full Theme & Color Wheel"),
+                tr("Abre a tela completa Tema & Cores com roda HSV,\npré-visualização ao vivo e todos os controles.",
+                   "Opens the full Theme & Colors screen with\nHSV color wheel and live preview."),
+                ">", false, true, MenuPageId::Root});
+            rows.push_back({502, MenuRowKind::Submenu, "◐",
+                tr("Cor do Tema (12 Estilos)", "Theme Style (12 Presets)"),
+                tr("Troque o tema do app na hora sem reiniciar:\nNeumórfico 3D, Preto OLED, Matcha Aris,\nFuturista 3D, Vidro Aurora, Switch Branco e mais!",
+                   "Switch app theme instantly without restarting:\n3D Neumorphic, OLED Black, Matcha Aris,\nFuturistic 3D, Aurora Glass, Switch White & more!"),
+                isEn() ? curTheme.nameEn : curTheme.namePt, false, true, MenuPageId::ThemePicker});
+            rows.push_back({503, MenuRowKind::Submenu, "⊞",
+                tr("Layout do Catálogo (9 Artes)", "Catalog Layout (9 Styles)"),
+                tr("Escolha entre 9 layouts visuais exclusivos com\nartes Nano Banana (Vitrine 3D, Vision AnimeHub,\nSpatial Cinema, Lâminas Anime Slash e mais!).",
+                   "Choose from 9 bespoke Nano Banana layouts\n(3D Showcase, Vision AnimeHub, Spatial Cinema,\nAnime Slash Blades and more!)."),
+                isEn() ? curLayout.nameEn : curLayout.namePt, false, true, MenuPageId::LayoutPicker});
+            const char* cornerLblPt[3] = {"Suave", "Arredondado", "Ultra"};
+            const char* cornerLblEn[3] = {"Subtle", "Rounded", "Ultra"};
+            rows.push_back({504, MenuRowKind::Action, "▢",
+                tr("Cantos dos Cards", "Card Corners"),
+                tr("Alterna o arredondamento das bordas dos cards,\ncápsulas e botões entre Suave, Arredondado e Ultra.",
+                   "Cycles card and capsule corner roundness\nbetween Subtle, Rounded and Ultra."),
+                isEn() ? cornerLblEn[std::clamp(config_.cornerStyle, 0, 2)] : cornerLblPt[std::clamp(config_.cornerStyle, 0, 2)],
+                false, true, MenuPageId::Root});
+            rows.push_back({505, MenuRowKind::Submenu, "🌐",
+                tr("Idioma", "Language"),
+                tr("Altere o idioma da interface do aplicativo\nentre Português (BR) e English em tempo real.",
+                   "Change interface language between\nPortuguese (BR) and English live."),
+                isEn() ? "English" : "Português (BR)", false, true, MenuPageId::LangPicker});
+        } else if (page == MenuPageId::ThemePicker) {
+            for (int i = 0; i < NUM_THEME_PRESETS; ++i) {
+                const auto& pr = THEME_PRESETS[i];
+                rows.push_back({600 + i, MenuRowKind::Radio, pr.isLight ? "☀" : "☾",
+                    isEn() ? pr.nameEn : pr.namePt,
+                    std::string(isEn() ? pr.subEn : pr.subPt) +
+                        tr("\n• Aplicação instantânea a 60 FPS\n• Salvo automaticamente no cartão SD",
+                           "\n• Instant 60 FPS live apply\n• Automatically saved to SD card"),
+                    "", config_.themePreset == i, true, MenuPageId::Root});
+            }
+        } else if (page == MenuPageId::LayoutPicker) {
+            for (int i = 0; i < NUM_UI_LAYOUTS; ++i) {
+                const auto& ly = UI_LAYOUTS[i];
+                rows.push_back({700 + i, MenuRowKind::Radio, "⊞",
+                    isEn() ? ly.nameEn : ly.namePt,
+                    std::string(isEn() ? ly.subEn : ly.subPt) +
+                        tr("\n• Arte exclusiva Nano Banana no romfs/\n• Totalmente navegável com Joy-Con e Touch",
+                           "\n• Bespoke Nano Banana art in romfs/\n• Full Joy-Con and Touchscreen support"),
+                    "", config_.uiLayout == i, true, MenuPageId::Root});
+            }
+        } else if (page == MenuPageId::LangPicker) {
+            rows.push_back({750, MenuRowKind::Radio, "BR",
+                "Português (BR)",
+                tr("Usar interface completa em Português do Brasil.", "Use Brazilian Portuguese interface."),
+                "", !isEn(), true, MenuPageId::Root});
+            rows.push_back({751, MenuRowKind::Radio, "EN",
+                "English",
+                tr("Usar interface completa em Inglês.", "Use full English interface."),
+                "", isEn(), true, MenuPageId::Root});
+        } else if (page == MenuPageId::AdvancedSettings) {
+            rows.push_back({801, MenuRowKind::Switch, "FP",
+                tr("Monitor de FPS", "FPS Monitor"),
+                tr("Exibe a taxa de quadros real (FPS:60) na\ncápsula de status do topo direito.",
+                   "Shows real-time framerate (FPS:60) inside\nthe top-right status capsule."),
+                "", config_.showFps, true, MenuPageId::Root});
+            rows.push_back({802, MenuRowKind::Switch, "RM",
+                tr("Monitor de Memória (RAM)", "Memory Monitor (RAM)"),
+                tr("Exibe o uso real de memória RAM do Switch (MB)\nna cápsula de status do topo direito.",
+                   "Shows live Nintendo Switch RAM usage (MB)\ninside the top-right status capsule."),
+                "", config_.showMem, true, MenuPageId::Root});
+            rows.push_back({803, MenuRowKind::Switch, "🫧",
+                tr("Efeito Chiclete (Elástico)", "Bubblegum Elastic Effects"),
+                tr("Ativa física elástica de mola chiclete no Menu (X),\nnos cards da Vitrine 3D e no foco dos botões.",
+                   "Enables elastic spring-damper bubblegum physics\non the Menu (X), 3D Showcase and button focus."),
+                "", config_.effectsMode == 3, true, MenuPageId::Root});
+            rows.push_back({804, MenuRowKind::Switch, "✨",
+                tr("Personagens Live-Anime 60 FPS", "60 FPS Live-Anime Characters"),
+                tr("Mantém respiração suave, piscar natural dos olhos\ne balanço de cabelo em todos os personagens.",
+                   "Enables smooth breathing, eye blinking and gentle\nhair sway on all anime characters."),
+                "", config_.liveAnimeEnabled, true, MenuPageId::Root});
+            rows.push_back({805, MenuRowKind::Switch, "💬",
+                tr("Cartão de Dicas no Menu", "Menu Description Card"),
+                tr("Exibe o cartão explicativo flutuante à esquerda\ndo Menu (X) igual ao NX-Mod-Manager.",
+                   "Shows the floating description hint card to the\nleft of the Menu (X) just like NX-Mod-Manager."),
+                "", config_.showMenuHintCard, true, MenuPageId::Root});
+            const char* focPt[3] = {"Pulso", "Limpa", "3D"};
+            const char* focEn[3] = {"Pulse", "Clean", "3D"};
+            rows.push_back({806, MenuRowKind::Action, "◎",
+                tr("Brilho de Foco", "Focus Glow Style"),
+                tr("Altera o estilo do destaque ao navegar com\nJoy-Con entre Pulso Switch, Borda Limpa e Sombra 3D.",
+                   "Changes Joy-Con focus highlight between\nSwitch Pulse, Clean Border and 3D Shadow."),
+                isEn() ? focEn[std::clamp(config_.focusStyle, 0, 2)] : focPt[std::clamp(config_.focusStyle, 0, 2)],
+                false, true, MenuPageId::Root});
+            rows.push_back({807, MenuRowKind::Action, "★",
+                tr("Tela de Abertura (Welcome)", "Splash Screen (Welcome)"),
+                tr("Alterna entre a abertura Neumórfica Clean (#0) e\nas 9 aberturas Anime Nano Banana (#1 a #9).",
+                   "Cycles between Clean Neumorphic Splash (#0)\nand 9 Nano Banana Anime Splashes (#1 to #9)."),
+                "#" + std::to_string(std::clamp(config_.splashStyle, 0, 9)), false, true, MenuPageId::Root});
+        } else if (page == MenuPageId::Utilities) {
+            rows.push_back({901, MenuRowKind::Action, "H",
+                tr("Ver Histórico Assistido", "View Watch History"),
+                tr("Abre sua lista completa de filmes e séries\njá assistidos e exatamente onde você parou.",
+                   "Opens your full list of watched movies and\nseries with exact resume timestamps."),
+                std::to_string(history_.size()), false, true, MenuPageId::Root});
+            rows.push_back({902, MenuRowKind::Action, "⬆",
+                tr("Procurar Atualização (OTA)", "Check for Updates (OTA)"),
+                tr("Verifica agora se há uma nova versão do\nHajinTV.nro publicada no GitHub Releases.",
+                   "Checks GitHub Releases now for a newer\nHajinTV.nro update."),
+                updatePhase_ == UpdatePhase::UpdateAvailable ? tr("Disponível", "Available") : "v5.0.0",
+                false, true, MenuPageId::Root});
+            rows.push_back({903, MenuRowKind::Action, "🖼",
+                tr("Limpar Cache de Capas", "Clear Cover Cache"),
+                tr("Libera a memória de miniaturas e recarrega capas\nde filmes e séries limpas sob demanda.",
+                   "Frees thumbnail memory and reloads fresh movie\nand series posters on demand."),
+                tr("Reparar", "Repair"), false, true, MenuPageId::Root});
+            rows.push_back({904, MenuRowKind::Action, "🗑",
+                tr("Limpar Histórico Assistido", "Clear Watch History"),
+                tr("Remove todos os itens salvos na faixa 'Onde Parei'\ne no histórico local do Switch.",
+                   "Clears all saved items from Continue Watching\nand local watch history."),
+                tr("Limpar", "Clear"), false, false, MenuPageId::Root});
+            rows.push_back({905, MenuRowKind::Action, "↺",
+                tr("Restaurar Padrões do App", "Reset App Defaults"),
+                tr("Restaura Tema Neumórfico 3D, Efeito Chiclete,\nLive-Anime 60 FPS e todas as opções padrão.",
+                   "Restores 3D Neumorphic Theme, Bubblegum Effects,\n60 FPS Live-Anime and default settings."),
+                tr("Padrão", "Reset"), false, false, MenuPageId::Root});
+        }
+        return rows;
+    }
+
+    void executeContextMenuRow(const ContextMenuRow& row, Uint32 now) {
+        if (row.kind == MenuRowKind::Submenu) {
+            pushMenuSubmenu(row.targetSubmenu, now);
+            return;
+        }
+        // Theme Picker (600..611) — stays open & applies live!
+        if (row.id >= 600 && row.id < 600 + NUM_THEME_PRESETS) {
+            setThemePreset(row.id - 600);
+            return;
+        }
+        // Layout Picker (700..708) — stays open & applies live!
+        if (row.id >= 700 && row.id < 700 + NUM_UI_LAYOUTS) {
+            setUiLayout(row.id - 700);
+            return;
+        }
+        switch (row.id) {
+            // Root direct actions
+            case 107:
+                closeContextMenu();
+                switchTab(AppTab::WhatsNew);
+                break;
+            case 108:
+                closeContextMenu();
+                switchTab(AppTab::About);
+                break;
+            // Manage Lists
+            case 201:
+                closeContextMenu();
+                switchTab(AppTab::Lists);
+                break;
+            case 202:
+                closeContextMenu();
+                refreshAllPlaylists();
+                if (!config_.channelsSourceUrl.empty() || !config_.vodSourceUrl.empty()) {
+                    startLoadingConfiguredSources();
+                } else {
+                    setToast(tr("Nenhum link salvo. Abra Configurar Listas para colar seu link!",
+                                "No saved links. Open Manage Sources to paste your link!"), 2600);
+                }
+                break;
+            case 203:
+                closeContextMenu();
+                switchTab(AppTab::Live);
+                break;
+            case 204:
+                closeContextMenu();
+                switchTab(AppTab::Events);
+                break;
+            case 205:
+                config_.channelsSourceUrl.clear();
+                config_.vodSourceUrl.clear();
+                hajin::saveConfig(config_);
+                setToast(tr("Links limpos! Os campos agora estão em branco.", "Links cleared! Fields are now blank."), 2200);
+                break;
+            // Sort & Catalog
+            case 301:
+            case 302:
+            case 303:
+                config_.catalogSortMode = row.id - 301;
+                hajin::saveConfig(config_);
+                if (config_.catalogSortMode == 1) {
+                    std::sort(allSeries_.begin(), allSeries_.end(), [](const SeriesGroup& a, const SeriesGroup& b) {
+                        return hajin::toLowerAscii(a.name) < hajin::toLowerAscii(b.name);
+                    });
+                } else if (config_.catalogSortMode == 2) {
+                    std::sort(allSeries_.begin(), allSeries_.end(), [](const SeriesGroup& a, const SeriesGroup& b) {
+                        return a.baseRating > b.baseRating;
+                    });
+                }
+                catalogStatsDirty_ = true;
+                rebuildCatalogStatsAndTrending();
+                setToast(config_.catalogSortMode == 1 ? tr("Ordenação: Título (A–Z)", "Sort: Title (A-Z)")
+                       : (config_.catalogSortMode == 2 ? tr("Ordenação: Melhores (Ranking ★)", "Sort: Top Rated (Ranking ★)")
+                                                       : tr("Ordenação: Padrão / Recentes", "Sort: Default / Recent")), 2000);
+                break;
+            case 304:
+                closeContextMenu();
+                switchTab(AppTab::Search);
+                break;
+            case 305:
+                closeContextMenu();
+                switchTab(AppTab::Favorites);
+                break;
+            // Account & Community
+            case 401:
+                closeContextMenu();
+                switchTab(AppTab::Account);
+                break;
+            case 402:
+                closeContextMenu();
+                switchTab(AppTab::Feedback);
+                break;
+            case 403:
+                closeContextMenu();
+                switchTab(AppTab::Account);
+                if (loggedInUserIdx_ < 0 || loggedInUserIdx_ >= static_cast<int>(users_.size()) ||
+                    !users_[loggedInUserIdx_].isAdmin) {
+                    openAuthModal(2);
+                }
+                break;
+            // Basic Settings
+            case 501:
+                closeContextMenu();
+                switchTab(AppTab::Visual);
+                break;
+            case 504:
+                setCornerStyle((config_.cornerStyle + 1) % 3);
+                break;
+            // Language Picker
+            case 750:
+                config_.language = "pt-BR";
+                hajin::saveConfig(config_);
+                text_.clearCache();
+                setToast("Idioma alterado para Português (BR)!", 2000);
+                break;
+            case 751:
+                config_.language = "en";
+                hajin::saveConfig(config_);
+                text_.clearCache();
+                setToast("Language switched to English!", 2000);
+                break;
+            // Advanced Settings Switches & Cycles
+            case 801:
+                config_.showFps = !config_.showFps;
+                hajin::saveConfig(config_);
+                setToast(config_.showFps ? tr("Monitor de FPS: Ligado", "FPS Monitor: On")
+                                         : tr("Monitor de FPS: Desligado", "FPS Monitor: Off"), 1800);
+                break;
+            case 802:
+                config_.showMem = !config_.showMem;
+                if (config_.showMem) pollSwitchMemory();
+                hajin::saveConfig(config_);
+                setToast(config_.showMem ? tr("Monitor de Memória (RAM): Ligado", "Memory Monitor (RAM): On")
+                                         : tr("Monitor de Memória (RAM): Desligado", "Memory Monitor (RAM): Off"), 1800);
+                break;
+            case 803:
+                setEffectsMode(config_.effectsMode == 3 ? 1 : 3);
+                break;
+            case 804:
+                config_.liveAnimeEnabled = !config_.liveAnimeEnabled;
+                g_liveAnimeEnabled = config_.liveAnimeEnabled;
+                hajin::saveConfig(config_);
+                setToast(config_.liveAnimeEnabled ? tr("Live-Anime 60 FPS: Ligado", "60 FPS Live-Anime: On")
+                                                  : tr("Live-Anime 60 FPS: Desligado", "60 FPS Live-Anime: Off"), 1800);
+                break;
+            case 805:
+                config_.showMenuHintCard = !config_.showMenuHintCard;
+                hajin::saveConfig(config_);
+                setToast(config_.showMenuHintCard ? tr("Cartão de Dicas: Ligado", "Hint Card: On")
+                                                  : tr("Cartão de Dicas: Desligado", "Hint Card: Off"), 1800);
+                break;
+            case 806:
+                setFocusStyle((config_.focusStyle + 1) % 3);
+                break;
+            case 807:
+                config_.splashStyle = (config_.splashStyle + 1) % 10;
+                hajin::saveConfig(config_);
+                setToast(std::string(tr("Tela de Abertura: #", "Splash Screen: #")) + std::to_string(config_.splashStyle), 1800);
+                break;
+            // Utilities
+            case 901:
+                closeContextMenu();
+                switchTab(AppTab::History);
+                break;
+            case 902:
+                closeContextMenu();
+                switchTab(AppTab::WhatsNew);
+                if (updatePhase_ != UpdatePhase::Checking && updatePhase_ != UpdatePhase::Downloading) {
+                    startUpdateCheck(true);
+                }
+                break;
+            case 903:
+                text_.clearCache();
+                releaseLayoutAssets();
+                if (config_.uiLayout > 0) ensureLayoutAssetsLoaded();
+                setToast(tr("Cache de interface e capas atualizado!", "UI & cover cache refreshed!"), 2200);
+                break;
+            case 904:
+                history_.clear();
+                hajin::saveWatchHistory(history_);
+                rebuildHistoryLookup();
+                setToast(tr("Histórico assistido limpo com sucesso!", "Watch history cleared!"), 2200);
+                break;
+            case 905:
+                resetDesignDefaults();
+                break;
+            default:
+                break;
+        }
     }
 
     // =========================================================================
@@ -6069,49 +6678,66 @@ private:
             return false;
         }
 
-        // Hidden Animated Slide-Out Menu Drawer (toggled with [X] — exact match to reference videos!)
+        // Exact NX-Mod-Manager Nested Slide-Out ContextMenu Drawer (toggled with [X])
         if (menuOpen_) {
-            if ((kDown & HidNpadButton_X) || (kDown & HidNpadButton_B)) {
-                menuOpen_ = false;
+            if (kDown & HidNpadButton_X) {
+                closeContextMenu();
                 return true;
             }
-            if (kDir & HidNpadButton_AnyUp) {
-                menuSelectedIdx_ = (menuSelectedIdx_ + NUM_MENU_ITEMS - 1) % NUM_MENU_ITEMS;
-                menuFocusTick_ = now;
-            } else if (kDir & HidNpadButton_AnyDown) {
-                menuSelectedIdx_ = (menuSelectedIdx_ + 1) % NUM_MENU_ITEMS;
-                menuFocusTick_ = now;
-            } else if (kDown & HidNpadButton_A) {
-                menuOpen_ = false;
-                switchTab(menuItemTab(menuSelectedIdx_));
+            if (kDown & HidNpadButton_B) {
+                popMenuLevel(now);
+                return true;
+            }
+            auto rows = buildMenuRows(activeMenuPage());
+            int cnt = static_cast<int>(rows.size());
+            int& selIdx = activeMenuSelectedIdx();
+            int& scrOff = activeMenuScrollOffset();
+            if (cnt > 0) {
+                selIdx = std::clamp(selIdx, 0, cnt - 1);
+                constexpr int maxVis = 7;
+                if (kDir & HidNpadButton_AnyUp) {
+                    selIdx = (selIdx + cnt - 1) % cnt;
+                    menuSelectedIdx_ = selIdx;
+                    menuFocusTick_ = now;
+                } else if (kDir & HidNpadButton_AnyDown) {
+                    selIdx = (selIdx + 1) % cnt;
+                    menuSelectedIdx_ = selIdx;
+                    menuFocusTick_ = now;
+                } else if (kDown & HidNpadButton_A) {
+                    executeContextMenuRow(rows[selIdx], now);
+                    return true;
+                }
+                if (selIdx < scrOff) scrOff = selIdx;
+                if (selIdx >= scrOff + maxVis) scrOff = selIdx - maxVis + 1;
+                if (scrOff < 0) scrOff = 0;
             }
             return true;
         }
 
         if (kDown & HidNpadButton_X) {
-            menuOpen_ = true;
-            menuFocusTick_ = now;
-            // Pre-select the item matching currentTab_ when opening Menu
-            for (int i = 0; i < NUM_MENU_ITEMS; ++i) {
-                if (menuItemTab(i) == currentTab_) {
-                    menuSelectedIdx_ = i;
-                    break;
-                }
-            }
+            openContextMenu(now, MenuPageId::Root);
             return true;
         }
 
-        // L / R cycles the 5 main circular icon tabs cleanly
+        // L / R glides the NX-Mod-Manager GlobalHeader Navigation Capsule cleanly across the 5 main tabs
         if (kDown & HidNpadButton_L) {
             int cur = topIconIndexForTab(currentTab_);
-            int next = (cur < 0) ? 0 : ((cur + NUM_TOP_ICONS - 1) % NUM_TOP_ICONS);
-            switchTab(topIconTab(next));
+            if (cur == 0) {
+                triggerNavEdgeShake(-1, now);
+            } else {
+                int next = (cur < 0) ? 0 : (cur - 1);
+                switchTab(topIconTab(next));
+            }
             return true;
         }
         if (kDown & HidNpadButton_R) {
             int cur = topIconIndexForTab(currentTab_);
-            int next = (cur < 0) ? 0 : ((cur + 1) % NUM_TOP_ICONS);
-            switchTab(topIconTab(next));
+            if (cur == NUM_TOP_ICONS - 1) {
+                triggerNavEdgeShake(1, now);
+            } else {
+                int next = (cur < 0) ? 0 : (cur + 1);
+                switchTab(topIconTab(next));
+            }
             return true;
         }
 
@@ -6248,10 +6874,25 @@ private:
             return true;
         }
 
+        // Dedicated About / Help Tab (exact NX-Mod-Manager Help 2-pane layout!)
+        if (currentTab_ == AppTab::About) {
+            if (kDown & HidNpadButton_B) {
+                popTabBack();
+                return true;
+            }
+            constexpr int numTopics = 6;
+            if (kDir & HidNpadButton_AnyUp) {
+                aboutSelectedIdx_ = (aboutSelectedIdx_ + numTopics - 1) % numTopics;
+            } else if (kDir & HidNpadButton_AnyDown) {
+                aboutSelectedIdx_ = (aboutSelectedIdx_ + 1) % numTopics;
+            }
+            return true;
+        }
+
         // Unified Version History & OTA Updates Tab (EXACT match to reference video!)
         if (currentTab_ == AppTab::Updates || currentTab_ == AppTab::WhatsNew) {
             if (kDown & HidNpadButton_B) {
-                switchTab(AppTab::Catalog);
+                popTabBack();
                 return true;
             }
             int cnt = static_cast<int>(releaseHistory_.size());
@@ -7072,7 +7713,7 @@ private:
             catalogFocusTick_ = tabAnimStartTick_;
         } else if (currentTab_ == AppTab::Lists) {
             if (kDown & HidNpadButton_B) {
-                switchTab(AppTab::Catalog);
+                popTabBack();
                 return true;
             }
             constexpr int numActions = 8;
@@ -7922,26 +8563,33 @@ private:
 
         if (isMotion) return;
 
-        // Touch handling when Hidden Slide-Out Menu Drawer is open
+        // Touch handling when Nested NX-Mod-Manager ContextMenu Drawer is open
         if (menuOpen_) {
-            const int drawerW = 420;
+            const int drawerW = 468;
             const int drawerX = SCREEN_W - drawerW;
             if (tx < drawerX) {
-                menuOpen_ = false;
+                closeContextMenu();
                 return;
             }
-            // Drawer back button at bottom-right
-            if (ty >= 640 && tx >= SCREEN_W - 120) {
-                menuOpen_ = false;
+            // Drawer bottom-right "(B) Voltar" capsule pill
+            if (ty >= 642 && tx >= SCREEN_W - 180) {
+                popMenuLevel(now);
                 return;
             }
-            // 10 menu rows (y = 80 + i * 54, h = 47)
-            for (int i = 0; i < NUM_MENU_ITEMS; ++i) {
-                int ry = 80 + i * 54;
-                if (ty >= ry && ty <= ry + 47) {
-                    menuSelectedIdx_ = i;
-                    menuOpen_ = false;
-                    switchTab(menuItemTab(i));
+            auto rows = buildMenuRows(activeMenuPage());
+            int cnt = static_cast<int>(rows.size());
+            int& selIdx = activeMenuSelectedIdx();
+            int& scrOff = activeMenuScrollOffset();
+            constexpr int maxVis = 7;
+            for (int vi = 0; vi < maxVis; ++vi) {
+                int idx = scrOff + vi;
+                if (idx >= cnt) break;
+                int ry = 88 + vi * 74;
+                if (ty >= ry && ty <= ry + 68) {
+                    selIdx = idx;
+                    menuSelectedIdx_ = idx;
+                    menuFocusTick_ = now;
+                    executeContextMenuRow(rows[idx], now);
                     return;
                 }
             }
@@ -7950,39 +8598,53 @@ private:
 
         bool isDedicatedSwitchScreen = (currentTab_ == AppTab::Updates ||
                                         currentTab_ == AppTab::WhatsNew ||
-                                        currentTab_ == AppTab::Lists);
+                                        currentTab_ == AppTab::Lists ||
+                                        currentTab_ == AppTab::About);
 
-        // Bottom bar Switch button glyph shortcuts: (X) Menu & (-) Buscar (skip on dedicated Switch screens with "(B) Voltar"!)
-        if (!isDedicatedSwitchScreen && ty >= SCREEN_H - 46 && currentTab_ != AppTab::Live) {
+        // Bottom bar Switch CapsuleHints shortcuts: (X) Menu & (-) Buscar
+        if (!isDedicatedSwitchScreen && ty >= SCREEN_H - 50 && currentTab_ != AppTab::Live) {
             if (tx >= 1140) {
-                menuOpen_ = true;
-                menuFocusTick_ = now;
+                openContextMenu(now, MenuPageId::Root);
                 return;
             }
-            if (tx >= 990 && tx < 1140) {
+            if (tx >= 980 && tx < 1140) {
                 triggerSearchKeyboard();
                 return;
             }
         }
 
-        // Switch OS Minimalist Top Bar: 5 circular icons on left (only when standard top bar is visible!) + right status pill -> Menu
-        if (ty >= 6 && ty <= 66) {
+        // NX-Mod-Manager GlobalHeader Navigation Capsule: 5 icons inside left capsule + right status capsule -> Menu
+        if (ty >= 8 && ty <= 68) {
             if (!isDedicatedSwitchScreen) {
                 for (int i = 0; i < NUM_TOP_ICONS; ++i) {
-                    int icx = 46 + i * 52;
-                    int icy = 36;
+                    int icx = 80 + i * 52;
+                    int icy = 37;
                     if ((tx - icx) * (tx - icx) + (ty - icy) * (ty - icy) <= 24 * 24) {
                         switchTab(topIconTab(i));
                         return;
                     }
                 }
             }
-            // Tapping right status area opens hidden Menu
-            if (tx >= 960) {
-                menuOpen_ = true;
-                menuFocusTick_ = now;
+            // Tapping right Status Capsule opens ContextMenu (X)
+            if (tx >= 920) {
+                openContextMenu(now, MenuPageId::Root);
                 return;
             }
+        }
+
+        if (currentTab_ == AppTab::About) {
+            // Left 6 Topic Pills (x: 28..312, y: 92..572)
+            if (tx >= 24 && tx <= 318 && ty >= 88 && ty <= 576) {
+                int idx = (ty - 92) / 78;
+                if (idx >= 0 && idx < 6) aboutSelectedIdx_ = idx;
+                return;
+            }
+            // Bottom-Right "(B) Voltar" pill
+            if (tx >= 1090 && tx <= 1260 && ty >= 648 && ty <= 708) {
+                popTabBack();
+                return;
+            }
+            return;
         }
 
         // Guest Account / Admin Login touchscreen buttons
@@ -8018,7 +8680,7 @@ private:
             }
             // Bottom-Right "(B) Voltar" button (x: 1090..1256, y: 652..704)
             if (tx >= 1090 && tx <= 1260 && ty >= 648 && ty <= 708) {
-                switchTab(AppTab::Catalog);
+                popTabBack();
                 return;
             }
             return;
@@ -8864,6 +9526,71 @@ private:
         }
     }
 
+    // Shared NX-Mod-Manager GlobalHeader Right Floating Status Capsule!
+    // Renders optional FPS, optional Switch RAM (MB), Real Switch Clock, Real Wi-Fi/X & Real Battery % inside ONE sleek capsule!
+    void renderGlobalStatusCapsule(int rightEdgeX, int centerY) {
+        std::string batStr = std::to_string(batteryPct_) + "%";
+        std::string clkStr = switchClockStr_.empty()
+            ? formatClockHHMM(static_cast<int64_t>(std::time(nullptr)))
+            : switchClockStr_;
+        std::string fpsStr = "FPS:" + std::to_string(fpsDisplay_);
+        std::string memStr = (memTotalMB_ > 0)
+            ? (std::to_string(memUsedMB_) + "/" + std::to_string(memTotalMB_) + "M")
+            : (std::to_string(memUsedMB_) + "MB");
+
+        int batW = text_.measureWidth(text_.small(), batStr);
+        int clkW = text_.measureWidth(text_.small(), clkStr);
+        int fpsW = config_.showFps ? (text_.measureWidth(text_.small(), fpsStr) + 16) : 0;
+        int memW = config_.showMem ? (text_.measureWidth(text_.small(), memStr) + 16) : 0;
+
+        int statH = 46;
+        int statW = 20 + fpsW + memW + clkW + 18 + 30 + 10 + batW + 10 + 30 + 18;
+        int statX = rightEdgeX - statW;
+        int statY = centerY - statH / 2;
+
+        drawSoftCardShadow(renderer_, statX, statY, statW, statH, statH / 2);
+        fillRoundedRect(renderer_, statX, statY, statW, statH, statH / 2, COL_SURFACE);
+        strokeRoundedRect(renderer_, statX, statY, statW, statH, statH / 2, COL_BORDER);
+
+        int rx = rightEdgeX - 18;
+        rx -= 30;
+        drawBatteryIcon(renderer_, rx, centerY - 7, batteryPct_, batteryCharging_, COL_TEXT);
+        rx -= (batW + 10);
+        text_.draw(text_.small(), batStr, rx, centerY - 9, batteryCharging_ ? COL_GREEN : COL_TEXT);
+        rx -= 34;
+        drawWifiIcon(renderer_, rx + 8, centerY - 1, netConnected_, netWifiStrength_,
+                     netIsEthernet_ ? accent_ : COL_TEXT, COL_TEXT_MUTED);
+        rx -= (clkW + 16);
+        text_.draw(text_.small(), clkStr, rx, centerY - 9, COL_TEXT);
+        if (config_.showMem) {
+            rx -= memW;
+            text_.draw(text_.small(), memStr, rx, centerY - 9, accentBright_);
+        }
+        if (config_.showFps) {
+            rx -= fpsW;
+            SDL_Color fpsCol = (fpsDisplay_ >= 55) ? COL_TEXT_DIM : (fpsDisplay_ >= 30 ? COL_GOLD : COL_LIVE_RED);
+            text_.draw(text_.small(), fpsStr, rx, centerY - 9, fpsCol);
+        }
+    }
+
+    // Shared NX-Mod-Manager GlobalHeader Floating Title Capsule (for dedicated sub-pages like Version History, Lists & About!)
+    void renderDedicatedTitleCapsule(const char* glyph, const std::string& title, const std::string& subtitle = "") {
+        int tw = text_.measureWidth(text_.heading(), title);
+        int sw = subtitle.empty() ? 0 : (text_.measureWidth(text_.small(), subtitle) + 14);
+        int capX = 24, capY = 14, capH = 46;
+        int capW = 16 + 30 + 12 + tw + sw + 22;
+        drawSoftCardShadow(renderer_, capX, capY, capW, capH, capH / 2);
+        fillRoundedRect(renderer_, capX, capY, capW, capH, capH / 2, COL_SURFACE);
+        strokeRoundedRect(renderer_, capX, capY, capW, capH, capH / 2, COL_BORDER);
+        fillCircle(renderer_, capX + 26, capY + capH / 2, 14, COL_TEXT);
+        text_.draw(text_.small(), glyph, capX + 26, capY + capH / 2 - 9, COL_SURFACE, 0, true);
+        text_.draw(text_.heading(), title, capX + 48, capY + 11, COL_TEXT);
+        if (!subtitle.empty()) {
+            text_.draw(text_.small(), subtitle, capX + 48 + tw + 12, capY + 15, COL_TEXT_DIM);
+        }
+    }
+
+    // Exact NX-Mod-Manager GlobalHeader: Floating Navigation Capsule [L ••• R] + Title Capsule + Status Capsule!
     void renderTopBar(Uint32 now) {
         if (g_themePreset == 8) {
             fillRect(renderer_, 0, 0, SCREEN_W, 74, SDL_Color{255, 255, 255, 168});
@@ -8876,35 +9603,42 @@ private:
         }
         fillRect(renderer_, 0, 73, SCREEN_W, 1, COL_BORDER);
 
-        double tabPulse = uiPulse(now, 260.0);
+        // Edge bounce shake offset (identical to GlobalHeader::shakeNavigationHighlight!)
+        int shakePx = 0;
+        if (navShakeStartTick_ > 0 && now >= navShakeStartTick_ && (now - navShakeStartTick_) < 260) {
+            double p = static_cast<double>(now - navShakeStartTick_) / 260.0;
+            shakePx = static_cast<int>(std::round(std::sin(p * PI * 3.0) * (1.0 - p) * 10.0 * navShakeDir_));
+        }
 
-        // LEFT: 5 Floating Switch OS circular icon buttons (Nano Banana Design #1!)
+        // LEFT: NX-Mod-Manager Floating Navigation Capsule ([L]  [Icon1..Icon5 with sliding highlight]  [R])
+        const int navCapX = 20, navCapY = 13, navCapH = 48;
+        const int navCapW = 336;
+        drawSoftCardShadow(renderer_, navCapX, navCapY, navCapW, navCapH, navCapH / 2);
+        fillRoundedRect(renderer_, navCapX, navCapY, navCapW, navCapH, navCapH / 2, COL_SURFACE);
+        strokeRoundedRect(renderer_, navCapX, navCapY, navCapW, navCapH, navCapH / 2, COL_BORDER);
+
+        // Left [L] & Right [R] bumper hint labels inside the Navigation Capsule
+        fillRoundedRect(renderer_, navCapX + 10, navCapY + 13, 24, 22, 7, COL_PANEL);
+        text_.draw(text_.small(), "L", navCapX + 22, navCapY + 15, COL_TEXT_MUTED, 0, true);
+        fillRoundedRect(renderer_, navCapX + navCapW - 34, navCapY + 13, 24, 22, 7, COL_PANEL);
+        text_.draw(text_.small(), "R", navCapX + navCapW - 22, navCapY + 15, COL_TEXT_MUTED, 0, true);
+
+        // Animated sliding highlight pill inside the Navigation Capsule (cubicOut glide + edge shake!)
+        int activeNavIdx = topIconIndexForTab(currentTab_);
+        if (activeNavIdx >= 0) {
+            int hlX = 56 + static_cast<int>(std::round(navPillX_)) + shakePx;
+            int hlY = navCapY + 4;
+            int hlW = 48, hlH = 40;
+            fillRoundedRect(renderer_, hlX, hlY, hlW, hlH, hlH / 2, accent_);
+            strokeRoundedRect(renderer_, hlX, hlY, hlW, hlH, hlH / 2, accentBright_);
+        }
+
+        // 5 Main Page Icons aligned inside the Navigation Capsule (centers at 80 + i * 52)
         for (int i = 0; i < NUM_TOP_ICONS; ++i) {
             AppTab t = topIconTab(i);
             bool active = (currentTab_ == t);
-            int cx = 46 + i * 52;
-            int cy = 36;
-
-            if (active) {
-                if (g_themePreset == 0) {
-                    drawNeuCircleRaised(renderer_, cx, cy, 20, accent_);
-                } else {
-                    Uint8 auraA = static_cast<Uint8>(42 + tabPulse * 46);
-                    fillCircle(renderer_, cx, cy, 24, SDL_Color{accent_.r, accent_.g, accent_.b, auraA});
-                    fillCircle(renderer_, cx, cy, 20, accent_);
-                }
-            } else {
-                if (g_themePreset == 0) {
-                    drawNeuCircleRaised(renderer_, cx, cy, 19, COL_SURFACE);
-                } else {
-                    if (g_effectsMode > 0 && g_lightTheme) {
-                        fillCircle(renderer_, cx + 1, cy + 3, 19, SDL_Color{0, 0, 0, 14});
-                    }
-                    fillCircle(renderer_, cx, cy, 19, COL_SURFACE);
-                    strokeCircle(renderer_, cx, cy, 19, 1, COL_BORDER);
-                }
-            }
-
+            int cx = 80 + i * 52;
+            int cy = 37;
             SDL_Color icCol = active ? COL_WHITE : COL_TEXT_MUTED;
             if (i == 0) drawGridIcon(renderer_, cx, cy, icCol);
             else if (i == 1) drawTvIcon(renderer_, cx, cy, icCol);
@@ -8913,65 +9647,45 @@ private:
             else drawSearchIcon(renderer_, cx - 2, cy - 2, 6, icCol);
         }
 
-        // CENTER-LEFT: Floating White Rounded Brand + Active Section Pill (Nano Banana Design #2!)
+        // CENTER-LEFT: Floating Title Capsule ("| HAJINTV • <Aba Atual>")
         std::string curSec = tabLabel(currentTab_);
         int wHajin = text_.measureWidth(text_.heading(), "HAJIN");
         int wTv = text_.measureWidth(text_.heading(), "TV");
         int wSec = text_.measureWidth(text_.small(), curSec);
-        int brandPillX = 310;
-        int brandPillW = 34 + wHajin + wTv + 26 + wSec + 28;
-        drawSoftCardShadow(renderer_, brandPillX, 15, brandPillW, 42, 21);
-        fillRoundedRect(renderer_, brandPillX, 15, brandPillW, 42, 21, COL_SURFACE);
-        strokeRoundedRect(renderer_, brandPillX, 15, brandPillW, 42, 21, COL_BORDER);
+        int brandPillX = navCapX + navCapW + 12;
+        int brandPillW = 30 + wHajin + wTv + 24 + wSec + 22;
+        drawSoftCardShadow(renderer_, brandPillX, 14, brandPillW, 46, 23);
+        fillRoundedRect(renderer_, brandPillX, 14, brandPillW, 46, 23, COL_SURFACE);
+        strokeRoundedRect(renderer_, brandPillX, 14, brandPillW, 46, 23, COL_BORDER);
 
-        fillRoundedRect(renderer_, brandPillX + 14, 24, 5, 24, 2, accent_);
-        text_.draw(text_.heading(), "HAJIN", brandPillX + 26, 23, COL_TEXT);
-        text_.draw(text_.heading(), "TV", brandPillX + 28 + wHajin, 23, accent_);
-        int dotX = brandPillX + 28 + wHajin + wTv + 12;
-        fillCircle(renderer_, dotX, 36, 3, accent_);
-        text_.draw(text_.small(), curSec, dotX + 10, 27, accentBright_);
+        fillRoundedRect(renderer_, brandPillX + 14, 25, 4, 24, 2, accent_);
+        text_.draw(text_.heading(), "HAJIN", brandPillX + 24, 24, COL_TEXT);
+        text_.draw(text_.heading(), "TV", brandPillX + 26 + wHajin, 24, accent_);
+        int dotX = brandPillX + 26 + wHajin + wTv + 10;
+        fillCircle(renderer_, dotX, 37, 3, accent_);
+        text_.draw(text_.small(), curSec, dotX + 10, 28, accentBright_);
 
-        // RIGHT: Floating Rounded Status Pill (Real Switch FPS | Real Switch Clock | Real Switch Wi-Fi/X | Real Switch Battery %)
-        std::string batStr = std::to_string(batteryPct_) + "%";
-        std::string clkStr = switchClockStr_.empty()
-            ? formatClockHHMM(static_cast<int64_t>(std::time(nullptr)))
-            : switchClockStr_;
-        std::string fpsStr = "FPS:" + std::to_string(fpsDisplay_);
-        int batW = text_.measureWidth(text_.small(), batStr);
-        int clkW = text_.measureWidth(text_.small(), clkStr);
-        int fpsW = text_.measureWidth(text_.small(), fpsStr);
-        int statW = fpsW + 18 + clkW + 18 + 30 + 10 + batW + 10 + 30 + 30;
-        int statX = SCREEN_W - 22 - statW;
-        drawSoftCardShadow(renderer_, statX, 15, statW, 42, 21);
-        fillRoundedRect(renderer_, statX, 15, statW, 42, 21, COL_SURFACE);
-        strokeRoundedRect(renderer_, statX, 15, statW, 42, 21, COL_BORDER);
-
-        int rx = SCREEN_W - 36;
-        rx -= 30;
-        drawBatteryIcon(renderer_, rx, 29, batteryPct_, batteryCharging_, COL_TEXT);
-        rx -= (batW + 10);
-        text_.draw(text_.small(), batStr, rx, 27, batteryCharging_ ? COL_GREEN : COL_TEXT);
-        rx -= 34;
-        drawWifiIcon(renderer_, rx + 8, 35, netConnected_, netWifiStrength_,
-                     netIsEthernet_ ? accent_ : COL_TEXT, COL_TEXT_MUTED);
-        rx -= (clkW + 16);
-        text_.draw(text_.small(), clkStr, rx, 27, COL_TEXT);
-        rx -= (fpsW + 16);
-        SDL_Color fpsCol = (fpsDisplay_ >= 55) ? COL_TEXT_DIM : (fpsDisplay_ >= 30 ? COL_GOLD : COL_LIVE_RED);
-        text_.draw(text_.small(), fpsStr, rx, 27, fpsCol);
+        // RIGHT: Floating Status Capsule (Real Switch FPS | RAM | Clock | Wi-Fi/X | Battery %)
+        renderGlobalStatusCapsule(SCREEN_W - 20, 37);
     }
 
+    // Exact NX-Mod-Manager GlobalFooter: Floating Index Capsule on Left + Individual CapsuleHints on Right!
     void renderFooter(const std::string& leftHint, const std::string& rightHint) {
-        fillRect(renderer_, 0, SCREEN_H - 44, SCREEN_W, 44, COL_SURFACE);
-        fillRect(renderer_, 0, SCREEN_H - 44, SCREEN_W, 1, COL_BORDER);
+        fillRect(renderer_, 0, SCREEN_H - 48, SCREEN_W, 48, COL_BG);
+        fillRect(renderer_, 0, SCREEN_H - 48, SCREEN_W, 1, COL_BORDER);
 
-        // Left: clean subtle status/version text
-        text_.draw(text_.small(), rightHint, 24, SCREEN_H - 31, COL_TEXT_DIM, 280);
+        // Left: Floating Index / Status Capsule (cornerRadius = 17, height = 34)
+        std::string idxText = rightHint.empty() ? "HajinTV v5.0.0" : rightHint;
+        int iw = std::clamp(text_.measureWidth(text_.small(), idxText) + 28, 112, 270);
+        int iy = SCREEN_H - 41;
+        fillRoundedRect(renderer_, 20, iy, iw, 34, 17, COL_SURFACE);
+        strokeRoundedRect(renderer_, 20, iy, iw, 34, 17, COL_BORDER);
+        text_.draw(text_.small(), idxText, 20 + iw / 2, iy + 8, COL_TEXT_MUTED, iw - 18, true);
         (void)leftHint;
 
-        // Right: Native Switch circular button glyphs (EXACTLY like the reference videos!)
-        int rx = SCREEN_W - 24;
-        int cy = SCREEN_H - 22;
+        // Right: Individual Floating CapsuleHints rounded pills (exact NX-Mod-Manager style!)
+        int rx = SCREEN_W - 20;
+        int cy = SCREEN_H - 24;
         rx = drawSwitchBtnHintRight(renderer_, text_, "X", tr("Menu", "Menu"), rx, cy);
         rx = drawSwitchBtnHintRight(renderer_, text_, "-", tr("Buscar", "Search"), rx, cy);
         rx = drawSwitchBtnHintRight(renderer_, text_, "R", tr("Abas", "Tabs"), rx, cy);
@@ -8979,127 +9693,319 @@ private:
         rx = drawSwitchBtnHintRight(renderer_, text_, "A", tr("Abrir", "Select"), rx, cy);
     }
 
+    // Exact TOM-BadEN/NX-Mod-Manager Right Slide-Out ContextMenu Drawer!
+    // Features: Nested Submenu Stack, Switches, Radios, Value Badges, Live Description HintCard & Chiclete Spring Physics!
     void renderSlideOutMenu(Uint32 now) {
         if (menuAnim_ <= 0.005) return;
         double t = (g_effectsMode == 3) ? menuAnim_ : easeOutCubic(std::clamp(menuAnim_, 0.0, 1.0));
         double tAlpha = std::clamp(t, 0.0, 1.0);
 
         // Soft dimmed backdrop over current screen
-        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {0, 0, 0, static_cast<Uint8>(tAlpha * 105.0)});
+        fillRect(renderer_, 0, 0, SCREEN_W, SCREEN_H, {0, 0, 0, static_cast<Uint8>(tAlpha * 110.0)});
 
         // In Chiclete (Bubblegum) mode, the drawer stretches elastically with spring velocity!
-        int stretchW = (g_effectsMode == 3) ? static_cast<int>(std::round(menuVel_ * 95.0)) : 0;
-        const int drawerW = std::clamp(420 + stretchW, 386, 468);
-        int drawerX = SCREEN_W - static_cast<int>(std::round(t * 420.0)) - (stretchW / 2);
-        int drawerPadY = (g_effectsMode == 3) ? std::clamp(10 + static_cast<int>(std::round(menuVel_ * 34.0)), 4, 24) : 10;
+        int stretchW = (g_effectsMode == 3) ? static_cast<int>(std::round(menuVel_ * 90.0)) : 0;
+        const int baseW = 468;
+        const int drawerW = std::clamp(baseW + stretchW, 434, 516);
+        int drawerX = SCREEN_W - static_cast<int>(std::round(t * static_cast<double>(baseW))) - (stretchW / 2);
 
-        // Soft drop shadow on left edge of drawer
-        for (int s = 0; s < 14; ++s) {
-            Uint8 sa = static_cast<Uint8>((14 - s) * 3 * tAlpha);
+        MenuPageId page = activeMenuPage();
+        auto rows = buildMenuRows(page);
+        int cnt = static_cast<int>(rows.size());
+        int selIdx = (cnt > 0) ? std::clamp(activeMenuSelectedIdx(), 0, cnt - 1) : 0;
+        int scrOff = (cnt > 0) ? std::clamp(activeMenuScrollOffset(), 0, std::max(0, cnt - 1)) : 0;
+
+        // 1. EXACT NX-MOD-MANAGER LEFT FLOATING HINT CARD (ONLY shown when enabled AND row has description — NEVER blank!)
+        if (config_.showMenuHintCard && cnt > 0 && !rows[selIdx].hint.empty() && tAlpha > 0.25) {
+            double hAlpha = std::clamp((tAlpha - 0.25) / 0.55, 0.0, 1.0);
+            int hcW = 360;
+            int hcX = drawerX - hcW - 18;
+            int hcY = 88;
+            int hcH = 248;
+            if (hcX > 16) {
+                drawSoftCardShadow(renderer_, hcX, hcY, hcW, hcH, 14);
+                SDL_Color hcBg = COL_SURFACE;
+                hcBg.a = static_cast<Uint8>(248.0 * hAlpha);
+                fillRoundedRect(renderer_, hcX, hcY, hcW, hcH, 14, hcBg);
+                strokeRoundedRect(renderer_, hcX, hcY, hcW, hcH, 14, COL_BORDER);
+                // Accent vertical bar + Bold Row Title
+                fillRoundedRect(renderer_, hcX + 22, hcY + 24, 4, 22, 2, accent_);
+                text_.draw(text_.heading(), rows[selIdx].title, hcX + 34, hcY + 22, COL_TEXT, hcW - 54);
+                fillRect(renderer_, hcX + 22, hcY + 56, hcW - 44, 1, COL_BORDER);
+                // Multi-line Portuguese description guide (newline aware!)
+                int ly = hcY + 70;
+                std::istringstream iss(rows[selIdx].hint);
+                std::string seg;
+                while (std::getline(iss, seg) && ly < hcY + hcH - 22) {
+                    int used = drawWrappedText(text_.small(), seg, hcX + 22, ly, hcW - 44, 23, 3, COL_TEXT_MUTED);
+                    ly += used * 23 + 4;
+                }
+            }
+        }
+
+        // 2. Soft drop shadow along left edge of right slide-out drawer
+        for (int s = 0; s < 16; ++s) {
+            Uint8 sa = static_cast<Uint8>((16 - s) * 3 * tAlpha);
             fillRect(renderer_, drawerX - s - 1, 0, 1, SCREEN_H, {0, 0, 0, sa});
         }
 
-        // Floating Rounded Right Drawer Surface (crisp white in Light Mode, OLED Black in Preto Mode)
-        drawSoftCardShadow(renderer_, drawerX + 6, drawerPadY, drawerW - 14, SCREEN_H - drawerPadY * 2, 22);
-        fillRoundedRect(renderer_, drawerX + 6, drawerPadY, drawerW - 14, SCREEN_H - drawerPadY * 2, 22, COL_SURFACE);
-        strokeRoundedRect(renderer_, drawerX + 6, drawerPadY, drawerW - 14, SCREEN_H - drawerPadY * 2, 22, COL_BORDER);
+        // 3. Full-height Switch Right Drawer Panel (37% width — exact contextMenu.xml geometry!)
+        fillRect(renderer_, drawerX, 0, drawerW, SCREEN_H, COL_SURFACE);
+        fillRect(renderer_, drawerX, 0, 1, SCREEN_H, COL_BORDER);
 
-        // Drawer Header ("☰ Menu   v4.5.2")
-        drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
-        text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.5.4";
+        // 4. Drawer Top Header: Floating Title Capsule ("[icon] Menu" / submenu title) + "v5.0.0" on right
+        std::string pTitle = menuPageTitle(page);
+        std::string pGlyph = menuPageGlyph(page);
+        int ptw = text_.measureWidth(text_.heading(), pTitle);
+        int capW = std::min(drawerW - 116, 16 + 28 + 12 + ptw + 22);
+        fillRoundedRect(renderer_, drawerX + 22, 16, capW, 48, 24, COL_BG);
+        strokeRoundedRect(renderer_, drawerX + 22, 16, capW, 48, 24, COL_BORDER);
+        fillCircle(renderer_, drawerX + 44, 40, 14, accent_);
+        if (page == MenuPageId::Root) {
+            drawMenuLinesIcon(renderer_, drawerX + 44, 40, COL_WHITE);
+        } else {
+            text_.draw(text_.small(), pGlyph, drawerX + 44, 31, COL_WHITE, 0, true);
+        }
+        text_.draw(text_.heading(), pTitle, drawerX + 66, 27, COL_TEXT, capW - 56);
+
+        std::string ver = std::string("v") + hajin::APP_CURRENT_VERSION;
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
-        fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
+        fillRect(renderer_, drawerX + 22, 76, drawerW - 44, 1, COL_BORDER);
 
-        struct MenuSpec {
-            const char* titlePt;
-            const char* titleEn;
-            const char* glyph;
-        };
-        static const MenuSpec specs[NUM_MENU_ITEMS] = {
-            {"Catálogo", "Catalog", "C"},
-            {"Ao Vivo", "Live TV", "TV"},
-            {"Eventos", "Events", "EV"},
-            {"Histórico", "Watch History", "H"},
-            {"Configurar Listas", "Manage Sources", "CF"},
-            {"Tema & Cores", "Theme & Colors", "DS"},
-            {"Procurar Atualização", "Check Updates", "UP"},
-            {"Histórico de Versões", "Version History", "VH"},
-            {"Melhorias & Feedback", "Improvements & Feedback", "★"},
-            {"Conta & Admin 🛡", "Account & Admin 🛡", "🛡"}
-        };
-
-        // 10 Clean Rounded Menu Rows (with Bubblegum Chiclete squash-and-stretch + 3D Spatial Perspective!)
+        // 5. Scrollable ContextMenu Cells (7 visible rows @ 74px pitch, crisp 1px bottom dividers, Switch/Radio/Badge widgets!)
+        constexpr int maxVis = 7;
         bool is3DMenu = (g_themePreset == 9);
-        for (int i = 0; i < NUM_MENU_ITEMS; ++i) {
-            int dist = std::abs(i - menuSelectedIdx_);
-            int pop3D = is3DMenu ? (dist == 0 ? -16 : std::min(14, dist * 4)) : 0;
-            // Staggered bubblegum lag per row while sliding open!
+        double pulse = uiPulse(now, 220.0);
+        for (int vi = 0; vi < maxVis; ++vi) {
+            int idx = scrOff + vi;
+            if (idx >= cnt) break;
+            const auto& row = rows[idx];
+            bool sel = (idx == selIdx);
+
             int gumRowLag = (g_effectsMode == 3)
-                                ? static_cast<int>(std::round(menuVel_ * static_cast<double>(i - 4) * 14.0))
+                                ? static_cast<int>(std::round(menuVel_ * static_cast<double>(vi - 3) * 14.0))
                                 : 0;
-            int ry = 80 + i * 54;
-            int rx = drawerX + 22 + pop3D + gumRowLag;
-            int rw = drawerW - 44 - (is3DMenu ? std::max(0, pop3D) : 0);
-            int rh = 47;
-            bool sel = (i == menuSelectedIdx_);
-            bool isCurrent = (menuItemTab(i) == currentTab_);
+            int rx = drawerX + 22 + gumRowLag;
+            int ry = 88 + vi * 74;
+            int rw = drawerW - 44;
+            int rh = 66;
             if (sel && g_effectsMode == 3) {
-                applyChicleteSquash(now - menuFocusTick_, rx, ry, rw, rh, 1.18);
+                applyChicleteSquash(now - menuFocusTick_, rx, ry, rw, rh, 1.15);
             }
 
             if (sel) {
                 if (is3DMenu) {
-                    // 3D Extruded Holographic Under-Plate!
-                    fillRoundedRect(renderer_, rx + 5, ry + 6, rw, rh, 12, SDL_Color{138, 76, 255, 85});
-                    fillRoundedRect(renderer_, rx + 2, ry + 3, rw, rh, 12, SDL_Color{0, 229, 255, 95});
+                    fillRoundedRect(renderer_, rx + 4, ry + 5, rw, rh, 12, SDL_Color{138, 76, 255, 80});
                 }
                 if (g_themePreset == 0) {
                     drawNeuRaisedBox(renderer_, rx, ry, rw, rh, 14, COL_CARD_FOCUS);
-                    drawFocusEffect(renderer_, rx, ry, rw, rh, 14, accent_, accentBright_, uiPulse(now, 220.0));
+                    drawFocusEffect(renderer_, rx, ry, rw, rh, 14, accent_, accentBright_, pulse);
                 } else {
                     fillRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_CARD_FOCUS);
-                    drawFocusEffect(renderer_, rx, ry, rw, rh, 12, accent_, accentBright_, uiPulse(now, 220.0));
+                    drawFocusEffect(renderer_, rx, ry, rw, rh, 12, accent_, accentBright_, pulse);
                 }
             } else {
-                if (is3DMenu) {
-                    fillRoundedRect(renderer_, rx + 3, ry + 4, rw, rh, 12, SDL_Color{0, 140, 210, 32});
-                }
-                if (g_themePreset == 0) {
-                    drawNeuRaisedBox(renderer_, rx, ry, rw, rh, 14, COL_CARD);
-                } else {
-                    fillRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_CARD);
-                    strokeRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_BORDER);
-                }
+                fillRoundedRect(renderer_, rx, ry, rw, rh, 10, COL_SURFACE);
+                fillRect(renderer_, rx + 12, ry + rh + 3, rw - 24, 1, COL_BORDER);
             }
 
-            // Left circular icon badge
-            fillCircle(renderer_, rx + 26, ry + rh / 2, 14, sel ? accent_ : COL_PANEL);
-            text_.draw(text_.small(), specs[i].glyph, rx + 26, ry + rh / 2 - 8,
+            // Left circular icon badge (scales gently on focus just like ContextMenuCell::FOCUS_ICON_SCALE!)
+            int icRad = sel ? 17 : 15;
+            fillCircle(renderer_, rx + 28, ry + rh / 2, icRad, sel ? accent_ : COL_PANEL);
+            text_.draw(text_.small(), row.glyph, rx + 28, ry + rh / 2 - 9,
                        sel ? COL_WHITE : COL_TEXT_MUTED, 0, true);
 
-            // Title + update alert dot + active dot + right chevron '>'
-            text_.draw(text_.body(), tr(specs[i].titlePt, specs[i].titleEn),
-                       rx + 50, ry + 14, sel ? COL_TEXT : COL_TEXT_MUTED, rw - 88);
-            if (menuItemTab(i) == AppTab::Updates && updatePhase_ == UpdatePhase::UpdateAvailable) {
-                fillCircle(renderer_, rx + rw - 48, ry + rh / 2, 5, COL_LIVE_RED);
+            // Right widget area (SwitchView / RadioView / Badge + Chevron)
+            int rightUsedW = 28;
+            if (row.kind == MenuRowKind::Switch) {
+                // Crisp Switch OS animated pill toggle (52x28)
+                int swW = 52, swH = 28;
+                int swX = rx + rw - 16 - swW;
+                int swY = ry + (rh - swH) / 2;
+                fillRoundedRect(renderer_, swX, swY, swW, swH, swH / 2, row.stateOn ? accent_ : COL_PANEL);
+                strokeRoundedRect(renderer_, swX, swY, swW, swH, swH / 2, row.stateOn ? accentBright_ : COL_BORDER);
+                int knobX = row.stateOn ? (swX + swW - 14) : (swX + 14);
+                fillCircle(renderer_, knobX, swY + swH / 2, 10, COL_WHITE);
+                rightUsedW = swW + 26;
+            } else if (row.kind == MenuRowKind::Radio) {
+                // Crisp Switch OS RadioView ring
+                int rcx = rx + rw - 28;
+                int rcy = ry + rh / 2;
+                strokeCircle(renderer_, rcx, rcy, 11, 2, row.stateOn ? accent_ : COL_TEXT_DIM);
+                if (row.stateOn) {
+                    fillCircle(renderer_, rcx, rcy, 6, accent_);
+                }
+                rightUsedW = 46;
+            } else {
+                // Value badge + '>' chevron
+                int chevX = rx + rw - 22;
+                if (!row.badge.empty() && row.badge != ">") {
+                    int bw = std::min(136, text_.measureWidth(text_.small(), row.badge) + 18);
+                    int bx = chevX - bw - 8;
+                    int by = ry + (rh - 26) / 2;
+                    fillRoundedRect(renderer_, bx, by, bw, 26, 13, row.highlightBadge ? accentSoft_ : COL_PANEL);
+                    text_.draw(text_.small(), row.badge, bx + bw / 2, by + 4,
+                               row.highlightBadge ? accentBright_ : COL_TEXT_DIM, bw - 10, true);
+                    rightUsedW = bw + 38;
+                }
+                text_.draw(text_.body(), ">", chevX, ry + rh / 2 - 11, sel ? accent_ : COL_TEXT_DIM);
             }
-            if (isCurrent) {
-                fillCircle(renderer_, rx + rw - 34, ry + rh / 2, 4, accent_);
-            }
-            text_.draw(text_.body(), ">", rx + rw - 20, ry + 14, sel ? accent_ : COL_TEXT_DIM);
+
+            // Row Title
+            text_.draw(text_.body(), row.title, rx + 56, ry + rh / 2 - 11,
+                       sel ? COL_TEXT : COL_TEXT_MUTED, rw - 68 - rightUsedW);
         }
 
-        // Drawer bottom footer ("1 / 7" on left, "↩ [B]" on right — identical to Video #2!)
-        fillRect(renderer_, drawerX + 20, SCREEN_H - 64, drawerW - 40, 1, COL_BORDER);
-        std::string idxStr = std::to_string(menuSelectedIdx_ + 1) + " / " + std::to_string(NUM_MENU_ITEMS);
-        text_.draw(text_.small(), idxStr, drawerX + 28, SCREEN_H - 44, COL_TEXT_MUTED);
-        std::string backStr = tr("↩ Voltar [B]", "↩ Back [B]");
-        int bw = text_.measureWidth(text_.small(), backStr);
-        text_.draw(text_.small(), backStr, drawerX + drawerW - 28 - bw, SCREEN_H - 44, COL_TEXT_MUTED);
+        // Scroll indicator bar if submenu has > 7 rows (e.g., 12 Themes / 9 Layouts!)
+        if (cnt > maxVis) {
+            int barX = drawerX + drawerW - 10;
+            int barTop = 92, barH = 510;
+            fillRoundedRect(renderer_, barX, barTop, 4, barH, 2, COL_PANEL);
+            int thumbH = std::max(44, (barH * maxVis) / cnt);
+            int maxScr = std::max(1, cnt - maxVis);
+            int thumbY = barTop + ((barH - thumbH) * scrOff) / maxScr;
+            fillRoundedRect(renderer_, barX, thumbY, 4, thumbH, 2, accent_);
+        }
 
-        // Clean slide-out menu only (no floating square on the left — selecting [A] opens the target tab directly!)
+        // 6. Drawer Bottom Footer: Floating Index Capsule ("1 / 8") + Floating CapsuleHints ("[A] Selecionar  [B] Voltar")
+        fillRect(renderer_, drawerX + 22, SCREEN_H - 70, drawerW - 44, 1, COL_BORDER);
+        std::string idxStr = std::to_string(cnt > 0 ? (selIdx + 1) : 0) + " / " + std::to_string(cnt);
+        fillRoundedRect(renderer_, drawerX + 22, SCREEN_H - 54, 96, 36, 18, COL_BG);
+        strokeRoundedRect(renderer_, drawerX + 22, SCREEN_H - 54, 96, 36, 18, COL_BORDER);
+        text_.draw(text_.small(), idxStr, drawerX + 70, SCREEN_H - 45, COL_TEXT, 84, true);
+
+        int frx = drawerX + drawerW - 22;
+        int fcy = SCREEN_H - 36;
+        frx = drawSwitchBtnHintRight(renderer_, text_, "B",
+                                     (menuStack_.size() > 1) ? tr("Voltar", "Back") : tr("Fechar", "Close"),
+                                     frx, fcy);
+        frx = drawSwitchBtnHintRight(renderer_, text_, "A", tr("OK", "Select"), frx, fcy);
+    }
+
+    // Exact NX-Mod-Manager Dedicated "Sobre o HajinTV" (Help / About) 2-Pane Page!
+    void renderAboutTab(Uint32 now) {
+        double pulse = uiPulse(now, 230.0);
+
+        // 1. Unified NX-Mod-Manager Dedicated GlobalHeader (Floating Title Capsule + Floating Status Capsule)
+        fillRect(renderer_, 0, 0, SCREEN_W, 74, COL_BG);
+        fillRect(renderer_, 24, 73, SCREEN_W - 48, 1, COL_BORDER);
+        renderDedicatedTitleCapsule("i", tr("Sobre o HajinTV", "About HajinTV"),
+                                    std::string("v") + hajin::APP_CURRENT_VERSION);
+        renderGlobalStatusCapsule(SCREEN_W - 24, 37);
+
+        struct AboutTopic {
+            const char* tabPt;
+            const char* tabEn;
+            const char* sec1TitlePt;
+            const char* sec1TitleEn;
+            const char* sec1BodyPt;
+            const char* sec1BodyEn;
+            const char* sec2TitlePt;
+            const char* sec2TitleEn;
+            const char* sec2BodyPt;
+            const char* sec2BodyEn;
+        };
+        static const AboutTopic topics[6] = {
+            {"Introdução", "Introduction",
+             "O que é o HajinTV", "What is HajinTV",
+             "Player de filmes, séries, animes e canais ao vivo desenvolvido especialmente para Nintendo Switch com interface nativa a 60 FPS inspirada no sistema de navegação por cápsulas do NX-Mod-Manager.",
+             "A native 60 FPS Nintendo Switch player for movies, series, anime and live TV featuring the capsule-based Switch OS navigation system inspired by NX-Mod-Manager.",
+             "Destaques da Versão 5.0.0", "Version 5.0.0 Highlights",
+             "• Navegação por Cápsulas [L] / [R] com deslize animado\n• Menu Lateral ContextMenu (X) com Submenus, Switches ON/OFF e Radios\n• 12 Temas (Neumórfico 3D, Matcha Aris, OLED) + 9 Layouts Nano Banana\n• Efeito Chiclete elástico + Personagens Live-Anime a 60 FPS\n• Telemetria real do Switch (FPS, RAM, Hora, Wi-Fi/X e Bateria)",
+             "• Animated Capsule Navigation [L] / [R]\n• Nested ContextMenu (X) with Submenus, Switches and Radio options\n• 12 Themes + 9 Nano Banana Layouts\n• Bubblegum Elastic Effects + 60 FPS Live-Anime Characters\n• Real Switch Telemetry (FPS, RAM, Clock, Wi-Fi/X & Battery)"},
+            {"Início Rápido", "Quick Start",
+             "Como começar a assistir", "How to start watching",
+             "1. Aperte (X) para abrir o Menu e entre em 'Gerenciar Listas & Fontes' -> 'Configurar Links'.\n2. Cole seu link de Filmes/Séries ou Canais (.m3u, .m3u8, portal) ou selecione uma lista no Cartão SD.\n3. Clique em 'Salvar e Carregar' e volte ao Catálogo!",
+             "1. Press (X) to open Menu -> 'Manage Sources' -> 'Configure Sources'.\n2. Paste your Movies/Series or Live TV link (.m3u, .m3u8, portal) or select an SD list.\n3. Click 'Save & Load' and return to Catalog!",
+             "Atalhos Principais do Joy-Con", "Main Joy-Con Shortcuts",
+             "• [L] / [R]: Troca rápida entre Catálogo, Ao Vivo, Eventos, Favoritos e Buscar\n• [X]: Abre o Menu Lateral completo (Configurações, Temas, Updates)\n• [-]: Busca Global instantânea (com filtro ★ Melhores Séries)\n• [Y]: Favoritar série/filme   •   [B]: Voltar tela anterior",
+             "• [L] / [R]: Switch between Catalog, Live TV, Events, Favorites and Search\n• [X]: Open right slide-out ContextMenu\n• [-]: Instant Global Search (with ★ Top Series ranking)\n• [Y]: Favorite title   •   [B]: Go back"},
+            {"Listas & Links", "Sources & Links",
+             "Links 100% em branco ao iniciar", "100% Blank Sources on Startup",
+             "O HajinTV inicia com os campos de links limpos para você ter liberdade total de colocar qualquer lista M3U, M3U8, portal compatível ou arquivo local do Cartão SD (sdmc:/switch/HajinTV/lists/).",
+             "HajinTV starts with blank source fields so you can freely add any M3U, M3U8, compatible portal URL or local SD card list (sdmc:/switch/HajinTV/lists/).",
+             "Capas Automáticas", "Automatic Covers",
+             "Ao carregar suas listas, o HajinTV busca automaticamente capas de filmes, séries e animes em segundo plano com cache rápido no Cartão SD sem travar a interface.",
+             "When playlists load, HajinTV automatically fetches movie, series and anime covers in the background with fast SD caching at 60 FPS."},
+            {"Comentários & Spoiler", "Comments & Spoilers",
+             "Sistema de Spoiler Parcial ||texto||", "Partial Spoiler ||text|| System",
+             "Ao comentar em qualquer série, envolva apenas o trecho com spoiler entre barras duplas, por exemplo: Eu amei o final ||quando o herói retorna||! O trecho fica embaçado e pede confirmação antes de revelar.",
+             "When commenting on any series, wrap only the spoiler part with double pipes like: I loved ||the plot twist||! That segment stays blurred until confirmed.",
+             "Denúncias & Painel Administrador", "Reports & Admin Panel",
+             "Qualquer usuário pode denunciar spoiler ou abuso embaixo dos comentários. Palavrões vão automaticamente para a fila de revisão do Administrador (Menu -> Conta & Comunidade -> Painel Administrador).",
+             "Anyone can report spoilers or abuse below comments. Profanity automatically routes to the Admin moderation queue (Menu -> Account & Admin)."},
+            {"Temas & Efeitos", "Themes & Effects",
+             "12 Temas + 9 Layouts Nano Banana", "12 Themes + 9 Nano Banana Layouts",
+             "Troque instantaneamente em Menu (X) -> Configurações Básicas -> Cor do Tema ou Layout do Catálogo. Todos os 9 layouts usam artes exclusivas embutidas no romfs/ rodando a 60 FPS.",
+             "Switch instantly via Menu (X) -> Basic Settings -> Theme Style or Catalog Layout. All 9 layouts use bespoke romfs/ artworks running smoothly at 60 FPS.",
+             "Efeito Chiclete & Live-Anime", "Bubblegum & Live-Anime",
+             "Em Menu (X) -> Configurações Avançadas você pode ligar ou desligar com um toque: Monitor de FPS, Monitor de RAM, Efeito Chiclete elástico, Personagens Live-Anime 60 FPS e o Cartão de Dicas do Menu.",
+             "In Menu (X) -> Advanced Settings you can toggle with one press: FPS Monitor, RAM Monitor, Bubblegum Elastic Effects, 60 FPS Live-Anime and Menu Hint Card."},
+            {"Perguntas Frequentes", "FAQ",
+             "Como atualizar o HajinTV no Switch?", "How to update HajinTV on Switch?",
+             "Abra Menu (X) -> 'Versões Anteriores' e pressione [A]. O app verifica automaticamente o último HajinTV.nro oficial no GitHub Releases, baixa com verificação e aplica a atualização OTA.",
+             "Open Menu (X) -> 'Version History' and press [A]. The app checks GitHub Releases for the latest official HajinTV.nro and updates OTA.",
+             "Sem Wi-Fi ou Erro de Rede?", "No Wi-Fi or Network Error?",
+             "Verifique o ícone de Wi-Fi na cápsula do topo direito (um X vermelho indica Switch desconectado). Confira também se o relógio do Switch está sincronizado para evitar erros HTTPS.",
+             "Check the Wi-Fi icon in the top-right status capsule (a red X means disconnected). Also ensure your Switch system clock is synced for HTTPS."}
+        };
+
+        // 2. LEFT COLUMN (25%): 6 Centered Topic Pills + Bottom-Left Floating Index Capsule ("1 / 6")
+        for (int i = 0; i < 6; ++i) {
+            bool sel = (i == aboutSelectedIdx_);
+            int rx = 28, ry = 92 + i * 78, rw = 284, rh = 66;
+            if (sel) {
+                fillRoundedRect(renderer_, rx, ry, rw, rh, 12, accentSoft_);
+                drawFocusEffect(renderer_, rx, ry, rw, rh, 12, accent_, accentBright_, pulse);
+            } else {
+                fillRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_SURFACE);
+                strokeRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_BORDER);
+            }
+            text_.draw(text_.body(), tr(topics[i].tabPt, topics[i].tabEn),
+                       rx + rw / 2, ry + 22, COL_TEXT, rw - 24, true);
+        }
+
+        std::string cntPill = std::to_string(aboutSelectedIdx_ + 1) + " / 6";
+        drawSoftCardShadow(renderer_, 28, 654, 118, 42, 21);
+        fillRoundedRect(renderer_, 28, 654, 118, 42, 21, COL_SURFACE);
+        strokeRoundedRect(renderer_, 28, 654, 118, 42, 21, COL_BORDER);
+        text_.draw(text_.body(), cntPill, 28 + 59, 663, COL_TEXT, 100, true);
+
+        // 3. RIGHT PANEL (75%): Single Crisp Full-Height Card with Vertical Pipe '|' SectionTitles!
+        const int px = 332, py = 92, pw = 920, ph = 548;
+        drawSoftCardShadow(renderer_, px, py, pw, ph, 16);
+        fillRoundedRect(renderer_, px, py, pw, ph, 16, COL_SURFACE);
+        strokeRoundedRect(renderer_, px, py, pw, ph, 16, COL_BORDER);
+
+        const auto& tp = topics[std::clamp(aboutSelectedIdx_, 0, 5)];
+        int ly = py + 30;
+        fillRoundedRect(renderer_, px + 30, ly + 2, 4, 24, 2, accent_);
+        text_.draw(text_.heading(), tr(tp.sec1TitlePt, tp.sec1TitleEn), px + 46, ly, COL_TEXT);
+        ly += 42;
+        {
+            std::istringstream iss(tr(tp.sec1BodyPt, tp.sec1BodyEn));
+            std::string seg;
+            while (std::getline(iss, seg) && ly < py + 280) {
+                int used = drawWrappedText(text_.body(), seg, px + 34, ly, pw - 68, 28, 5, COL_TEXT_MUTED);
+                ly += used * 28 + 8;
+            }
+        }
+        ly = std::max(ly + 18, py + 240);
+        fillRoundedRect(renderer_, px + 30, ly + 2, 4, 24, 2, accent_);
+        text_.draw(text_.heading(), tr(tp.sec2TitlePt, tp.sec2TitleEn), px + 46, ly, COL_TEXT);
+        ly += 42;
+        {
+            std::istringstream iss(tr(tp.sec2BodyPt, tp.sec2BodyEn));
+            std::string seg;
+            while (std::getline(iss, seg) && ly < py + ph - 26) {
+                int used = drawWrappedText(text_.body(), seg, px + 34, ly, pw - 68, 28, 4, COL_TEXT_MUTED);
+                ly += used * 28 + 6;
+            }
+        }
+
+        // 4. Bottom-Right Floating CapsuleHint "(B) Voltar"
+        drawSwitchBtnHintRight(renderer_, text_, "B", tr("Voltar", "Back"), SCREEN_W - 28, 675);
     }
 
     void renderBrowser(Uint32 now) {
@@ -9123,6 +10029,11 @@ private:
         }
         if (currentTab_ == AppTab::Lists) {
             renderListsTab(now);
+            renderSlideOutMenu(now);
+            return;
+        }
+        if (currentTab_ == AppTab::About) {
+            renderAboutTab(now);
             renderSlideOutMenu(now);
             return;
         }
@@ -9242,7 +10153,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.5.4");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v5.0.0");
             return;
         }
 
@@ -9272,7 +10183,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.5.4");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v5.0.0");
             return;
         }
 
@@ -9306,7 +10217,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.5.4");
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v5.0.0");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -9333,7 +10244,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.5.4");
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v5.0.0");
         }
     }
 
@@ -9594,7 +10505,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.5.4");
+            "HajinTV v5.0.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -9891,7 +10802,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.5.4");
+            "HajinTV v5.0.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -9949,7 +10860,7 @@ private:
                           "Add your Channels URL in Manage Sources or check your console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.5.4");
+                         "HajinTV v5.0.0");
             return;
         }
 
@@ -10069,7 +10980,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.5.4");
+                     "HajinTV v5.0.0");
     }
 
     // =========================================================================
@@ -10525,7 +11436,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v4.5.4");
+                     "HajinTV v5.0.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -10826,7 +11737,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.5.4");
+                         "HajinTV v5.0.0");
             return;
         }
 
@@ -11059,7 +11970,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.5.4");
+                         "HajinTV v5.0.0");
             return;
         }
 
@@ -11629,7 +12540,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.5.4");
+                     "HajinTV v5.0.0");
     }
 
     void renderHistoryTab() {
@@ -11775,7 +12686,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.5.4");
+                     "HajinTV v5.0.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -12333,7 +13244,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.5.4");
+                         "HajinTV v5.0.0");
             return;
         }
 
@@ -12383,7 +13294,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.5.4");
+                         "HajinTV v5.0.0");
             return;
         }
 
@@ -12444,7 +13355,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.5.4");
+                         "HajinTV v5.0.0");
             return;
         }
 
@@ -12500,7 +13411,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.5.4");
+                     "HajinTV v5.0.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -12881,7 +13792,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.5.4");
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v5.0.0");
             return;
         }
 
@@ -13002,39 +13913,11 @@ private:
     void renderListsTab(Uint32 now) {
         double pulse = uiPulse(now, 230.0);
 
-        // 1. Clean Dedicated Switch Homebrew Header (NO circular top icons — matching reference Switch app!)
-        fillRect(renderer_, 0, 0, SCREEN_W, 72, COL_BG);
-        fillRect(renderer_, 24, 71, SCREEN_W - 48, 1, COL_BORDER);
-
-        fillCircle(renderer_, 46, 36, 15, COL_TEXT);
-        text_.draw(text_.small(), "CF", 46, 27, COL_SURFACE, 0, true);
-        text_.draw(text_.heading(), tr("Configurar Listas", "Manage Sources"), 72, 23, COL_TEXT);
-
-        // Right: Real Switch Telemetry (FPS | Switch Clock | Real Wi-Fi/X | Real Battery %)
-        {
-            std::string batStr = std::to_string(batteryPct_) + "%";
-            std::string clkStr = switchClockStr_.empty()
-                ? formatClockHHMM(static_cast<int64_t>(std::time(nullptr)))
-                : switchClockStr_;
-            std::string fpsStr = "FPS:" + std::to_string(fpsDisplay_);
-            int batW = text_.measureWidth(text_.small(), batStr);
-            int clkW = text_.measureWidth(text_.small(), clkStr);
-            int fpsW = text_.measureWidth(text_.small(), fpsStr);
-
-            int rx = SCREEN_W - 28;
-            rx -= 30;
-            drawBatteryIcon(renderer_, rx, 29, batteryPct_, batteryCharging_, COL_TEXT);
-            rx -= (batW + 10);
-            text_.draw(text_.small(), batStr, rx, 27, batteryCharging_ ? COL_GREEN : COL_TEXT);
-            rx -= 34;
-            drawWifiIcon(renderer_, rx + 8, 35, netConnected_, netWifiStrength_,
-                         netIsEthernet_ ? accent_ : COL_TEXT, COL_TEXT_MUTED);
-            rx -= (clkW + 16);
-            text_.draw(text_.small(), clkStr, rx, 27, COL_TEXT);
-            rx -= (fpsW + 16);
-            SDL_Color fpsCol = (fpsDisplay_ >= 55) ? COL_TEXT_DIM : (fpsDisplay_ >= 30 ? COL_GOLD : COL_LIVE_RED);
-            text_.draw(text_.small(), fpsStr, rx, 27, fpsCol);
-        }
+        // 1. Unified NX-Mod-Manager Dedicated GlobalHeader (Floating Title Capsule + Floating Status Capsule)
+        fillRect(renderer_, 0, 0, SCREEN_W, 74, COL_BG);
+        fillRect(renderer_, 24, 73, SCREEN_W - 48, 1, COL_BORDER);
+        renderDedicatedTitleCapsule("CF", tr("Configurar Listas", "Manage Sources"));
+        renderGlobalStatusCapsule(SCREEN_W - 24, 37);
 
         // LEFT CARD: Switch Settings "| Fontes (Canais & Filmes/Séries)" — starts 100% BLANK!
         const int lx = 24, ly = 86, lw = 626, lh = 556;
@@ -13731,40 +14614,11 @@ private:
     void renderWhatsNewTab(Uint32 now) {
         double pulse = uiPulse(now, 230.0);
 
-        // 1. Clean Dedicated Top Header Bar (matching reference video 00:03-00:23!)
-        fillRect(renderer_, 0, 0, SCREEN_W, 72, COL_BG);
-        fillRect(renderer_, 24, 71, SCREEN_W - 48, 1, COL_BORDER);
-
-        // Left: Dark circular icon + "Histórico de Versões"
-        fillCircle(renderer_, 46, 36, 15, COL_TEXT);
-        text_.draw(text_.small(), "v", 46, 27, COL_SURFACE, 0, true);
-        text_.draw(text_.heading(), tr("Histórico de Versões", "Version History"), 72, 23, COL_TEXT);
-
-        // Right: Real Switch Telemetry (FPS | Switch Clock | Real Wi-Fi/X | Real Battery %)
-        {
-            std::string batStr = std::to_string(batteryPct_) + "%";
-            std::string clkStr = switchClockStr_.empty()
-                ? formatClockHHMM(static_cast<int64_t>(std::time(nullptr)))
-                : switchClockStr_;
-            std::string fpsStr = "FPS:" + std::to_string(fpsDisplay_);
-            int batW = text_.measureWidth(text_.small(), batStr);
-            int clkW = text_.measureWidth(text_.small(), clkStr);
-            int fpsW = text_.measureWidth(text_.small(), fpsStr);
-
-            int rx = SCREEN_W - 28;
-            rx -= 30;
-            drawBatteryIcon(renderer_, rx, 29, batteryPct_, batteryCharging_, COL_TEXT);
-            rx -= (batW + 10);
-            text_.draw(text_.small(), batStr, rx, 27, batteryCharging_ ? COL_GREEN : COL_TEXT);
-            rx -= 34;
-            drawWifiIcon(renderer_, rx + 8, 35, netConnected_, netWifiStrength_,
-                         netIsEthernet_ ? accent_ : COL_TEXT, COL_TEXT_MUTED);
-            rx -= (clkW + 16);
-            text_.draw(text_.small(), clkStr, rx, 27, COL_TEXT);
-            rx -= (fpsW + 16);
-            SDL_Color fpsCol = (fpsDisplay_ >= 55) ? COL_TEXT_DIM : (fpsDisplay_ >= 30 ? COL_GOLD : COL_LIVE_RED);
-            text_.draw(text_.small(), fpsStr, rx, 27, fpsCol);
-        }
+        // 1. Unified NX-Mod-Manager Dedicated GlobalHeader (Floating Title Capsule + Floating Status Capsule)
+        fillRect(renderer_, 0, 0, SCREEN_W, 74, COL_BG);
+        fillRect(renderer_, 24, 73, SCREEN_W - 48, 1, COL_BORDER);
+        renderDedicatedTitleCapsule("v", tr("Versões Anteriores", "Version History"));
+        renderGlobalStatusCapsule(SCREEN_W - 24, 37);
 
         // 2. LEFT COLUMN: 6 Clean Centered Version Pills (v4.4.5, v4.4.4, v4.4.3...) + "1 / N" bottom-left pill
         int cnt = static_cast<int>(releaseHistory_.size());
@@ -14129,6 +14983,25 @@ private:
     double menuVel_ = 0.0;
     int menuSelectedIdx_ = 0;
     Uint32 menuFocusTick_ = 0;
+    std::vector<MenuStackEntry> menuStack_;
+    std::vector<AppTab> tabBackStack_;
+    int aboutSelectedIdx_ = 0;
+    double navPillX_ = 0.0;
+    Uint32 navShakeStartTick_ = 0;
+    int navShakeDir_ = 1;
+    uint32_t memUsedMB_ = 0;
+    uint32_t memTotalMB_ = 0;
+    Uint32 nextMemTick_ = 0;
+    void pollSwitchMemory() {
+        u64 used = 0;
+        u64 total = 0;
+        if (R_SUCCEEDED(svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0))) {
+            memUsedMB_ = static_cast<uint32_t>(used / (1024ULL * 1024ULL));
+        }
+        if (R_SUCCEEDED(svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0))) {
+            memTotalMB_ = static_cast<uint32_t>(total / (1024ULL * 1024ULL));
+        }
+    }
     int fpsFrames_ = 0;
     Uint32 fpsLastTick_ = 0;
     int fpsDisplay_ = 60;
