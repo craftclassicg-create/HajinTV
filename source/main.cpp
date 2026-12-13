@@ -74,7 +74,7 @@ struct ThemePresetSpec {
     SDL_Color accent2;
 };
 
-constexpr int NUM_THEME_PRESETS = 12;
+constexpr int NUM_THEME_PRESETS = 13;
 constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
     {"Neumórfico 3D ★", "Neumorphic 3D ★", "Argila 3D + Luz/Sombra", "Soft 3D Clay + Shadows", true,
      {232, 236, 242, 255}, {232, 236, 242, 255}, {225, 230, 238, 255}, {232, 236, 242, 255},
@@ -123,7 +123,11 @@ constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
     {"Switch Branco", "Switch White", "Branco + Letras Pretas", "White + Black Text", true,
      {244, 246, 249, 255}, {255, 255, 255, 255}, {236, 239, 245, 255}, {255, 255, 255, 255},
      {234, 249, 251, 255}, {216, 221, 230, 255}, {10, 12, 16, 255}, {68, 76, 88, 255}, {112, 120, 134, 255},
-     {16, 184, 200, 255}, {0, 152, 218, 255}}
+     {16, 184, 200, 255}, {0, 152, 218, 255}},
+    {"Veltrium Silk ◈", "Veltrium Silk ◈", "Seda Animada + Vidro Fosco", "Animated Silk + Frosted Glass", false,
+     {8, 9, 13, 255}, {14, 16, 22, 198}, {22, 25, 34, 194}, {15, 17, 24, 192},
+     {24, 28, 38, 218}, {68, 74, 90, 255}, {246, 248, 252, 255}, {168, 176, 194, 255}, {110, 118, 136, 255},
+     {236, 240, 248, 255}, {0, 216, 255, 255}}
 };
 
 struct UiLayoutSpec {
@@ -135,7 +139,7 @@ struct UiLayoutSpec {
     SDL_Color colB;
 };
 
-constexpr int NUM_UI_LAYOUTS = 9;
+constexpr int NUM_UI_LAYOUTS = 10;
 constexpr UiLayoutSpec UI_LAYOUTS[NUM_UI_LAYOUTS] = {
     {"Padrão Neumórfico ★", "Neumorphic Default ★", "Vitrine 3D + Argila 3D", "3D Showcase + Soft Clay", {232, 236, 242, 255}, {127, 168, 248, 255}},
     {"Vision AnimeHub",     "Vision AnimeHub",      "Vidro Vision Pro + Top 10", "Vision Pro Glass + Top 10", {52, 42, 38, 255}, {138, 92, 246, 255}},
@@ -145,7 +149,8 @@ constexpr UiLayoutSpec UI_LAYOUTS[NUM_UI_LAYOUTS] = {
     {"Lâminas Anime Slash", "Anime Slash Blades",   "5 Lâminas Diagonais Anime", "5 Diagonal Anime Blades", {242, 243, 246, 255}, {36, 40, 56, 255}},
     {"Pastel Accordion",    "Pastel Accordion",     "4 Colunas Pastel Expansão", "4 Pastel Expand Columns", {141, 165, 196, 255}, {242, 172, 168, 255}},
     {"Poster Magazine",     "Poster Magazine",      "Palco Preto + Capas Bold", "Black Stage + Bold Covers", {8, 8, 12, 255}, {230, 36, 41, 255}},
-    {"Cinema Glow 3D",      "Cinema Glow 3D",       "Brilho Ambiente + Nota ★", "Ambient Glow + Rating ★", {14, 10, 16, 255}, {214, 38, 52, 255}}
+    {"Cinema Glow 3D",      "Cinema Glow 3D",       "Brilho Ambiente + Nota ★", "Ambient Glow + Rating ★", {14, 10, 16, 255}, {214, 38, 52, 255}},
+    {"Veltrium Silk Glass", "Veltrium Silk Glass",  "Seda Viva + Vidro Fosco",  "Live Silk + Frosted Glass", {10, 11, 16, 255}, {226, 232, 244, 255}}
 };
 
 struct WelcomeStyleSpec {
@@ -1545,6 +1550,10 @@ void fillRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int radius, SD
     } else if (g_themePreset == 9 && c.a < 245 && c.a >= 165 && w >= 72 && h >= 30 && w > 2 * rad + 4) {
         SDL_SetRenderDrawColor(r, 0, 229, 255, 140);
         SDL_RenderDrawLine(r, x + rad + 2, y + 1, x + w - 3 - rad, y + 1);
+    } else if (g_themePreset == 12 && c.a < 245 && c.a >= 150 && w >= 64 && h >= 28 && w > 2 * rad + 4) {
+        // Veltrium Frosted Glass crisp specular top highlight edge!
+        SDL_SetRenderDrawColor(r, 255, 255, 255, 44);
+        SDL_RenderDrawLine(r, x + rad + 2, y + 1, x + w - 3 - rad, y + 1);
     }
 }
 
@@ -2102,6 +2111,52 @@ void drawFuturistic3DBackdrop(SDL_Renderer* r, Uint32 now) {
     SDL_RenderDrawLine(r, SCREEN_W - 34, 82, SCREEN_W - 12, 82); SDL_RenderDrawLine(r, SCREEN_W - 12, 82, SCREEN_W - 12, 104);
     SDL_RenderDrawLine(r, 12, SCREEN_H - 52, 34, SCREEN_H - 52); SDL_RenderDrawLine(r, 12, SCREEN_H - 74, 12, SCREEN_H - 52);
     SDL_RenderDrawLine(r, SCREEN_W - 34, SCREEN_H - 52, SCREEN_W - 12, SCREEN_H - 52); SDL_RenderDrawLine(r, SCREEN_W - 12, SCREEN_H - 74, SCREEN_W - 12, SCREEN_H - 52);
+}
+
+// Veltrium Silk Glass Live Animated Backdrop (Theme #12 & Layout #9 — exact match to Veltrium Glass Showcase!)
+// Uses Nano Banana monochrome liquid silk texture (romfs/themes/veltrium_silk.jpg) tinted LIVE by accent color at 60 FPS!
+void drawVeltriumSilkBackdrop(SDL_Renderer* r, SDL_Texture* silkTex, SDL_Color accent, Uint32 now) {
+    fillRect(r, 0, 0, SCREEN_W, SCREEN_H, SDL_Color{7, 8, 12, 255});
+
+    // Live accent tint (supports Pure White Chrome, Electric Cyan, Royal Violet, Crimson, or ANY custom HSV color!)
+    Uint8 tr = static_cast<Uint8>(std::clamp(static_cast<int>(accent.r) * 88 / 100 + 30, 0, 255));
+    Uint8 tg = static_cast<Uint8>(std::clamp(static_cast<int>(accent.g) * 88 / 100 + 30, 0, 255));
+    Uint8 tb = static_cast<Uint8>(std::clamp(static_cast<int>(accent.b) * 88 / 100 + 30, 0, 255));
+
+    double phase = (g_effectsMode == 0) ? 0.0 : (static_cast<double>(now) * 0.00055);
+    int driftX = static_cast<int>(std::round(std::sin(phase) * 34.0));
+    int driftY = static_cast<int>(std::round(std::cos(phase * 0.82) * 22.0));
+    int zoom = 48 + static_cast<int>(std::round((0.5 + 0.5 * std::sin(phase * 0.65)) * 22.0));
+
+    if (silkTex) {
+        SDL_SetTextureBlendMode(silkTex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureColorMod(silkTex, tr, tg, tb);
+        SDL_SetTextureAlphaMod(silkTex, 238);
+        SDL_Rect dst{-zoom + driftX, -zoom + driftY, SCREEN_W + zoom * 2, SCREEN_H + zoom * 2};
+        SDL_RenderCopy(r, silkTex, nullptr, &dst);
+
+        // Secondary counter-drifting translucent silk wave layer for liquid ribbon shimmer!
+        if (g_effectsMode > 0) {
+            int drift2X = static_cast<int>(std::round(std::cos(phase * 1.15) * 44.0));
+            int drift2Y = static_cast<int>(std::round(std::sin(phase * 0.95) * 28.0));
+            SDL_SetTextureBlendMode(silkTex, SDL_BLENDMODE_ADD);
+            SDL_SetTextureColorMod(silkTex, accent.r, accent.g, accent.b);
+            SDL_SetTextureAlphaMod(silkTex, 62);
+            SDL_Rect dst2{-64 + drift2X, -48 + drift2Y, SCREEN_W + 128, SCREEN_H + 96};
+            SDL_RenderCopyEx(r, silkTex, nullptr, &dst2, 0.0, nullptr, SDL_FLIP_HORIZONTAL);
+            SDL_SetTextureBlendMode(silkTex, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureAlphaMod(silkTex, 255);
+            SDL_SetTextureColorMod(silkTex, 255, 255, 255);
+        }
+    } else {
+        for (int b = 0; b < 5; ++b) {
+            int bx = -120 + b * 290 + driftX;
+            fillCircle(r, bx, 180 + b * 85 + driftY, 180, SDL_Color{accent.r, accent.g, accent.b, 30});
+        }
+    }
+
+    // Subtle dark vignette to keep frosted glass cards & white typography ultra-legible!
+    fillRect(r, 0, 0, SCREEN_W, SCREEN_H, SDL_Color{6, 7, 11, 52});
 }
 
 // Pre-baked anti-aliased Pastel Matcha Sunburst Rays Texture (640x640 -> 60 FPS GPU rotation!)
@@ -3067,7 +3122,15 @@ private:
         kill(layoutHorizonTex_);
         kill(layoutVisionHeroTex_);
         kill(layoutSpatialHeroTex_);
+        kill(veltriumSilkTex_);
         layoutAssetsLoaded_ = false;
+        veltriumSilkLoaded_ = false;
+    }
+
+    void ensureVeltriumSilkLoaded() {
+        if (veltriumSilkLoaded_ || !renderer_) return;
+        veltriumSilkLoaded_ = true;
+        veltriumSilkTex_ = loadImageTextureFFmpeg(renderer_, "romfs:/themes/veltrium_silk.jpg");
     }
 
     void ensureLayoutAssetsLoaded() {
@@ -5725,8 +5788,8 @@ private:
 
             rows.push_back({104, MenuRowKind::Submenu, "⚙",
                 tr("Configurações Básicas", "Basic Settings"),
-                tr("Ajuste aparência, cores e estilo do app:\n• 12 Temas (Neumórfico 3D, Matcha Aris, OLED...)\n• 9 Layouts Nano Banana do Catálogo\n• Cantos dos cards e Idioma",
-                   "Adjust appearance, colors and app style:\n• 12 Themes (3D Neumorphic, Matcha Aris, OLED...)\n• 9 Nano Banana Catalog Layouts\n• Card corners and Language"),
+                tr("Ajuste aparência, cores e estilo do app:\n• 13 Temas (Neumórfico 3D, Veltrium Silk, Matcha Aris...)\n• 10 Layouts do Catálogo (incl. Veltrium Glass)\n• Cantos dos cards e Idioma",
+                   "Adjust appearance, colors and app style:\n• 13 Themes (3D Neumorphic, Veltrium Silk, Matcha Aris...)\n• 10 Catalog Layouts (incl. Veltrium Glass)\n• Card corners and Language"),
                 ">", false, true, MenuPageId::BasicSettings});
 
             rows.push_back({105, MenuRowKind::Submenu, "⚡",
@@ -5831,14 +5894,14 @@ private:
                    "Opens the full Theme & Colors screen with\nHSV color wheel and live preview."),
                 ">", false, true, MenuPageId::Root});
             rows.push_back({502, MenuRowKind::Submenu, "◐",
-                tr("Cor do Tema (12 Estilos)", "Theme Style (12 Presets)"),
-                tr("Troque o tema do app na hora sem reiniciar:\nNeumórfico 3D, Preto OLED, Matcha Aris,\nFuturista 3D, Vidro Aurora, Switch Branco e mais!",
-                   "Switch app theme instantly without restarting:\n3D Neumorphic, OLED Black, Matcha Aris,\nFuturistic 3D, Aurora Glass, Switch White & more!"),
+                tr("Cor do Tema (13 Estilos)", "Theme Style (13 Presets)"),
+                tr("Troque o tema do app na hora sem reiniciar:\nNeumórfico 3D, Veltrium Silk Glass, Matcha Aris,\nPreto OLED, Futurista 3D, Switch Branco e mais!",
+                   "Switch app theme instantly without restarting:\n3D Neumorphic, Veltrium Silk Glass, Matcha Aris,\nOLED Black, Futuristic 3D, Switch White & more!"),
                 isEn() ? curTheme.nameEn : curTheme.namePt, false, true, MenuPageId::ThemePicker});
             rows.push_back({503, MenuRowKind::Submenu, "⊞",
-                tr("Layout do Catálogo (9 Artes)", "Catalog Layout (9 Styles)"),
-                tr("Escolha entre 9 layouts visuais exclusivos com\nartes Nano Banana (Vitrine 3D, Vision AnimeHub,\nSpatial Cinema, Lâminas Anime Slash e mais!).",
-                   "Choose from 9 bespoke Nano Banana layouts\n(3D Showcase, Vision AnimeHub, Spatial Cinema,\nAnime Slash Blades and more!)."),
+                tr("Layout do Catálogo (10 Artes)", "Catalog Layout (10 Styles)"),
+                tr("Escolha entre 10 layouts visuais exclusivos:\nVeltrium Silk Glass, Vitrine 3D, Vision AnimeHub,\nSpatial Cinema, Lâminas Anime Slash e mais!",
+                   "Choose from 10 bespoke visual layouts:\nVeltrium Silk Glass, 3D Showcase, Vision AnimeHub,\nSpatial Cinema, Anime Slash Blades and more!"),
                 isEn() ? curLayout.nameEn : curLayout.namePt, false, true, MenuPageId::LayoutPicker});
             const char* cornerLblPt[3] = {"Suave", "Arredondado", "Ultra"};
             const char* cornerLblEn[3] = {"Subtle", "Rounded", "Ultra"};
@@ -7200,16 +7263,16 @@ private:
                     resetDesignDefaults();
                 }
             } else if (designSection_ == 6) {
-                // Galeria 3x3 dos 9 Layouts UI Completos (Vision Pro, Spatial Cinema, ColorSplit, Horizonte, Lâminas Anime, Pastel, Magazine, Glow 3D!)
+                // Galeria 4x3 dos 10 Layouts UI Completos (incl. Veltrium Silk Glass!)
                 if (kDir & HidNpadButton_AnyLeft) {
-                    if (designLayoutCursor_ % 3 == 0) focusPane_ = FocusPane::Groups;
+                    if (designLayoutCursor_ % 4 == 0) focusPane_ = FocusPane::Groups;
                     else --designLayoutCursor_;
                 } else if (kDir & HidNpadButton_AnyRight) {
                     designLayoutCursor_ = (designLayoutCursor_ + 1) % NUM_UI_LAYOUTS;
                 } else if (kDir & HidNpadButton_AnyUp) {
-                    designLayoutCursor_ = (designLayoutCursor_ + NUM_UI_LAYOUTS - 3) % NUM_UI_LAYOUTS;
+                    designLayoutCursor_ = (designLayoutCursor_ + NUM_UI_LAYOUTS - 4) % NUM_UI_LAYOUTS;
                 } else if (kDir & HidNpadButton_AnyDown) {
-                    designLayoutCursor_ = (designLayoutCursor_ + 3) % NUM_UI_LAYOUTS;
+                    designLayoutCursor_ = (designLayoutCursor_ + 4) % NUM_UI_LAYOUTS;
                 } else if (kDown & HidNpadButton_A) {
                     setUiLayout(designLayoutCursor_);
                 }
@@ -7217,9 +7280,23 @@ private:
             return true;
         }
 
-        // Catalog Tab (9 Complete Selectable UI Layouts + SaimoTV Hub + 3D Vitrine!)
+        // Catalog Tab (10 Complete Selectable UI Layouts incl. Veltrium Silk Glass + SaimoTV Hub + 3D Vitrine!)
         if (currentTab_ == AppTab::Catalog) {
             if (config_.uiLayout > 0) {
+                if (config_.uiLayout == 9 && ((kDown & HidNpadButton_ZL) || (kDown & HidNpadButton_ZR))) {
+                    // One-Click Veltrium Silk Accent Swap (Chrome White -> Cyan -> Royal Violet -> Crimson -> Magenta!)
+                    static constexpr SDL_Color silkSwatches[5] = {
+                        {236, 240, 248, 255}, {0, 216, 255, 255}, {139, 92, 246, 255},
+                        {255, 46, 126, 255},  {245, 166, 35, 255}
+                    };
+                    static const char* silkNamesPt[5] = {"Chrome Prata", "Ciano Elétrico", "Violeta Real", "Carmesim Neon", "Ouro Seda"};
+                    static const char* silkNamesEn[5] = {"Silver Chrome", "Electric Cyan", "Royal Violet", "Neon Crimson", "Silk Gold"};
+                    veltriumAccentIdx_ = (veltriumAccentIdx_ + ((kDown & HidNpadButton_ZR) ? 1 : 4)) % 5;
+                    const auto& sc = silkSwatches[veltriumAccentIdx_];
+                    setAccentRgb(sc.r, sc.g, sc.b, true);
+                    setToast(std::string("Veltrium Silk: ") + (isEn() ? silkNamesEn[veltriumAccentIdx_] : silkNamesPt[veltriumAccentIdx_]), 1800);
+                    return true;
+                }
                 if (kDown & HidNpadButton_Minus) {
                     setUiLayout((config_.uiLayout + 1) % NUM_UI_LAYOUTS);
                     return true;
@@ -8466,10 +8543,10 @@ private:
             // Right Switch OS Detail Panel controls
             if (tx >= 330 && tx <= 1256 && ty >= 86 && ty <= 454) {
                 focusPane_ = FocusPane::Items;
-                if (designSection_ == 0 && ty >= 150 && ty <= 448) {
+                if (designSection_ == 0 && ty >= 146 && ty <= 448) {
                     int col = (tx - 352) / 223;
-                    int row = (ty - 152) / 100;
-                    if (col >= 0 && col < 4 && row >= 0 && row < 3) {
+                    int row = (ty - 148) / 74;
+                    if (col >= 0 && col < 4 && row >= 0 && row < 4) {
                         int idx = row * 4 + col;
                         if (idx >= 0 && idx < NUM_THEME_PRESETS) {
                             setThemePreset(idx);
@@ -8548,10 +8625,10 @@ private:
                     resetDesignDefaults();
                     return;
                 } else if (designSection_ == 6 && ty >= 150 && ty <= 448) {
-                    int col = (tx - 352) / 298;
+                    int col = (tx - 352) / 223;
                     int row = (ty - 152) / 100;
-                    if (col >= 0 && col < 3 && row >= 0 && row < 3) {
-                        int idx = row * 3 + col;
+                    if (col >= 0 && col < 4 && row >= 0 && row < 3) {
+                        int idx = row * 4 + col;
                         if (idx >= 0 && idx < NUM_UI_LAYOUTS) {
                             setUiLayout(idx);
                             return;
@@ -8891,7 +8968,37 @@ private:
 
         if (currentTab_ == AppTab::Catalog) {
             if (config_.uiLayout > 0) {
-                // Touch support for all 8 copied UI layouts!
+                // Veltrium Silk Glass (Layout #9): One-Click Accent Swatch Dots at bottom-left + Workspace shortcuts!
+                if (config_.uiLayout == 9) {
+                    static constexpr SDL_Color silkSwatches[4] = {
+                        {236, 240, 248, 255}, {0, 216, 255, 255}, {139, 92, 246, 255}, {255, 46, 126, 255}
+                    };
+                    static const char* silkNamesPt[4] = {"Chrome Prata", "Ciano Elétrico", "Violeta Real", "Carmesim Neon"};
+                    static const char* silkNamesEn[4] = {"Silver Chrome", "Electric Cyan", "Royal Violet", "Neon Crimson"};
+                    if (ty >= 604 && ty <= 656 && tx >= 34 && tx <= 246) {
+                        for (int i = 0; i < 4; ++i) {
+                            int dx = 61 + i * 42;
+                            int dy = 630;
+                            if ((tx - dx) * (tx - dx) + (ty - dy) * (ty - dy) <= 18 * 18) {
+                                veltriumAccentIdx_ = i;
+                                setAccentRgb(silkSwatches[i].r, silkSwatches[i].g, silkSwatches[i].b, true);
+                                setToast(std::string("Veltrium Silk: ") + (isEn() ? silkNamesEn[i] : silkNamesPt[i]), 1800);
+                                return;
+                            }
+                        }
+                    }
+                    // Sidebar WORKSPACE quick taps (x: 34..246, y: 392..574)
+                    if (tx >= 34 && tx <= 246 && ty >= 392 && ty <= 574) {
+                        int wi = (ty - 392) / 36;
+                        if (wi == 0) switchTab(AppTab::History);
+                        else if (wi == 1) switchTab(AppTab::Favorites);
+                        else if (wi == 2) switchTab(AppTab::Lists);
+                        else if (wi == 3) switchTab(AppTab::Visual);
+                        else if (wi == 4) switchTab(AppTab::About);
+                        return;
+                    }
+                }
+                // Touch support for all 9 copied UI layouts!
                 if (ty >= 82 && ty <= 130 && tx >= 980 && tx <= 1256) {
                     setUiLayout((config_.uiLayout + 1) % NUM_UI_LAYOUTS);
                     return;
@@ -9598,6 +9705,8 @@ private:
             fillRect(renderer_, 0, 0, SCREEN_W, 74, SDL_Color{10, 15, 32, 192});
         } else if (g_themePreset == 10) {
             fillRect(renderer_, 0, 0, SCREEN_W, 74, SDL_Color{252, 255, 244, 214});
+        } else if (g_themePreset == 12) {
+            fillRect(renderer_, 0, 0, SCREEN_W, 74, SDL_Color{10, 12, 18, 198});
         } else {
             fillRect(renderer_, 0, 0, SCREEN_W, 74, COL_BG);
         }
@@ -9675,7 +9784,7 @@ private:
         fillRect(renderer_, 0, SCREEN_H - 48, SCREEN_W, 1, COL_BORDER);
 
         // Left: Floating Index / Status Capsule (cornerRadius = 17, height = 34)
-        std::string idxText = rightHint.empty() ? "HajinTV v5.0.0" : rightHint;
+        std::string idxText = rightHint.empty() ? "HajinTV v5.1.0" : rightHint;
         int iw = std::clamp(text_.measureWidth(text_.small(), idxText) + 28, 112, 270);
         int iy = SCREEN_H - 41;
         fillRoundedRect(renderer_, 20, iy, iw, 34, 17, COL_SURFACE);
@@ -10021,6 +10130,9 @@ private:
         } else if (g_themePreset == 10) {
             ensureArisAssetsLoaded();
             drawMatchaArisBackdrop(renderer_, arisSunburstTex_, now);
+        } else if (g_themePreset == 12) {
+            ensureVeltriumSilkLoaded();
+            drawVeltriumSilkBackdrop(renderer_, veltriumSilkTex_, accent_, now);
         }
         if (currentTab_ == AppTab::Updates || currentTab_ == AppTab::WhatsNew) {
             renderWhatsNewTab(now);
@@ -10153,7 +10265,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v5.0.0");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v5.1.0");
             return;
         }
 
@@ -10183,7 +10295,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v5.0.0");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v5.1.0");
             return;
         }
 
@@ -10217,7 +10329,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v5.0.0");
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v5.1.0");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -10244,7 +10356,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v5.0.0");
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v5.1.0");
         }
     }
 
@@ -10505,7 +10617,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v5.0.0");
+            "HajinTV v5.1.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -10802,7 +10914,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v5.0.0");
+            "HajinTV v5.1.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -10860,7 +10972,7 @@ private:
                           "Add your Channels URL in Manage Sources or check your console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v5.0.0");
+                         "HajinTV v5.1.0");
             return;
         }
 
@@ -10980,7 +11092,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v5.0.0");
+                     "HajinTV v5.1.0");
     }
 
     // =========================================================================
@@ -11393,7 +11505,7 @@ private:
                     fillRoundedRect(renderer_, cx, cy, cw, ch, 22, SDL_Color{0, 0, 0, 88});
                 }
             }
-        } else {
+        } else if (lay == 8) {
             // 8. CINEMA GLOW 3D — AMBIENT RADIAL GLOW + 5-CARD RATING STREAMING CAROUSEL (Video 6!)
             fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, SDL_Color{8, 7, 10, 255});
             static const SDL_Color glowCols[4] = {
@@ -11430,13 +11542,162 @@ private:
                     strokeRoundedRect(renderer_, cx, cy, cw, ch, 20, SDL_Color{255, 255, 255, 130});
                 }
             }
+        } else {
+            // 9. VELTRIUM SILK GLASS — LIVE ANIMATED SILK BACKDROP + FROSTED DARK GLASS WINDOW (YouTube Veltrium Showcase!)
+            ensureVeltriumSilkLoaded();
+            drawVeltriumSilkBackdrop(renderer_, veltriumSilkTex_, accent_, now);
+
+            // Outer Floating Frosted-Glass Window Frame (matching Veltrium 00:00-00:46!)
+            const int wx = 26, wy = 82, ww = 1228, wh = 576;
+            fillRoundedRect(renderer_, wx, wy, ww, wh, 18, SDL_Color{12, 13, 18, 196});
+            strokeRoundedRect(renderer_, wx, wy, ww, wh, 18, SDL_Color{255, 255, 255, 42});
+
+            // Window Top Header Bar ("V  HajinTV • Veltrium Glass")
+            fillRoundedRect(renderer_, wx, wy, ww, 44, 18, SDL_Color{16, 18, 25, 224});
+            fillRect(renderer_, wx, wy + 43, ww, 1, SDL_Color{255, 255, 255, 26});
+            text_.draw(text_.small(), "▶   📺   🔍", wx + 22, wy + 13, SDL_Color{165, 174, 192, 255});
+            text_.draw(text_.heading(), "V   HajinTV  •  Veltrium Glass", wx + ww / 2, wy + 10, COL_WHITE, 0, true);
+            text_.draw(text_.small(), tr("[ZL/ZR] Cor da Seda", "[ZL/ZR] Silk Accent"),
+                       wx + ww - 20 - text_.measureWidth(text_.small(), tr("[ZL/ZR] Cor da Seda", "[ZL/ZR] Silk Accent")),
+                       wy + 13, accent_);
+
+            // Left Frosted Sidebar Rail (CATÁLOGO / WORKSPACE + Bottom One-Click Accent Swatch Dots!)
+            const int sx = wx + 1, sy = wy + 44, sw = 224, sh = wh - 45;
+            fillRect(renderer_, sx, sy, sw, sh, SDL_Color{10, 11, 16, 218});
+            fillRect(renderer_, sx + sw, sy, 1, sh, SDL_Color{255, 255, 255, 24});
+
+            text_.draw(text_.small(), tr("CATÁLOGO", "FEATURES"), sx + 20, sy + 14, SDL_Color{110, 118, 138, 255});
+            const char* catItems[5] = {
+                tr("Destaques", "Featured"), tr("★ Melhores", "★ Top Rated"),
+                "2026", tr("Séries", "Series"), "Animes"
+            };
+            for (int i = 0; i < 5; ++i) {
+                int iy = sy + 40 + i * 38;
+                bool active = (i == (static_cast<int>(catalogSubView_) % 5));
+                if (active) {
+                    fillRoundedRect(renderer_, sx + 10, iy, sw - 20, 32, 9, SDL_Color{255, 255, 255, 22});
+                    fillRoundedRect(renderer_, sx + 10, iy + 6, 3, 20, 2, accent_);
+                }
+                text_.draw(text_.small(), catItems[i], sx + 26, iy + 7,
+                           active ? COL_WHITE : SDL_Color{156, 166, 184, 255});
+            }
+
+            text_.draw(text_.small(), "WORKSPACE", sx + 20, sy + 242, SDL_Color{110, 118, 138, 255});
+            const char* wsItems[5] = {
+                tr("Histórico", "History"), tr("Favoritos", "Favorites"),
+                tr("Listas", "Sources"), tr("Temas", "Themes"), tr("Sobre", "About")
+            };
+            for (int i = 0; i < 5; ++i) {
+                int iy = sy + 268 + i * 36;
+                text_.draw(text_.small(), wsItems[i], sx + 26, iy + 7, SDL_Color{148, 156, 174, 255});
+            }
+
+            // Bottom-Left One-Click Silk Accent Swatch Bar (00:37-00:46 in Veltrium video!)
+            fillRect(renderer_, sx + 14, sy + sh - 54, sw - 28, 1, SDL_Color{255, 255, 255, 22});
+            static constexpr SDL_Color silkSwatches[4] = {
+                {236, 240, 248, 255}, {0, 216, 255, 255}, {139, 92, 246, 255}, {255, 46, 126, 255}
+            };
+            for (int i = 0; i < 4; ++i) {
+                int dx = sx + 34 + i * 42;
+                int dy = sy + sh - 27;
+                bool cur = (veltriumAccentIdx_ == i);
+                if (cur) strokeCircle(renderer_, dx, dy, 13, 2, COL_WHITE);
+                fillCircle(renderer_, dx, dy, 10, silkSwatches[i]);
+            }
+
+            // Right Main 2-Column Frosted Glass Cards floating over the Live Silk Waves!
+            const int gx = sx + sw + 22, gy = sy + 18;
+            // Card 1 (Left Frosted Card): Focused Movie / Series Hero + Frosted Toggle & Silk Speed Bar
+            const int c1w = 468, c1h = 334;
+            fillRoundedRect(renderer_, gx, gy, c1w, c1h, 14, SDL_Color{14, 16, 23, 184});
+            strokeRoundedRect(renderer_, gx, gy, c1w, c1h, 14, SDL_Color{255, 255, 255, 38});
+            SDL_SetRenderDrawColor(renderer_, 255, 255, 255, 58);
+            SDL_RenderDrawLine(renderer_, gx + 16, gy + 1, gx + c1w - 16, gy + 1);
+
+            std::string ft, fs, fu, fyr; bool fisS = true; float frt = 9.2f; int fep = 16;
+            getItemInfo(customLayoutIdx_, ft, fs, fu, fisS, frt, fep, fyr);
+            drawItemPoster(customLayoutIdx_, gx + 18, gy + 18, 142, 206, 12, true);
+
+            // Top-right frosted toggle pill inside Hero Card (signature Veltrium look!)
+            fillRoundedRect(renderer_, gx + c1w - 64, gy + 18, 46, 24, 12, accent_);
+            fillCircle(renderer_, gx + c1w - 30, gy + 30, 9, SDL_Color{14, 16, 22, 255});
+
+            text_.draw(text_.heading(), ft, gx + 176, gy + 20, COL_WHITE, c1w - 252);
+            text_.draw(text_.small(), fisS ? tr("Série / Anime", "Series / Anime") : tr("Filme", "Movie"),
+                       gx + 176, gy + 54, accent_);
+            char fMeta[80];
+            std::snprintf(fMeta, sizeof(fMeta), "★ %.1f   •   %s   •   %d %s",
+                          frt, fyr.c_str(), std::max(1, fep), tr("eps", "eps"));
+            text_.draw(text_.small(), fMeta, gx + 176, gy + 82, SDL_Color{174, 182, 202, 255});
+            text_.draw(text_.small(), tr("Seda Animada (60 FPS)", "Live Silk Speed (60 FPS)"),
+                       gx + 176, gy + 124, SDL_Color{148, 156, 174, 255});
+            // Sleek Veltrium Range Slider bar
+            fillRoundedRect(renderer_, gx + 176, gy + 150, 260, 6, 3, SDL_Color{255, 255, 255, 36});
+            fillRoundedRect(renderer_, gx + 176, gy + 150, 178, 6, 3, accent_);
+            fillCircle(renderer_, gx + 176 + 178, gy + 153, 8, COL_WHITE);
+
+            fillRoundedRect(renderer_, gx + 176, gy + 180, 186, 40, 20, accent_);
+            text_.draw(text_.small(), tr("▶ Assistir Agora [A]", "▶ Watch Now [A]"),
+                       gx + 176 + 93, gy + 191, SDL_Color{12, 14, 20, 255}, 0, true);
+
+            // Bottom section inside Left Card: Frosted Status Strip
+            fillRect(renderer_, gx + 18, gy + 242, c1w - 36, 1, SDL_Color{255, 255, 255, 24});
+            text_.draw(text_.small(), tr("Vidro Fosco Translúcido • Ondas de Seda ao Vivo",
+                                         "Translucent Frosted Glass • Live Silk Waves"),
+                       gx + 20, gy + 258, SDL_Color{158, 166, 184, 255});
+            text_.draw(text_.small(), tr("Use [◀/▶] p/ navegar   •   [ZL/ZR] muda cor da seda!",
+                                         "Use [◀/▶] to browse   •   [ZL/ZR] swaps silk color!"),
+                       gx + 20, gy + 286, accent_);
+
+            // Card 2 (Right Frosted Card): Catálogo & Histórico Translúcido
+            const int c2x = gx + c1w + 18, c2w = 472, c2h = 334;
+            fillRoundedRect(renderer_, c2x, gy, c2w, c2h, 14, SDL_Color{14, 16, 23, 184});
+            strokeRoundedRect(renderer_, c2x, gy, c2w, c2h, 14, SDL_Color{255, 255, 255, 38});
+            SDL_SetRenderDrawColor(renderer_, 255, 255, 255, 58);
+            SDL_RenderDrawLine(renderer_, c2x + 16, gy + 1, c2x + c2w - 16, gy + 1);
+            text_.draw(text_.heading(), tr("Catálogo & Onde Parei", "Catalog & Continue Watching"),
+                       c2x + 20, gy + 16, COL_WHITE);
+            fillRect(renderer_, c2x + 18, gy + 50, c2w - 36, 1, SDL_Color{255, 255, 255, 24});
+
+            for (int row = 0; row < 4; ++row) {
+                int idx = customLayoutIdx_ + row;
+                std::string rt2, rs2, ru2, ryr2; bool risS = true; float rrt = 8.8f; int rep = 12;
+                getItemInfo(idx, rt2, rs2, ru2, risS, rrt, rep, ryr2);
+                int ry = gy + 62 + row * 64;
+                bool sel = (row == 0);
+                fillRoundedRect(renderer_, c2x + 16, ry, c2w - 32, 56, 10,
+                                sel ? SDL_Color{255, 255, 255, 26} : SDL_Color{255, 255, 255, 10});
+                if (sel) strokeRoundedRect(renderer_, c2x + 16, ry, c2w - 32, 56, 10, accent_);
+                drawItemPoster(idx, c2x + 24, ry + 6, 36, 44, 6, true);
+                text_.draw(text_.body(), rt2, c2x + 72, ry + 8, COL_WHITE, c2w - 175);
+                text_.draw(text_.small(), ryr2 + " • " + std::to_string(std::max(1, rep)) + " eps",
+                           c2x + 72, ry + 32, SDL_Color{156, 166, 184, 255});
+                char rb[16]; std::snprintf(rb, sizeof(rb), "★ %.1f", rrt);
+                text_.draw(text_.small(), rb, c2x + c2w - 74, ry + 18, accent_);
+            }
+
+            // Bottom Frosted Glass Poster Carousel Card (5 titles spanning full right width!)
+            const int bcy = gy + c1h + 16, bcw = c1w + 18 + c2w, bch = 152;
+            fillRoundedRect(renderer_, gx, bcy, bcw, bch, 14, SDL_Color{14, 16, 23, 176});
+            strokeRoundedRect(renderer_, gx, bcy, bcw, bch, 14, SDL_Color{255, 255, 255, 34});
+            for (int i = 0; i < 5; ++i) {
+                int idx = customLayoutIdx_ + i;
+                int ix = gx + 18 + i * 186;
+                int iy = bcy + 14;
+                bool sel = (i == 0);
+                drawItemPoster(idx, ix, iy, 172, 124, 10, true);
+                if (sel) {
+                    strokeRoundedRect(renderer_, ix, iy, 172, 124, 10, accent_);
+                    strokeRoundedRect(renderer_, ix + 1, iy + 1, 170, 122, 9, accent_);
+                }
+            }
         }
 
         renderFooter(std::string(tr("Layout: ", "Layout: ")) +
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v5.0.0");
+                     "HajinTV v5.1.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -11737,7 +11998,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v5.0.0");
+                         "HajinTV v5.1.0");
             return;
         }
 
@@ -11970,7 +12231,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v5.0.0");
+                         "HajinTV v5.1.0");
             return;
         }
 
@@ -12540,7 +12801,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v5.0.0");
+                     "HajinTV v5.1.0");
     }
 
     void renderHistoryTab() {
@@ -12686,7 +12947,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v5.0.0");
+                     "HajinTV v5.1.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -12795,14 +13056,15 @@ private:
         bool rightFocused = (focusPane_ == FocusPane::Items);
 
         if (designSection_ == 0) {
-            // SECTION 0: GALERIA 4x3 SIMÉTRICA DE 12 ESTILOS (Neumórfico 3D Padrão + 11 Estilos incl. Matcha Aris & Switch Branco!)
+            // SECTION 0: GALERIA 4x4 DE 13 ESTILOS (Neumórfico 3D Padrão + 12 Estilos incl. Matcha Aris & Veltrium Silk Glass!)
             ensureArisAssetsLoaded();
-            text_.draw(text_.heading(), tr("Estilos de Design & Temas (12 Opções)", "Design Styles & Themes (12 Presets)"),
-                       px + 28, py + 14, COL_TEXT);
+            ensureVeltriumSilkLoaded();
+            text_.draw(text_.heading(), tr("Estilos de Design & Temas (13 Opções)", "Design Styles & Themes (13 Presets)"),
+                       px + 28, py + 12, COL_TEXT);
             text_.draw(text_.small(),
-                       tr("Padrão: Neumórfico 3D (Argila + Luz/Sombra Real). Escolha qualquer estilo na grade 4x3 com [Setas]+[A] ou toque:",
-                          "Default: 3D Neumorphic (Soft Clay + Real Light/Shadow). Pick any style in the 4x3 grid with [D-Pad]+[A] or touch:"),
-                       px + 28, py + 44, COL_TEXT_MUTED, pw - 56);
+                       tr("Inclui Neumórfico 3D, Matcha Aris e o novo Veltrium Silk Glass! Escolha com [Setas]+[A] ou toque:",
+                          "Includes 3D Neumorphic, Matcha Aris & new Veltrium Silk Glass! Pick with [D-Pad]+[A] or touch:"),
+                       px + 28, py + 40, COL_TEXT_MUTED, pw - 56);
 
             for (int i = 0; i < NUM_THEME_PRESETS; ++i) {
                 const auto& pr = THEME_PRESETS[i];
@@ -12812,55 +13074,49 @@ private:
                 bool cursor = rightFocused && (designThemeCursor_ == i);
 
                 int cx = 352 + col * 223;
-                int cy = 152 + row * 100 - (cursor ? lift : 0);
+                int cy = 148 + row * 74 - (cursor ? lift : 0);
                 int cw = 212;
-                int ch = 92;
+                int ch = 68;
 
-                drawSoftCardShadow(renderer_, cx, cy, cw, ch, 16);
-                fillRoundedRect(renderer_, cx, cy, cw, ch, 16,
+                drawSoftCardShadow(renderer_, cx, cy, cw, ch, 14);
+                fillRoundedRect(renderer_, cx, cy, cw, ch, 14,
                                 SDL_Color{pr.surface.r, pr.surface.g, pr.surface.b, 255});
                 if (cursor) {
-                    drawFocusEffect(renderer_, cx, cy, cw, ch, 16, pr.accent, accentBright_, pulse);
+                    drawFocusEffect(renderer_, cx, cy, cw, ch, 14, pr.accent, accentBright_, pulse);
                 } else if (g_themePreset != 0 || active) {
-                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, active ? pr.accent : pr.border);
-                    if (active) strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, ch - 2, 15, pr.accent);
+                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 14, active ? pr.accent : pr.border);
+                    if (active) strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, ch - 2, 13, pr.accent);
                 }
 
                 // Left compact mini visual swatch + right title/subtitle
-                int swX = cx + 8, swY = cy + 9, swW = 62, swH = 74;
-                fillRoundedRect(renderer_, swX, swY, swW, swH, 11, pr.bg);
+                int swX = cx + 7, swY = cy + 7, swW = 54, swH = 54;
+                fillRoundedRect(renderer_, swX, swY, swW, swH, 10, pr.bg);
                 if (i == 0) {
-                    // Mini 3D Neumorphic Knob + Toggle ON + Primary Pill!
-                    drawNeuCircleRaised(renderer_, swX + 22, swY + 24, 12, SDL_Color{234, 238, 244, 255});
-                    fillCircle(renderer_, swX + 22, swY + 8, 2, pr.accent);
-                    drawNeuToggle(renderer_, swX + 10, swY + 46, 42, 18, true, pr.accent);
+                    drawNeuCircleRaised(renderer_, swX + 18, swY + 18, 9, SDL_Color{234, 238, 244, 255});
+                    drawNeuToggle(renderer_, swX + 8, swY + 33, 38, 15, true, pr.accent);
                 } else if (i == 8) {
-                    fillCircle(renderer_, swX + 31, swY + 36, 18, SDL_Color{124, 92, 255, 220});
-                    fillCircle(renderer_, swX + 39, swY + 30, 12, SDL_Color{244, 86, 182, 210});
-                    fillRoundedRect(renderer_, swX + 12, swY + 22, 38, 28, 7, SDL_Color{255, 255, 255, 205});
+                    fillCircle(renderer_, swX + 24, swY + 28, 14, SDL_Color{124, 92, 255, 220});
+                    fillCircle(renderer_, swX + 34, swY + 22, 10, SDL_Color{244, 86, 182, 210});
                 } else if (i == 9) {
-                    SDL_SetRenderDrawColor(renderer_, 0, 229, 255, 80);
-                    SDL_RenderDrawLine(renderer_, swX + 4, swY + 52, swX + swW - 4, swY + 52);
-                    drawFuturistic3DWireframe(renderer_, swX + 31, swY + 32, 18, now, pr.accent, pr.accent2);
+                    drawFuturistic3DWireframe(renderer_, swX + 27, swY + 27, 15, now, pr.accent, pr.accent2);
                 } else if (i == 10 && arisHeroTex_) {
-                    fillRoundedRect(renderer_, swX + 3, swY + 6, 56, 62, 10, SDL_Color{128, 138, 96, 255});
-                    SDL_Rect hDst{swX + 5, swY + 8, 52, 58};
+                    SDL_Rect hDst{swX + 3, swY + 3, 48, 48};
                     SDL_RenderCopy(renderer_, arisHeroTex_, nullptr, &hDst);
+                } else if (i == 12 && veltriumSilkTex_) {
+                    SDL_Rect sDst{swX + 2, swY + 2, 50, 50};
+                    SDL_RenderCopy(renderer_, veltriumSilkTex_, nullptr, &sDst);
+                    strokeRoundedRect(renderer_, swX + 2, swY + 2, 50, 50, 8, SDL_Color{255, 255, 255, 70});
                 } else {
-                    fillGradientRoundedRect(renderer_, swX + 6, swY + 8, swW - 12, 34, 8, pr.accent, pr.accent2);
-                    fillCircle(renderer_, swX + 16, swY + 56, 6, pr.accent);
-                    fillCircle(renderer_, swX + 31, swY + 56, 6, pr.accent2);
-                    fillCircle(renderer_, swX + 46, swY + 56, 6, pr.text);
+                    fillGradientRoundedRect(renderer_, swX + 5, swY + 6, swW - 10, 26, 7, pr.accent, pr.accent2);
+                    fillCircle(renderer_, swX + 14, swY + 42, 5, pr.accent);
+                    fillCircle(renderer_, swX + 27, swY + 42, 5, pr.accent2);
+                    fillCircle(renderer_, swX + 40, swY + 42, 5, pr.text);
                 }
-                text_.draw(text_.small(), isEn() ? pr.nameEn : pr.namePt, cx + 78, cy + 18, pr.text, cw - 104);
-                text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 78, cy + 44, pr.muted, cw - 88);
-                if (i == 0 && !active) {
-                    fillRoundedRect(renderer_, cx + cw - 58, cy + 64, 50, 18, 9, pr.accent);
-                    text_.draw(text_.small(), tr("PADRÃO", "DEFAULT"), cx + cw - 33, cy + 65, COL_WHITE, 0, true);
-                }
+                text_.draw(text_.small(), isEn() ? pr.nameEn : pr.namePt, cx + 68, cy + 12, pr.text, cw - 92);
+                text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 68, cy + 36, pr.muted, cw - 76);
                 if (active) {
-                    fillCircle(renderer_, cx + cw - 17, cy + 24, 10, pr.accent);
-                    text_.draw(text_.small(), "✓", cx + cw - 17, cy + 16, COL_WHITE, 0, true);
+                    fillCircle(renderer_, cx + cw - 15, cy + 18, 9, pr.accent);
+                    text_.draw(text_.small(), "✓", cx + cw - 15, cy + 10, (i == 12) ? SDL_Color{12, 14, 20, 255} : COL_WHITE, 0, true);
                 }
             }
 
@@ -13127,25 +13383,26 @@ private:
             text_.draw(text_.body(), tr("[A] Restaurar Padrão Agora", "[A] Restore Defaults Now"),
                        358 + 180, 340, COL_WHITE, 0, true);
         } else {
-            // SECTION 6: GALERIA 3x3 DE 9 LAYOUTS UI COMPLETOS (COPIADOS DAS REFERÊNCIAS!)
+            // SECTION 6: GALERIA 4x3 DE 10 LAYOUTS UI COMPLETOS (INCL. VELTRIUM SILK GLASS!)
             ensureLayoutAssetsLoaded();
-            text_.draw(text_.heading(), tr("Layouts UI Completos (9 Interfaces Exclusivas)", "Complete UI Layouts (9 Full Interfaces)"),
+            ensureVeltriumSilkLoaded();
+            text_.draw(text_.heading(), tr("Layouts UI Completos (10 Interfaces Exclusivas)", "Complete UI Layouts (10 Full Interfaces)"),
                        px + 28, py + 14, COL_TEXT);
             text_.draw(text_.small(),
-                       tr("Troca o layout INTEIRO do Catálogo! Escolha com [Setas]+[A], toque ou aperte [-] no Catálogo:",
-                          "Switches the ENTIRE Catalog layout! Pick with [D-Pad]+[A], touch, or press [-] in Catalog:"),
+                       tr("Troca o layout INTEIRO do Catálogo (incl. Veltrium Silk Glass)! Escolha com [Setas]+[A] ou toque:",
+                          "Switches the ENTIRE Catalog layout (incl. Veltrium Silk Glass)! Pick with [D-Pad]+[A] or touch:"),
                        px + 28, py + 44, COL_TEXT_MUTED, pw - 56);
 
             for (int i = 0; i < NUM_UI_LAYOUTS; ++i) {
                 const auto& sp = UI_LAYOUTS[i];
-                int col = i % 3;
-                int row = i / 3;
+                int col = i % 4;
+                int row = i / 4;
                 bool active = (config_.uiLayout == i);
                 bool cursor = rightFocused && (designLayoutCursor_ == i);
 
-                int cx = 352 + col * 298;
+                int cx = 352 + col * 223;
                 int cy = 152 + row * 100 - (cursor ? lift : 0);
-                int cw = 286;
+                int cw = 212;
                 int ch = 92;
 
                 drawSoftCardShadow(renderer_, cx, cy, cw, ch, 16);
@@ -13156,32 +13413,37 @@ private:
                     strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, active ? accent_ : COL_BORDER);
                 }
 
-                int swX = cx + 10, swY = cy + 10, swW = 78, swH = 72;
+                int swX = cx + 8, swY = cy + 10, swW = 60, swH = 72;
                 fillGradientRoundedRect(renderer_, swX, swY, swW, swH, 10, sp.colA, sp.colB);
                 if (i == 3) {
-                    fillRect(renderer_, swX + 4,  swY + 8, 17, 56, SDL_Color{11, 99, 184, 255});
-                    fillRect(renderer_, swX + 21, swY + 8, 18, 56, SDL_Color{246, 198, 39, 255});
-                    fillRect(renderer_, swX + 39, swY + 8, 18, 56, SDL_Color{200, 30, 36, 255});
-                    fillRect(renderer_, swX + 57, swY + 8, 17, 56, SDL_Color{13, 107, 68, 255});
+                    fillRect(renderer_, swX + 4,  swY + 8, 13, 56, SDL_Color{11, 99, 184, 255});
+                    fillRect(renderer_, swX + 17, swY + 8, 13, 56, SDL_Color{246, 198, 39, 255});
+                    fillRect(renderer_, swX + 30, swY + 8, 13, 56, SDL_Color{200, 30, 36, 255});
+                    fillRect(renderer_, swX + 43, swY + 8, 13, 56, SDL_Color{13, 107, 68, 255});
                 } else if (i == 5 && layoutBladeTex_[0]) {
-                    SDL_Rect mDst{swX + 4, swY + 4, swW - 8, swH - 8};
+                    SDL_Rect mDst{swX + 3, swY + 4, swW - 6, swH - 8};
                     SDL_RenderCopy(renderer_, layoutBladeTex_[0], nullptr, &mDst);
                 } else if (i == 4 && layoutHorizonTex_) {
-                    SDL_Rect mDst{swX + 4, swY + 4, swW - 8, swH - 8};
+                    SDL_Rect mDst{swX + 3, swY + 4, swW - 6, swH - 8};
                     SDL_RenderCopy(renderer_, layoutHorizonTex_, nullptr, &mDst);
+                } else if (i == 9 && veltriumSilkTex_) {
+                    SDL_Rect mDst{swX + 2, swY + 3, swW - 4, swH - 6};
+                    SDL_RenderCopy(renderer_, veltriumSilkTex_, nullptr, &mDst);
+                    fillRoundedRect(renderer_, swX + 6, swY + 10, swW - 12, 52, 6, SDL_Color{14, 16, 22, 168});
+                    strokeRoundedRect(renderer_, swX + 6, swY + 10, swW - 12, 52, 6, SDL_Color{255, 255, 255, 76});
                 } else if (i == 6) {
-                    fillRect(renderer_, swX + 4,  swY + 8, 17, 56, SDL_Color{141, 165, 196, 255});
-                    fillRect(renderer_, swX + 21, swY + 8, 18, 56, SDL_Color{242, 172, 168, 255});
-                    fillRect(renderer_, swX + 39, swY + 8, 18, 56, SDL_Color{169, 183, 162, 255});
-                    fillRect(renderer_, swX + 57, swY + 8, 17, 56, SDL_Color{181, 174, 219, 255});
+                    fillRect(renderer_, swX + 4,  swY + 8, 13, 56, SDL_Color{141, 165, 196, 255});
+                    fillRect(renderer_, swX + 17, swY + 8, 13, 56, SDL_Color{242, 172, 168, 255});
+                    fillRect(renderer_, swX + 30, swY + 8, 13, 56, SDL_Color{169, 183, 162, 255});
+                    fillRect(renderer_, swX + 43, swY + 8, 13, 56, SDL_Color{181, 174, 219, 255});
                 } else {
-                    fillRoundedRect(renderer_, swX + 8, swY + 12, swW - 16, 24, 6, SDL_Color{255, 255, 255, 90});
-                    fillRoundedRect(renderer_, swX + 8, swY + 42, 28, 20, 5, SDL_Color{255, 255, 255, 65});
-                    fillRoundedRect(renderer_, swX + 42, swY + 42, 28, 20, 5, SDL_Color{255, 255, 255, 65});
+                    fillRoundedRect(renderer_, swX + 6, swY + 12, swW - 12, 22, 6, SDL_Color{255, 255, 255, 90});
+                    fillRoundedRect(renderer_, swX + 6, swY + 40, 22, 20, 5, SDL_Color{255, 255, 255, 65});
+                    fillRoundedRect(renderer_, swX + 32, swY + 40, 22, 20, 5, SDL_Color{255, 255, 255, 65});
                 }
 
-                text_.draw(text_.small(), isEn() ? sp.nameEn : sp.namePt, cx + 98, cy + 16, COL_TEXT, cw - 126);
-                text_.draw(text_.small(), isEn() ? sp.subEn : sp.subPt, cx + 98, cy + 44, COL_TEXT_MUTED, cw - 108);
+                text_.draw(text_.small(), isEn() ? sp.nameEn : sp.namePt, cx + 76, cy + 16, COL_TEXT, cw - 98);
+                text_.draw(text_.small(), isEn() ? sp.subEn : sp.subPt, cx + 76, cy + 44, COL_TEXT_MUTED, cw - 84);
                 if (active) {
                     fillCircle(renderer_, cx + cw - 18, cy + 22, 10, accent_);
                     text_.draw(text_.small(), "✓", cx + cw - 18, cy + 14, COL_WHITE, 0, true);
@@ -13244,7 +13506,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v5.0.0");
+                         "HajinTV v5.1.0");
             return;
         }
 
@@ -13294,7 +13556,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v5.0.0");
+                         "HajinTV v5.1.0");
             return;
         }
 
@@ -13355,7 +13617,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v5.0.0");
+                         "HajinTV v5.1.0");
             return;
         }
 
@@ -13411,7 +13673,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v5.0.0");
+                     "HajinTV v5.1.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -13792,7 +14054,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v5.0.0");
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v5.1.0");
             return;
         }
 
@@ -14804,6 +15066,9 @@ private:
     SDL_Texture* layoutHorizonTex_ = nullptr;
     SDL_Texture* layoutVisionHeroTex_ = nullptr;
     SDL_Texture* layoutSpatialHeroTex_ = nullptr;
+    bool veltriumSilkLoaded_ = false;
+    SDL_Texture* veltriumSilkTex_ = nullptr;
+    int veltriumAccentIdx_ = 0;
     int designLayoutCursor_ = 0;
     int customLayoutIdx_ = 0;
 

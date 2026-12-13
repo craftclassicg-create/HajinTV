@@ -137,8 +137,8 @@ struct AppConfig {
     std::string feedbackWebhookUrl;
     std::string language = "pt-BR"; // "pt-BR" or "en"
     bool lightTheme = true;         // true = Tema Claro Neumórfico 3D (padrão), false = Tema Preto (OLED)
-    int themePreset = 0;            // 0=Neumórfico 3D (Padrão), 1=Preto OLED, 2=Neo-Apple, 3=Vidro Aurora, 4=Bento Pop, 5=Creme & Pink, 6=Sakura Rosa, 7=Nuvem Azul, 8=Vidro Iridescente, 9=Futurista 3D, 10=Matcha Aris, 11=Switch Branco
-    int uiLayout = 0;               // 0=Padrão Vitrine 3D, 1=Vision AnimeHub, 2=Spatial Cinema, 3=ColorSplit 4-Cols, 4=Horizonte Expedição, 5=Lâminas Anime Slash, 6=Pastel Accordion, 7=Poster Magazine, 8=Cinema Glow 3D
+    int themePreset = 0;            // 0=Neumórfico 3D (Padrão), 1..11=Estilos, 12=Veltrium Silk Glass
+    int uiLayout = 0;               // 0=Padrão Vitrine 3D, 1..8=Layouts, 9=Veltrium Silk Glass
     int cornerStyle = 1;            // 0 = Suave, 1 = Arredondado (padrão), 2 = Ultra Redondo
     int effectsMode = 3;            // 0 = Desligados, 1 = Suaves, 2 = Completos, 3 = Chiclete 🫧 (padrão)
     int focusStyle = 0;             // 0 = Brilho Pulsante (Switch), 1 = Borda Limpa, 2 = Sombra 3D
@@ -1420,10 +1420,10 @@ inline AppConfig loadConfig() {
             cfg.lightTheme = (lv != "dark" && lv != "black" && lv != "preto");
             if (!cfg.lightTheme && cfg.themePreset == 0) cfg.themePreset = 1;
         } else if (k == "theme_preset") {
-            cfg.themePreset = parseIntClamped(v, 0, 0, 11);
-            cfg.lightTheme = (cfg.themePreset != 1 && cfg.themePreset != 9);
+            cfg.themePreset = parseIntClamped(v, 0, 0, 12);
+            cfg.lightTheme = (cfg.themePreset != 1 && cfg.themePreset != 9 && cfg.themePreset != 12);
         } else if (k == "ui_layout") {
-            cfg.uiLayout = parseIntClamped(v, 0, 0, 8);
+            cfg.uiLayout = parseIntClamped(v, 0, 0, 9);
         } else if (k == "corner_style") {
             cfg.cornerStyle = parseIntClamped(v, 1, 0, 2);
         } else if (k == "effects_mode") {
@@ -1469,8 +1469,8 @@ inline bool saveConfig(const AppConfig& cfg) {
     f << "feedback_webhook_url=" << sanitizeTsvField(cfg.feedbackWebhookUrl) << '\n';
     f << "language=" << sanitizeTsvField(cfg.language) << '\n';
     f << "theme_mode=" << (cfg.lightTheme ? "light" : "dark") << '\n';
-    f << "theme_preset=" << std::clamp(cfg.themePreset, 0, 11) << '\n';
-    f << "ui_layout=" << std::clamp(cfg.uiLayout, 0, 8) << '\n';
+    f << "theme_preset=" << std::clamp(cfg.themePreset, 0, 12) << '\n';
+    f << "ui_layout=" << std::clamp(cfg.uiLayout, 0, 9) << '\n';
     f << "corner_style=" << std::clamp(cfg.cornerStyle, 0, 2) << '\n';
     f << "effects_mode=" << std::clamp(cfg.effectsMode, 0, 3) << '\n';
     f << "focus_style=" << std::clamp(cfg.focusStyle, 0, 2) << '\n';
@@ -2659,7 +2659,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "5.0.0";
+constexpr const char* APP_CURRENT_VERSION = "5.1.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2865,6 +2865,12 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"5.1.0", "2026-12-13", "Novo Tema & Layout Veltrium Silk Glass (Fundo de Seda Animado + Vidro Fosco)!",
+         {"Novo Tema #13 'Veltrium Silk Glass ◈' em Tema & Cores e no Menu (X) -> Configurações Básicas: fundo de ondas de seda líquida gerado pelo Nano Banana (romfs/themes/veltrium_silk.jpg) animado a 60 FPS com tingimento em tempo real pela sua cor de destaque!",
+          "Novo Layout #10 'Veltrium Silk Glass' no Catálogo: janela de vidro fosco translúcido sobre as ondas de seda com barra lateral CATÁLOGO/WORKSPACE, cards de vidro em 2 colunas e troca instantânea de cor (Chrome Branco, Ciano, Violeta, Carmesim ou HSV) no rodapé da barra lateral!",
+          "Todos os cards, barras e menus ganham vidro fosco escuro com borda especular translúcida deixando o brilho da seda passar por trás"},
+         {"Grades de Temas (13 opções) e Layouts (10 opções) ajustadas com suporte completo a Joy-Con e Touchscreen sem sobreposição"},
+         {"Arquivos alterados: romfs/themes/veltrium_silk.jpg (51 KB), source/main.cpp (drawVeltriumSilkBackdrop, Tema #12, Layout #9), source/m3u.hpp, updates.json, Makefile"}},
         {"5.0.0", "2026-12-13", "Sistema de Menu & Navegação Switch (Estilo NX-Mod-Manager) para Filmes & Séries!",
          {"Novo GlobalHeader com Cápsulas Flutuantes estilo Switch OS: barra [ZL] ••• [ZR] com destaque deslizante animado + Cápsula de Título + Cápsula de Status (FPS, RAM, Hora, Wi-Fi, Bateria)",
           "Novo GlobalFooter com Cápsula de Índice (1 / N) à esquerda e Cápsulas Individuais de Botões (CapsuleHints) à direita",
