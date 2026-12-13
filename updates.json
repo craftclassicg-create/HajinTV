@@ -1,9 +1,25 @@
 {
-  "latest_version": "4.5.2",
+  "latest_version": "4.5.3",
   "required": true,
   "published_at": "2026-12-13",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.5.2/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.5.3/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.5.3",
+      "date": "2026-12-13",
+      "title": "Personagens Vivos (Live-Anime): Piscar Suave, Respiração & Balanço do Cabelo!",
+      "novidades": [
+        "Motor Live-Anime a 60 FPS no Switch: todos os personagens agora respiram suavemente, têm balanço de cabelo na brisa e piscam os olhos naturalmente!",
+        "Matcha Aris pisca sincronizada no retrato principal, bolha Eye-Zoom e faixa de olhos",
+        "Todas as 5 personagens das Lâminas Anime Slash, ColorSplit, Vision AnimeHub e Spatial Cinema Pro com movimento suave"
+      ],
+      "correcoes": [
+        "Respeita o modo Efeitos (Desligados deixa estático para máxima economia de bateria)"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp (animeBlinkAmount, drawLiveAnimeCharacter, drawSlantedBlade animado), source/m3u.hpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "4.5.2",
       "date": "2026-12-13",

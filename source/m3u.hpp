@@ -2639,7 +2639,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.5.2";
+constexpr const char* APP_CURRENT_VERSION = "4.5.3";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2845,6 +2845,12 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.5.3", "2026-12-13", "Personagens Vivos (Live-Anime): Piscar Suave, Respiração & Balanço do Cabelo!",
+         {"Motor Live-Anime a 60 FPS no Switch (drawLiveAnimeCharacter + drawSlantedBlade animado): todos os personagens agora respiram suavemente, têm balanço de cabelo com brisa em ondas e piscam os olhos de forma natural!",
+          "Matcha Aris pisca sincronizada no retrato principal, bolha Eye-Zoom e faixa de olhos + balanço suave no cabelo matcha",
+          "Todas as 5 personagens das Lâminas Anime Slash, ColorSplit, Vision AnimeHub e Spatial Cinema Pro ganham vida com piscar escalonado e vento suave"},
+         {"Respeita automaticamente o modo Efeitos (Desligados = estático para economia de bateria; Suaves / Completos / Chiclete = movimento suave)"},
+         {"Arquivos alterados: source/main.cpp (animeBlinkAmount, drawLiveAnimeCharacter, drawSlantedBlade animado, renderArisCharacterBoard), source/m3u.hpp, updates.json, Makefile"}},
         {"4.5.2", "2026-12-13", "Novo Efeito Chiclete (Elástico) no Menu (X) e nos Efeitos!",
          {"Novo modo 'Chiclete' em Tema & Cores -> Cantos & Efeitos (Desligados / Suaves / Completos / Chiclete)",
           "Menu (X) com física real de mola elástica (overshoot + esticamento tipo chiclete ao abrir e quique elástico em cada botão selecionado!)",

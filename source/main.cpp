@@ -1711,14 +1711,118 @@ void drawNeuCardBarsIcon(SDL_Renderer* r, int cx, int cy, SDL_Color col) {
     fillRoundedRect(r, cx + 6,  cy - 10, 5, 22, 2, col);
 }
 
-// Fast 60 FPS Diagonal Slanted Blade Renderer (Duet Night Abyss Anime Slash Layout!)
+// Natural periodic anime eye-blink curve (0.0 = open, 1.0 = softly closed, 180ms blink every ~4.4s!)
+double animeBlinkAmount(Uint32 now, Uint32 phaseMs) {
+    if (g_effectsMode == 0) return 0.0;
+    const Uint32 period = 4400;
+    Uint32 t = (now + phaseMs) % period;
+    if (t < 180) {
+        return std::sin(static_cast<double>(t) / 180.0 * PI);
+    }
+    if (((now + phaseMs) / period) % 2 == 1 && t >= 260 && t < 420) {
+        return std::sin(static_cast<double>(t - 260) / 160.0 * PI) * 0.92;
+    }
+    return 0.0;
+}
+
+// Soft 60 FPS Live2D-style Anime Character Renderer:
+// Gentle breathing + soft traveling hair-breeze wave + natural eye blink!
+void drawLiveAnimeCharacter(SDL_Renderer* r, SDL_Texture* tex, SDL_Rect dst, Uint32 now,
+                            Uint32 phaseMs = 0, double eyeBandY = 0.42, double hairAmp = 2.6,
+                            SDL_Color lidCol = {245, 224, 214, 255}) {
+    if (!tex || dst.w <= 4 || dst.h <= 4) return;
+    if (g_effectsMode == 0) {
+        SDL_RenderCopy(r, tex, nullptr, &dst);
+        return;
+    }
+    int texW = 0, texH = 0;
+    SDL_QueryTexture(tex, nullptr, nullptr, &texW, &texH);
+    if (texW <= 0 || texH <= 0) {
+        SDL_RenderCopy(r, tex, nullptr, &dst);
+        return;
+    }
+
+    double ph = static_cast<double>(phaseMs) * 0.0017;
+    double breath = std::sin(static_cast<double>(now) * 0.0018 + ph);
+    double breathScale = 1.0 + (g_effectsMode == 1 ? 0.006 : 0.012) * (0.5 + 0.5 * breath);
+    int breathLift = static_cast<int>(std::round(-breath * (g_effectsMode == 1 ? 1.2 : 2.2)));
+    double amp = (g_effectsMode == 1) ? (hairAmp * 0.45) : hairAmp;
+    double blink = animeBlinkAmount(now, phaseMs);
+
+    SDL_Rect prevClip{};
+    bool hadClip = (SDL_RenderIsClipEnabled(r) == SDL_TRUE);
+    if (hadClip) SDL_RenderGetClipRect(r, &prevClip);
+    SDL_RenderSetClipRect(r, &dst);
+
+    const int strips = 20;
+    int scaledW = static_cast<int>(std::round(static_cast<double>(dst.w) * breathScale));
+    int scaledH = static_cast<int>(std::round(static_cast<double>(dst.h) * breathScale));
+    int baseX = dst.x - (scaledW - dst.w) / 2;
+    int baseY = dst.y + (dst.h - scaledH) + breathLift;
+
+    for (int s = 0; s < strips; ++s) {
+        double r0 = static_cast<double>(s) / strips;
+        double r1 = static_cast<double>(s + 1) / strips;
+        double rMid = 0.5 * (r0 + r1);
+
+        double eyeDist = std::fabs(rMid - eyeBandY);
+        double swayWeight = (eyeDist < 0.09) ? 0.28 : (0.65 + 0.45 * std::sin(rMid * PI));
+        int dx = static_cast<int>(std::round(
+            std::sin(static_cast<double>(now) * 0.0023 + rMid * 4.6 + ph) * amp * swayWeight));
+
+        int sy0 = static_cast<int>(std::round(r0 * texH));
+        int sy1 = static_cast<int>(std::round(r1 * texH));
+        int dy0 = baseY + static_cast<int>(std::round(r0 * scaledH));
+        int dy1 = baseY + static_cast<int>(std::round(r1 * scaledH));
+
+        if (blink > 0.05 && eyeDist < 0.06) {
+            int pinch = static_cast<int>(std::round(blink * 2.2));
+            if (rMid < eyeBandY) dy1 += pinch;
+            else dy0 -= pinch;
+        }
+
+        SDL_Rect src{0, sy0, texW, std::max(1, sy1 - sy0)};
+        SDL_Rect stripDst{baseX + dx, dy0, scaledW, std::max(1, dy1 - dy0)};
+        SDL_RenderCopy(r, tex, &src, &stripDst);
+    }
+
+    if (blink > 0.08 && eyeBandY > 0.05 && eyeBandY < 0.90) {
+        int eyeY = baseY + static_cast<int>(std::round(eyeBandY * scaledH));
+        int eyeHalfSpan = std::max(10, static_cast<int>(scaledW * 0.14));
+        int eyeW = std::max(12, static_cast<int>(scaledW * 0.15));
+        int lidH = std::max(2, static_cast<int>(std::round(scaledH * 0.042 * blink)));
+        int cx = baseX + scaledW / 2;
+        Uint8 lidA = static_cast<Uint8>(std::clamp(blink * 215.0, 0.0, 225.0));
+        Uint8 lashA = static_cast<Uint8>(std::clamp(blink * 220.0, 0.0, 230.0));
+        for (int side = -1; side <= 1; side += 2) {
+            int ex = cx + side * eyeHalfSpan - eyeW / 2;
+            fillRoundedRect(r, ex, eyeY - lidH / 2, eyeW, lidH, std::max(2, lidH / 2),
+                            SDL_Color{lidCol.r, lidCol.g, lidCol.b, lidA});
+            SDL_SetRenderDrawColor(r, 72, 54, 58, lashA);
+            SDL_RenderDrawLine(r, ex + 2, eyeY + lidH / 2, ex + eyeW - 2, eyeY + lidH / 2);
+        }
+    }
+
+    if (hadClip) SDL_RenderSetClipRect(r, &prevClip);
+    else SDL_RenderSetClipRect(r, nullptr);
+}
+
+// Fast 60 FPS Diagonal Slanted Blade Renderer with Live-Anime Hair Sway, Breathing & Soft Eye Blink!
 void drawSlantedBlade(SDL_Renderer* r, SDL_Texture* tex, int xTop, int y, int w, int h,
-                      int slantPx, SDL_Color fallbackCol, SDL_Color borderCol) {
+                      int slantPx, SDL_Color fallbackCol, SDL_Color borderCol,
+                      Uint32 now = 0, Uint32 phaseMs = 0) {
     if (w <= 2 || h <= 2) return;
     int texW = 0, texH = 0;
     if (tex) SDL_QueryTexture(tex, nullptr, nullptr, &texW, &texH);
+    bool anim = (g_effectsMode > 0 && now > 0);
+    double ph = static_cast<double>(phaseMs) * 0.0019;
+    double breath = anim ? std::sin(static_cast<double>(now) * 0.0019 + ph) : 0.0;
+    double amp = (g_effectsMode == 1) ? 1.1 : 2.4;
+    double blink = anim ? animeBlinkAmount(now, phaseMs) : 0.0;
+
     const int bands = 32;
     for (int b = 0; b < bands; ++b) {
+        double ratio = static_cast<double>(b) / bands;
         int by0 = y + (b * h) / bands;
         int by1 = y + ((b + 1) * h) / bands;
         int bh = std::max(1, by1 - by0);
@@ -1727,14 +1831,34 @@ void drawSlantedBlade(SDL_Renderer* r, SDL_Texture* tex, int xTop, int y, int w,
         if (tex && texW > 0 && texH > 0) {
             int sy0 = (b * texH) / bands;
             int sy1 = ((b + 1) * texH) / bands;
-            SDL_Rect src{0, sy0, texW, std::max(1, sy1 - sy0)};
+            int srcShiftX = 0;
+            int srcShiftY = 0;
+            if (anim) {
+                double hairMask = (std::fabs(ratio - 0.30) < 0.07) ? 0.25 : (0.7 + 0.3 * std::sin(ratio * PI));
+                srcShiftX = static_cast<int>(std::round(
+                    std::sin(static_cast<double>(now) * 0.0024 + ratio * 4.8 + ph) * amp * hairMask));
+                srcShiftY = static_cast<int>(std::round(breath * 2.2));
+            }
+            int sx = std::clamp(srcShiftX, 0, std::max(0, texW - 8));
+            int sw = std::max(4, texW - std::abs(srcShiftX));
+            int sy = std::clamp(sy0 + srcShiftY, 0, std::max(0, texH - 2));
+            int sh = std::max(1, std::min(texH - sy, std::max(1, sy1 - sy0)));
+            SDL_Rect src{sx, sy, sw, sh};
             SDL_RenderCopy(r, tex, &src, &dst);
+
+            if (blink > 0.14 && b == 9 && w >= 180) {
+                int eyeCx = bx + w / 2;
+                int ew = std::max(14, w / 9);
+                int eh = std::max(2, static_cast<int>(std::round(6.0 * blink)));
+                Uint8 la = static_cast<Uint8>(std::clamp(blink * 190.0, 0.0, 200.0));
+                fillRoundedRect(r, eyeCx - ew - 10, by0 + 2, ew, eh, 2, SDL_Color{240, 224, 218, la});
+                fillRoundedRect(r, eyeCx + 10,      by0 + 2, ew, eh, 2, SDL_Color{240, 224, 218, la});
+            }
         } else {
             SDL_SetRenderDrawColor(r, fallbackCol.r, fallbackCol.g, fallbackCol.b, fallbackCol.a);
             SDL_RenderFillRect(r, &dst);
         }
     }
-    // Crisp slanted diagonal edges
     SDL_SetRenderDrawColor(r, borderCol.r, borderCol.g, borderCol.b, borderCol.a);
     SDL_RenderDrawLine(r, xTop, y, xTop - slantPx, y + h);
     SDL_RenderDrawLine(r, xTop + w, y, xTop + w - slantPx, y + h);
@@ -2938,7 +3062,7 @@ private:
         fillRoundedRect(renderer_, frameX, frameY, frameW, frameH, 22, COL_WHITE);
         if (arisHeroTex_) {
             SDL_Rect heroDst{frameX + 3, frameY + 3, frameW - 6, frameH - 6};
-            SDL_RenderCopy(renderer_, arisHeroTex_, nullptr, &heroDst);
+            drawLiveAnimeCharacter(renderer_, arisHeroTex_, heroDst, now, 0, 0.50, 2.8, SDL_Color{250, 230, 218, 255});
         } else {
             fillRoundedRect(renderer_, frameX + 3, frameY + 3, frameW - 6, frameH - 6, 20, mintMatcha);
         }
@@ -3033,6 +3157,12 @@ private:
         if (arisEyeZoomTex_) {
             SDL_Rect ezDst{ezCx - ezR, ezCy - ezR, ezR * 2, ezR * 2};
             SDL_RenderCopy(renderer_, arisEyeZoomTex_, nullptr, &ezDst);
+            double blink = animeBlinkAmount(now, 0);
+            if (blink > 0.1) {
+                int bh = std::max(2, static_cast<int>(ezR * 1.15 * blink));
+                fillRoundedRect(renderer_, ezCx - ezR + 4, ezCy - bh / 2, ezR * 2 - 8, bh, bh / 2,
+                                SDL_Color{250, 230, 218, static_cast<Uint8>(blink * 225.0)});
+            }
         }
         int esW = std::max(88, bSize / 4);
         int esH = 30;
@@ -3042,6 +3172,12 @@ private:
         if (arisEyesStripTex_) {
             SDL_Rect esDst{esX, esY, esW, esH};
             SDL_RenderCopy(renderer_, arisEyesStripTex_, nullptr, &esDst);
+            double blink = animeBlinkAmount(now, 0);
+            if (blink > 0.1) {
+                int bh = std::max(2, static_cast<int>(esH * 0.72 * blink));
+                fillRoundedRect(renderer_, esX + 6, esY + (esH - bh) / 2, esW - 12, bh, bh / 2,
+                                SDL_Color{250, 230, 218, static_cast<Uint8>(blink * 225.0)});
+            }
         }
 
         // 8. Bottom-Left Olive Double-Photo Frame (mini1 happy smile + mini2 sweet portrait!)
@@ -8809,7 +8945,7 @@ private:
         // Drawer Header ("☰ Menu   v4.5.2")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.5.2";
+        std::string ver = "v4.5.3";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -9044,7 +9180,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.5.2");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.5.3");
             return;
         }
 
@@ -9074,7 +9210,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.5.2");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.5.3");
             return;
         }
 
@@ -9108,7 +9244,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.5.2");
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.5.3");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -9135,7 +9271,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.5.2");
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.5.3");
         }
     }
 
@@ -9396,7 +9532,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.5.2");
+            "HajinTV v4.5.3");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -9693,7 +9829,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.5.2");
+            "HajinTV v4.5.3");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -9751,7 +9887,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.5.2");
+                         "HajinTV v4.5.3");
             return;
         }
 
@@ -9871,7 +10007,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.5.2");
+                     "HajinTV v4.5.3");
     }
 
     // =========================================================================
@@ -9983,7 +10119,7 @@ private:
             int hx = 368, hy = 146, hw = 858, hh = 266;
             if (layoutVisionHeroTex_) {
                 SDL_Rect hDst{hx, hy, hw, hh};
-                SDL_RenderCopy(renderer_, layoutVisionHeroTex_, nullptr, &hDst);
+                drawLiveAnimeCharacter(renderer_, layoutVisionHeroTex_, hDst, now, 400, 0.38, 1.8, SDL_Color{40, 32, 30, 255});
             } else {
                 drawItemPoster(customLayoutIdx_, hx, hy, hw, hh, 20, true);
             }
@@ -10042,7 +10178,7 @@ private:
             }
             if (layoutSpatialHeroTex_) {
                 SDL_Rect sDst{cx0, 142, 640, 258};
-                SDL_RenderCopy(renderer_, layoutSpatialHeroTex_, nullptr, &sDst);
+                drawLiveAnimeCharacter(renderer_, layoutSpatialHeroTex_, sDst, now, 900, 0.34, 1.8, SDL_Color{24, 26, 36, 255});
                 strokeRoundedRect(renderer_, cx0, 142, 640, 258, 18, SDL_Color{255, 255, 255, 55});
             } else {
                 drawItemPoster(customLayoutIdx_, cx0, 142, 640, 258, 18, true);
@@ -10096,7 +10232,7 @@ private:
                     int imgW = act ? 240 : std::min(cw - 12, 132);
                     int imgH = act ? 390 : 320;
                     SDL_Rect dst{cx + (act ? cw - imgW - 14 : (cw - imgW) / 2), by + bh - imgH, imgW, imgH};
-                    SDL_RenderCopy(renderer_, layoutBladeTex_[c], nullptr, &dst);
+                    drawLiveAnimeCharacter(renderer_, layoutBladeTex_[c], dst, now, static_cast<Uint32>(c * 1150), 0.28, act ? 2.8 : 1.4);
                 }
                 if (act) {
                     std::string t, s, u, yr; bool isS = true; float rt = 9.0f; int ep = 16;
@@ -10206,7 +10342,8 @@ private:
                 bool act = (b == activeBlade);
                 int bw = act ? 320 : 94;
                 drawSlantedBlade(renderer_, layoutBladeTex_[b], bx, 108, bw, 530, slant,
-                                 SDL_Color{34, 38, 52, 255}, act ? accent_ : SDL_Color{255, 255, 255, 255});
+                                 SDL_Color{34, 38, 52, 255}, act ? accent_ : SDL_Color{255, 255, 255, 255},
+                                 now, static_cast<Uint32>(b * 970));
                 if (act) {
                     std::string t, s, u, yr; bool isS = true; float rt = 9.2f; int ep = 24;
                     getItemInfo(customLayoutIdx_, t, s, u, isS, rt, ep, yr);
@@ -10326,7 +10463,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v4.5.2");
+                     "HajinTV v4.5.3");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -10627,7 +10764,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.5.2");
+                         "HajinTV v4.5.3");
             return;
         }
 
@@ -10860,7 +10997,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.5.2");
+                         "HajinTV v4.5.3");
             return;
         }
 
@@ -11430,7 +11567,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.5.2");
+                     "HajinTV v4.5.3");
     }
 
     void renderHistoryTab() {
@@ -11576,7 +11713,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.5.2");
+                     "HajinTV v4.5.3");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -12134,7 +12271,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.5.2");
+                         "HajinTV v4.5.3");
             return;
         }
 
@@ -12184,7 +12321,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.5.2");
+                         "HajinTV v4.5.3");
             return;
         }
 
@@ -12198,7 +12335,7 @@ private:
             if (arisHeroTex_) {
                 fillRoundedRect(renderer_, pvX + 18, pY, 134, 134, 18, SDL_Color{128, 138, 96, 255});
                 SDL_Rect hD{pvX + 22, pY + 4, 126, 126};
-                SDL_RenderCopy(renderer_, arisHeroTex_, nullptr, &hD);
+                drawLiveAnimeCharacter(renderer_, arisHeroTex_, hD, now, 0, 0.50, 2.2, SDL_Color{250, 230, 218, 255});
             }
             if (arisAvatarTex_) {
                 fillCircle(renderer_, pvX + 36, pY + 18, 20, COL_WHITE);
@@ -12245,7 +12382,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.5.2");
+                         "HajinTV v4.5.3");
             return;
         }
 
@@ -12301,7 +12438,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.5.2");
+                     "HajinTV v4.5.3");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -12682,7 +12819,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.5.2");
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.5.3");
             return;
         }
 
