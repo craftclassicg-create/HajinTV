@@ -39,8 +39,8 @@ inline constexpr const char* COMMENTS_FILE = "sdmc:/switch/HajinTV/comments.tsv"
 inline constexpr const char* DEFAULT_ADMIN_USER = "admin";
 inline constexpr const char* DEFAULT_ADMIN_PASS = "hajin2026";
 inline constexpr const char* DEFAULT_USER_AGENT = "HajinTV/1.4 (Nintendo Switch; IPTV)";
-inline constexpr const char* DEFAULT_CHANNELS_SOURCE = "https://canais-saimo.pages.dev/";
-inline constexpr const char* DEFAULT_VOD_SOURCE = "https://filmes-saimo.pages.dev/";
+inline constexpr const char* DEFAULT_CHANNELS_SOURCE = "";
+inline constexpr const char* DEFAULT_VOD_SOURCE = "";
 inline constexpr size_t MAX_M3U_DOWNLOAD_BYTES = 24 * 1024 * 1024; // 24 MB Switch Applet-safe cap
 
 inline constexpr uint32_t CAT_FLAG_ANIME   = 1u << 0;
@@ -2639,7 +2639,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.5.0";
+constexpr const char* APP_CURRENT_VERSION = "4.5.1";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2845,6 +2845,11 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.5.1", "2026-12-13", "Links em branco ao iniciar + Tela Configurar Listas estilo Switch",
+         {"Todos os links de Canais e Filmes/Séries agora iniciam 100% em branco para você colar qualquer link (.m3u, .m3u8, portal .txt/.json ou Cartão SD)",
+          "Tela Configurar Listas redesenhada no estilo limpo do aplicativo de Nintendo Switch: cabeçalho dedicado (sem barra de círculos), títulos com barra vertical '|', borda de foco ciano e botão flutuante '(B) Voltar'"},
+         {"Botão 'Restaurar Padrão' substituído por 'Limpar Links' sem URLs pré-preenchidas"},
+         {"Arquivos alterados: source/m3u.hpp (DEFAULT_CHANNELS_SOURCE/DEFAULT_VOD_SOURCE vazios), source/main.cpp (renderListsTab estilo Switch), updates.json, Makefile"}},
         {"4.5.0", "2026-12-13", "Pacote Completo de Artes Exclusivas Nano Banana para os 9 Layouts UI",
          {"8 artes exclusivas inéditas criadas pelo Nano Banana e otimizadas no romfs/layouts/ para rodar a 60 FPS no Switch:",
           "Banner Hero Seinen exclusivo para Vision AnimeHub (vision_hero.jpg) e Banner Cyber-Hero Neon para Spatial Cinema Pro (spatial_hero.jpg)",

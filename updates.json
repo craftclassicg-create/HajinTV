@@ -1,9 +1,24 @@
 {
-  "latest_version": "4.5.0",
+  "latest_version": "4.5.1",
   "required": true,
   "published_at": "2026-12-13",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.5.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.5.1/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.5.1",
+      "date": "2026-12-13",
+      "title": "Links em branco ao iniciar + Tela Configurar Listas estilo Switch",
+      "novidades": [
+        "Links de Canais e Filmes/Séries agora iniciam 100% em branco para o usuário escolher qualquer link (.m3u, .m3u8, portal ou Cartão SD)",
+        "Tela Configurar Listas redesenhada no estilo limpo do aplicativo de Nintendo Switch (cabeçalho dedicado sem círculos, títulos '|', foco ciano e botão '(B) Voltar')"
+      ],
+      "correcoes": [
+        "Removidos endereços pré-preenchidos ao iniciar o aplicativo pela primeira vez"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/m3u.hpp (links padrão vazios), source/main.cpp (renderListsTab estilo Switch), updates.json, Makefile"
+      ]
+    },
     {
       "version": "4.5.0",
       "date": "2026-12-13",

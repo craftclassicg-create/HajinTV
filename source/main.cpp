@@ -5078,11 +5078,11 @@ private:
 
     void executeListsAction(int actionIdx) {
         switch (actionIdx) {
-            case 0: { // Edit Canais source URL (like SaimoTV "Canais")
+            case 0: { // Edit Canais source URL
                 std::string url;
                 if (openSwitchKeyboard(tr("Endereço da Lista de Canais", "Channels Source URL"),
-                                       tr("Ex: https://canais-saimo.pages.dev/ ou link .m3u (vazio desativa)",
-                                          "Ex: https://canais-saimo.pages.dev/ or .m3u link (empty disables)"),
+                                       tr("Cole qualquer link .m3u / .m3u8 ou portal (vazio desativa)",
+                                          "Paste any .m3u / .m3u8 or portal URL (empty disables)"),
                                        config_.channelsSourceUrl,
                                        url,
                                        512)) {
@@ -5096,11 +5096,11 @@ private:
                 }
                 break;
             }
-            case 1: { // Edit Filmes e séries source URL (like SaimoTV "Filmes e séries")
+            case 1: { // Edit Filmes e séries source URL
                 std::string url;
                 if (openSwitchKeyboard(tr("Endereço de Filmes e Séries", "Movies & Series Source URL"),
-                                       tr("Ex: https://filmes-saimo.pages.dev/ ou link .m3u (vazio desativa)",
-                                          "Ex: https://filmes-saimo.pages.dev/ or .m3u link (empty disables)"),
+                                       tr("Cole qualquer link .m3u / .m3u8 ou portal (vazio desativa)",
+                                          "Paste any .m3u / .m3u8 or portal URL (empty disables)"),
                                        config_.vodSourceUrl,
                                        url,
                                        512)) {
@@ -5114,26 +5114,26 @@ private:
                 }
                 break;
             }
-            case 2: { // Save & Load Sources (White primary button!)
+            case 2: { // Save & Load Sources
                 hajin::saveConfig(config_);
                 if (config_.channelsSourceUrl.empty() && config_.vodSourceUrl.empty()) {
                     channels_.clear();
                     allSeries_.clear();
                     vodIndex_ = hajin::SaimoVodIndex{};
                     recountCategories();
-                    setToast(tr("Configurações salvas (fontes principais desativadas).",
-                                "Settings saved (main sources disabled)."));
+                    setToast(tr("Configurações salvas (nenhum link ativo).",
+                                "Settings saved (no active links)."));
                 } else {
                     startLoadingConfiguredSources();
                 }
                 break;
             }
-            case 3: { // Restore Default Saimo URLs
-                config_.channelsSourceUrl = hajin::DEFAULT_CHANNELS_SOURCE;
-                config_.vodSourceUrl = hajin::DEFAULT_VOD_SOURCE;
+            case 3: { // Clear all source URLs cleanly
+                config_.channelsSourceUrl.clear();
+                config_.vodSourceUrl.clear();
                 hajin::saveConfig(config_);
-                setToast(tr("Endereços padrão restaurados! Clique em Salvar e Carregar.",
-                            "Default URLs restored! Click Save & Load."));
+                setToast(tr("Links limpos! Digite qualquer endereço quando desejar.",
+                            "Links cleared! Enter any URL whenever you want."));
                 break;
             }
             case 4: { // Add custom M3U URL
@@ -6900,6 +6900,10 @@ private:
             rebuildCatalogStatsAndTrending();
             catalogFocusTick_ = tabAnimStartTick_;
         } else if (currentTab_ == AppTab::Lists) {
+            if (kDown & HidNpadButton_B) {
+                switchTab(AppTab::Catalog);
+                return true;
+            }
             constexpr int numActions = 8;
             if (kDir & HidNpadButton_AnyLeft) {
                 focusPane_ = FocusPane::Groups;
@@ -8318,7 +8322,12 @@ private:
             rebuildCatalogStatsAndTrending();
             catalogFocusTick_ = tabAnimStartTick_;
         } else if (currentTab_ == AppTab::Lists) {
-            // Left SaimoTV-inspired "Listas e conteúdo" card
+            // Bottom-Right "(B) Voltar" pill (x: 1090..1260, y: 650..708)
+            if (tx >= 1090 && tx <= 1260 && ty >= 648 && ty <= 708) {
+                switchTab(AppTab::Catalog);
+                return;
+            }
+            // Left Switch Settings card ("| Fontes")
             if (tx >= 24 && tx <= 650) {
                 if (tx >= 542 && tx <= 626 && ty >= 176 && ty <= 206) {
                     config_.channelsSourceUrl.clear();
@@ -8761,7 +8770,7 @@ private:
         // Drawer Header ("☰ Menu   v4.2.0")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.5.0";
+        std::string ver = "v4.5.1";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -8868,6 +8877,11 @@ private:
             renderSlideOutMenu(now);
             return;
         }
+        if (currentTab_ == AppTab::Lists) {
+            renderListsTab(now);
+            renderSlideOutMenu(now);
+            return;
+        }
         renderTopBar(now);
         if (currentTab_ == AppTab::Search) {
             renderSearchTab(now);
@@ -8879,8 +8893,6 @@ private:
             renderFavoritesTab(now);
         } else if (currentTab_ == AppTab::History) {
             renderHistoryTab();
-        } else if (currentTab_ == AppTab::Lists) {
-            renderListsTab();
         } else if (currentTab_ == AppTab::Visual) {
             renderVisualTab(now);
         } else if (currentTab_ == AppTab::Feedback) {
@@ -8986,7 +8998,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.5.0");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.5.1");
             return;
         }
 
@@ -9016,7 +9028,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.5.0");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.5.1");
             return;
         }
 
@@ -9050,7 +9062,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.5.0");
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.5.1");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -9077,7 +9089,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.5.0");
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.5.1");
         }
     }
 
@@ -9338,7 +9350,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.5.0");
+            "HajinTV v4.5.1");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -9635,7 +9647,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.5.0");
+            "HajinTV v4.5.1");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -9693,7 +9705,7 @@ private:
                           "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.5.0");
+                         "HajinTV v4.5.1");
             return;
         }
 
@@ -9813,7 +9825,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.5.0");
+                     "HajinTV v4.5.1");
     }
 
     // =========================================================================
@@ -10268,7 +10280,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v4.5.0");
+                     "HajinTV v4.5.1");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -10569,7 +10581,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.5.0");
+                         "HajinTV v4.5.1");
             return;
         }
 
@@ -10799,7 +10811,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.5.0");
+                         "HajinTV v4.5.1");
             return;
         }
 
@@ -11369,7 +11381,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.5.0");
+                     "HajinTV v4.5.1");
     }
 
     void renderHistoryTab() {
@@ -11515,7 +11527,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.5.0");
+                     "HajinTV v4.5.1");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -12073,7 +12085,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.5.0");
+                         "HajinTV v4.5.1");
             return;
         }
 
@@ -12123,7 +12135,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.5.0");
+                         "HajinTV v4.5.1");
             return;
         }
 
@@ -12184,7 +12196,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.5.0");
+                         "HajinTV v4.5.1");
             return;
         }
 
@@ -12240,7 +12252,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.5.0");
+                     "HajinTV v4.5.1");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -12621,7 +12633,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.5.0");
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.5.1");
             return;
         }
 
@@ -12739,96 +12751,134 @@ private:
                      sg.name);
     }
 
-    void renderListsTab() {
-        // LEFT PANEL: SaimoTV-inspired "Listas e conteúdo" configuration!
-        const int lx = 24, ly = 86, lw = 626, lh = 578;
-        fillRoundedRect(renderer_, lx, ly, lw, lh, 20, COL_SURFACE);
-        strokeRoundedRect(renderer_, lx, ly, lw, lh, 20,
+    void renderListsTab(Uint32 now) {
+        double pulse = uiPulse(now, 230.0);
+
+        // 1. Clean Dedicated Switch Homebrew Header (NO circular top icons — matching reference Switch app!)
+        fillRect(renderer_, 0, 0, SCREEN_W, 72, COL_BG);
+        fillRect(renderer_, 24, 71, SCREEN_W - 48, 1, COL_BORDER);
+
+        fillCircle(renderer_, 46, 36, 15, COL_TEXT);
+        text_.draw(text_.small(), "CF", 46, 27, COL_SURFACE, 0, true);
+        text_.draw(text_.heading(), tr("Configurar Listas", "Manage Sources"), 72, 23, COL_TEXT);
+
+        // Right: Real Switch Telemetry (FPS | Switch Clock | Real Wi-Fi/X | Real Battery %)
+        {
+            std::string batStr = std::to_string(batteryPct_) + "%";
+            std::string clkStr = switchClockStr_.empty()
+                ? formatClockHHMM(static_cast<int64_t>(std::time(nullptr)))
+                : switchClockStr_;
+            std::string fpsStr = "FPS:" + std::to_string(fpsDisplay_);
+            int batW = text_.measureWidth(text_.small(), batStr);
+            int clkW = text_.measureWidth(text_.small(), clkStr);
+            int fpsW = text_.measureWidth(text_.small(), fpsStr);
+
+            int rx = SCREEN_W - 28;
+            rx -= 30;
+            drawBatteryIcon(renderer_, rx, 29, batteryPct_, batteryCharging_, COL_TEXT);
+            rx -= (batW + 10);
+            text_.draw(text_.small(), batStr, rx, 27, batteryCharging_ ? COL_GREEN : COL_TEXT);
+            rx -= 34;
+            drawWifiIcon(renderer_, rx + 8, 35, netConnected_, netWifiStrength_,
+                         netIsEthernet_ ? accent_ : COL_TEXT, COL_TEXT_MUTED);
+            rx -= (clkW + 16);
+            text_.draw(text_.small(), clkStr, rx, 27, COL_TEXT);
+            rx -= (fpsW + 16);
+            SDL_Color fpsCol = (fpsDisplay_ >= 55) ? COL_TEXT_DIM : (fpsDisplay_ >= 30 ? COL_GOLD : COL_LIVE_RED);
+            text_.draw(text_.small(), fpsStr, rx, 27, fpsCol);
+        }
+
+        // LEFT CARD: Switch Settings "| Fontes (Canais & Filmes/Séries)" — starts 100% BLANK!
+        const int lx = 24, ly = 86, lw = 626, lh = 556;
+        drawSoftCardShadow(renderer_, lx, ly, lw, lh, 16);
+        fillRoundedRect(renderer_, lx, ly, lw, lh, 16, COL_SURFACE);
+        strokeRoundedRect(renderer_, lx, ly, lw, lh, 16,
                           focusPane_ == FocusPane::Groups ? accent_ : COL_BORDER);
 
-        text_.draw(text_.heading(), tr("Listas e conteúdo", "Lists & Content"), lx + 24, ly + 16, COL_TEXT);
+        fillRoundedRect(renderer_, lx + 24, ly + 18, 3, 24, 1, COL_TEXT_MUTED);
+        text_.draw(text_.heading(), tr("Fontes de Conteúdo", "Content Sources"), lx + 36, ly + 16, COL_TEXT);
         text_.draw(text_.small(),
-                   tr("Endereços de onde o app lê os canais ao vivo e o catálogo de filmes e séries.",
-                      "Addresses where the app loads live channels and the movies & series catalog."),
-                   lx + 24, ly + 46, COL_TEXT_MUTED, lw - 48);
-        text_.draw(text_.small(),
-                   tr("Troque por outros, ou apague [Y] e salve para desativar aquela parte.",
-                      "Replace them, or clear [Y] and save to disable that section."),
-                   lx + 24, ly + 66, COL_TEXT_DIM, lw - 48);
+                   tr("Cole qualquer link .m3u / .m3u8 ou portal (.txt/.json). Começa em branco!",
+                      "Paste any .m3u / .m3u8 or portal (.txt/.json) link. Starts blank!"),
+                   lx + 24, ly + 48, COL_TEXT_MUTED, lw - 48);
 
-        // Field 0: Canais (Channels)
+        // Field 0: Link de Canais
         bool f0 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 0);
-        text_.draw(text_.body(), tr("Canais", "Live Channels"), lx + 24, 180, COL_TEXT);
-        fillRoundedRect(renderer_, lx + lw - 108, 178, 84, 26, 13, {48, 18, 24, 255});
-        strokeRoundedRect(renderer_, lx + lw - 108, 178, 84, 26, 13, {180, 62, 74, 255});
-        text_.draw(text_.small(), tr("Apagar [Y]", "Clear [Y]"), lx + lw - 66, 182, {252, 165, 165, 255}, 0, true);
+        text_.draw(text_.body(), tr("Link de Canais", "Channels URL"), lx + 24, 180, COL_TEXT);
+        fillRoundedRect(renderer_, lx + lw - 108, 178, 84, 26, 13, COL_PANEL);
+        strokeRoundedRect(renderer_, lx + lw - 108, 178, 84, 26, 13, COL_BORDER);
+        text_.draw(text_.small(), tr("Limpar [Y]", "Clear [Y]"), lx + lw - 66, 182, COL_LIVE_RED, 0, true);
 
-        fillRoundedRect(renderer_, lx + 24, 210, lw - 48, 42, 12, f0 ? COL_CARD_FOCUS : COL_PANEL);
-        strokeRoundedRect(renderer_, lx + 24, 210, lw - 48, 42, 12, f0 ? accentBright_ : COL_BORDER);
+        fillRoundedRect(renderer_, lx + 24, 210, lw - 48, 42, 12, f0 ? accentSoft_ : COL_PANEL);
+        if (f0) drawFocusEffect(renderer_, lx + 24, 210, lw - 48, 42, 12, accent_, accentBright_, pulse);
+        else strokeRoundedRect(renderer_, lx + 24, 210, lw - 48, 42, 12, COL_BORDER);
         text_.draw(text_.body(),
                    config_.channelsSourceUrl.empty()
-                       ? tr("(desativado — pressione [A] para digitar o endereço)",
-                            "(disabled — press [A] to enter URL)")
+                       ? tr("(em branco — pressione [A] para colar seu link)",
+                            "(blank — press [A] to enter your link)")
                        : config_.channelsSourceUrl,
                    lx + 38, 220,
                    config_.channelsSourceUrl.empty() ? COL_TEXT_DIM : COL_TEXT,
                    lw - 76);
         text_.draw(text_.small(),
-                   tr("Lista de canais ao vivo, rádios e programação (ex: https://canais-saimo.pages.dev/)",
-                      "Live channels & TV programming list (ex: https://canais-saimo.pages.dev/)"),
+                   tr("Aceita qualquer lista .m3u / .m3u8 de canais ao vivo ou portal web",
+                      "Accepts any .m3u / .m3u8 live TV playlist or web portal"),
                    lx + 24, 257, COL_TEXT_DIM, lw - 48);
 
-        // Field 1: Filmes e séries (Movies & Series)
+        // Field 1: Link de Filmes e Séries
         bool f1 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 1);
-        text_.draw(text_.body(), tr("Filmes e séries", "Movies & Series"), lx + 24, 290, COL_TEXT);
-        fillRoundedRect(renderer_, lx + lw - 108, 288, 84, 26, 13, {48, 18, 24, 255});
-        strokeRoundedRect(renderer_, lx + lw - 108, 288, 84, 26, 13, {180, 62, 74, 255});
-        text_.draw(text_.small(), tr("Apagar [Y]", "Clear [Y]"), lx + lw - 66, 292, {252, 165, 165, 255}, 0, true);
+        text_.draw(text_.body(), tr("Link de Filmes e Séries", "Movies & Series URL"), lx + 24, 290, COL_TEXT);
+        fillRoundedRect(renderer_, lx + lw - 108, 288, 84, 26, 13, COL_PANEL);
+        strokeRoundedRect(renderer_, lx + lw - 108, 288, 84, 26, 13, COL_BORDER);
+        text_.draw(text_.small(), tr("Limpar [Y]", "Clear [Y]"), lx + lw - 66, 292, COL_LIVE_RED, 0, true);
 
-        fillRoundedRect(renderer_, lx + 24, 320, lw - 48, 42, 12, f1 ? COL_CARD_FOCUS : COL_PANEL);
-        strokeRoundedRect(renderer_, lx + 24, 320, lw - 48, 42, 12, f1 ? accentBright_ : COL_BORDER);
+        fillRoundedRect(renderer_, lx + 24, 320, lw - 48, 42, 12, f1 ? accentSoft_ : COL_PANEL);
+        if (f1) drawFocusEffect(renderer_, lx + 24, 320, lw - 48, 42, 12, accent_, accentBright_, pulse);
+        else strokeRoundedRect(renderer_, lx + 24, 320, lw - 48, 42, 12, COL_BORDER);
         text_.draw(text_.body(),
                    config_.vodSourceUrl.empty()
-                       ? tr("(desativado — pressione [A] para digitar o endereço)",
-                            "(disabled — press [A] to enter URL)")
+                       ? tr("(em branco — pressione [A] para colar seu link)",
+                            "(blank — press [A] to enter your link)")
                        : config_.vodSourceUrl,
                    lx + 38, 330,
                    config_.vodSourceUrl.empty() ? COL_TEXT_DIM : COL_TEXT,
                    lw - 76);
         text_.draw(text_.small(),
-                   tr("Catálogo de filmes, séries, animes e doramas (ex: https://filmes-saimo.pages.dev/)",
-                      "Movies, series, anime & drama catalog (ex: https://filmes-saimo.pages.dev/)"),
+                   tr("Aceita qualquer .m3u / .m3u8 de filmes e séries (agrupa temporadas auto!)",
+                      "Accepts any movies & series .m3u / .m3u8 (auto-groups seasons!)"),
                    lx + 24, 367, COL_TEXT_DIM, lw - 48);
 
-        // Action 2: Salvar e Carregar (Prominent rounded pill button!) & Action 3: Restaurar Padrão
+        // Action 2: Salvar e Carregar  &  Action 3: Limpar Links
         bool f2 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 2);
-        fillRoundedRect(renderer_, lx + 24, 398, 268, 46, 23, accent_);
-        strokeRoundedRect(renderer_, lx + 24, 398, 268, 46, 23, f2 ? COL_TEXT : accentBright_);
+        fillRoundedRect(renderer_, lx + 24, 398, 268, 44, 14, accent_);
+        if (f2) drawFocusEffect(renderer_, lx + 24, 398, 268, 44, 14, accent_, accentBright_, pulse);
         text_.draw(text_.body(), tr("Salvar e Carregar", "Save & Load"),
-                   lx + 158, 410, COL_WHITE, 0, true);
+                   lx + 158, 409, COL_WHITE, 0, true);
 
         bool f3 = (focusPane_ == FocusPane::Groups) && (selectedListAction_ == 3);
-        fillRoundedRect(renderer_, lx + 308, 398, 294, 46, 23, f3 ? COL_CARD_FOCUS : COL_PANEL);
-        strokeRoundedRect(renderer_, lx + 308, 398, 294, 46, 23, f3 ? accentBright_ : COL_BORDER);
-        text_.draw(text_.body(), tr("Restaurar Padrão", "Restore Defaults"),
-                   lx + 455, 410, f3 ? COL_TEXT : COL_TEXT_MUTED, 0, true);
+        fillRoundedRect(renderer_, lx + 308, 398, 294, 44, 14, f3 ? accentSoft_ : COL_PANEL);
+        if (f3) drawFocusEffect(renderer_, lx + 308, 398, 294, 44, 14, accent_, accentBright_, pulse);
+        else strokeRoundedRect(renderer_, lx + 308, 398, 294, 44, 14, COL_BORDER);
+        text_.draw(text_.body(), tr("Limpar Links", "Clear Links"),
+                   lx + 455, 409, f3 ? COL_TEXT : COL_TEXT_MUTED, 0, true);
 
-        // Divider + Extra M3U & Header tools (Actions 4..7 in a clean 2x2 grid)
-        fillRect(renderer_, lx + 24, 462, lw - 48, 1, COL_BORDER);
-        text_.draw(text_.small(), tr("FERRAMENTAS EXTRAS E CABEÇALHOS", "EXTRA TOOLS & HEADERS"),
-                   lx + 24, 472, COL_TEXT_DIM);
+        // Divider + Extra M3U & Header tools (Actions 4..7 in a clean 2x2 Switch grid)
+        fillRect(renderer_, lx + 24, 458, lw - 48, 1, COL_BORDER);
+        fillRoundedRect(renderer_, lx + 24, 468, 3, 16, 1, COL_TEXT_MUTED);
+        text_.draw(text_.small(), tr("Ferramentas M3U, Cartão SD & Cabeçalhos", "M3U Tools, SD Card & Headers"),
+                   lx + 34, 466, COL_TEXT_MUTED);
 
         const char* extraLabels[4] = {
             tr("+ Adicionar link M3U", "+ Add M3U Link"),
-            tr("Atualizar arquivos SD", "Refresh SD Files"),
-            tr("User-Agent padrão", "Default User-Agent"),
-            tr("Referer padrão", "Default Referer")
+            tr("Ler arquivos do SD", "Scan SD Card"),
+            tr("User-Agent HTTP", "HTTP User-Agent"),
+            tr("Referer HTTP", "HTTP Referer")
         };
         const std::string extraSub[4] = {
-            tr("Link direto .m3u / .m3u8", "Direct .m3u / .m3u8 URL"),
-            "sdmc:/switch/HajinTV/",
+            tr("Qualquer URL .m3u / .m3u8", "Any .m3u / .m3u8 URL"),
+            "sdmc:/switch/HajinTV/lists/",
             config_.defaultUserAgent,
-            config_.defaultReferer.empty() ? tr("(nenhum)", "(none)") : config_.defaultReferer
+            config_.defaultReferer.empty() ? tr("(em branco)", "(blank)") : config_.defaultReferer
         };
 
         for (int i = 0; i < 4; ++i) {
@@ -12837,36 +12887,39 @@ private:
             int col = i % 2;
             int row = i / 2;
             int bx = lx + 24 + col * 296;
-            int by = 496 + row * 74;
+            int by = 492 + row * 72;
             int bw = 282;
-            int bh = 62;
-            fillRoundedRect(renderer_, bx, by, bw, bh, 14, sel ? COL_CARD_FOCUS : COL_CARD);
-            strokeRoundedRect(renderer_, bx, by, bw, bh, 14, sel ? accentBright_ : COL_BORDER);
-            text_.draw(text_.body(), extraLabels[i], bx + 14, by + 10, sel ? COL_TEXT : COL_TEXT_MUTED, bw - 24);
-            text_.draw(text_.small(), extraSub[i], bx + 14, by + 35, COL_TEXT_DIM, bw - 24);
+            int bh = 60;
+            fillRoundedRect(renderer_, bx, by, bw, bh, 12, sel ? accentSoft_ : COL_CARD);
+            if (sel) drawFocusEffect(renderer_, bx, by, bw, bh, 12, accent_, accentBright_, pulse);
+            else strokeRoundedRect(renderer_, bx, by, bw, bh, 12, COL_BORDER);
+            text_.draw(text_.body(), extraLabels[i], bx + 14, by + 9, sel ? COL_TEXT : COL_TEXT_MUTED, bw - 24);
+            text_.draw(text_.small(), extraSub[i], bx + 14, by + 33, COL_TEXT_DIM, bw - 24);
         }
 
-        // RIGHT PANEL: Minhas Listas M3U & Arquivos Locais no Cartão SD
-        const int rx = 670, ry = 86, rw = 586, rh = 578;
-        fillRoundedRect(renderer_, rx, ry, rw, rh, 20, COL_SURFACE);
-        strokeRoundedRect(renderer_, rx, ry, rw, rh, 20,
+        // RIGHT CARD: Switch Settings "| Minhas Listas M3U & Cartão SD"
+        const int rx = 670, ry = 86, rw = 586, rh = 556;
+        drawSoftCardShadow(renderer_, rx, ry, rw, rh, 16);
+        fillRoundedRect(renderer_, rx, ry, rw, rh, 16, COL_SURFACE);
+        strokeRoundedRect(renderer_, rx, ry, rw, rh, 16,
                           focusPane_ == FocusPane::Items ? accent_ : COL_BORDER);
 
-        text_.draw(text_.heading(), tr("Minhas listas M3U e SD", "My M3U & SD Lists"), rx + 20, ry + 16, COL_TEXT);
+        fillRoundedRect(renderer_, rx + 20, ry + 18, 3, 24, 1, COL_TEXT_MUTED);
+        text_.draw(text_.heading(), tr("Minhas Listas M3U & SD", "My M3U & SD Lists"), rx + 32, ry + 16, COL_TEXT);
         std::string totalStr = std::to_string(playlists_.size()) + tr(" lista(s)", " list(s)");
         int tw = text_.measureWidth(text_.small(), totalStr);
         text_.draw(text_.small(), totalStr, rx + rw - 20 - tw, ry + 22, COL_TEXT_DIM);
 
         if (playlists_.empty()) {
-            text_.draw(text_.body(), tr("Nenhuma lista M3U extra adicionada", "No extra M3U playlists added"),
-                       rx + rw / 2, ry + 225, COL_TEXT_MUTED, 0, true);
+            text_.draw(text_.body(), tr("Nenhuma lista adicionada ainda", "No playlists added yet"),
+                       rx + rw / 2, ry + 215, COL_TEXT_MUTED, 0, true);
             text_.draw(text_.small(),
-                       tr("Use as fontes principais à esquerda ou coloque .m3u em sdmc:/switch/HajinTV/",
-                          "Use the main sources on the left or place .m3u files in sdmc:/switch/HajinTV/"),
-                       rx + rw / 2, ry + 258, COL_TEXT_DIM, rw - 48, true);
+                       tr("Cole seu link à esquerda ou salve arquivos .m3u em sdmc:/switch/HajinTV/lists/",
+                          "Paste your link on the left or place .m3u files in sdmc:/switch/HajinTV/lists/"),
+                       rx + rw / 2, ry + 248, COL_TEXT_DIM, rw - 56, true);
         } else {
-            constexpr int maxVisibleLists = 8;
-            int lyRow = ry + 54;
+            constexpr int maxVisibleLists = 7;
+            int lyRow = ry + 56;
             for (int i = 0; i < maxVisibleLists; ++i) {
                 int idx = listScroll_ + i;
                 if (idx >= static_cast<int>(playlists_.size())) break;
@@ -12875,31 +12928,23 @@ private:
                 bool isSel = (focusPane_ == FocusPane::Items) && (idx == selectedListIdx_);
                 bool isActive = (!activePlaylistLocation_.empty() && p.location == activePlaylistLocation_);
 
-                fillRoundedRect(renderer_, rx + 14, lyRow, rw - 28, 56, 14, isSel ? COL_CARD_FOCUS : COL_CARD);
+                fillRoundedRect(renderer_, rx + 16, lyRow, rw - 32, 56, 12, isSel ? accentSoft_ : COL_CARD);
                 if (isSel) {
-                    fillRoundedRect(renderer_, rx + 18, lyRow + 10, 4, 36, 2, accent_);
-                    strokeRoundedRect(renderer_, rx + 14, lyRow, rw - 28, 56, 14, accentBright_);
+                    drawFocusEffect(renderer_, rx + 16, lyRow, rw - 32, 56, 12, accent_, accentBright_, pulse);
                 } else {
-                    strokeRoundedRect(renderer_, rx + 14, lyRow, rw - 28, 56, 14, isActive ? accentBright_ : COL_BORDER);
+                    strokeRoundedRect(renderer_, rx + 16, lyRow, rw - 32, 56, 12, isActive ? accentBright_ : COL_BORDER);
                 }
 
                 int bx = rx + 26;
                 drawBadge(renderer_, text_,
-                          p.isLocal ? "LOCAL" : "LINK",
+                          p.isLocal ? "SD" : "URL",
                           bx, lyRow + 7,
                           p.isLocal ? SDL_Color{22, 64, 52, 255} : accentSoft_,
                           p.isLocal ? COL_GREEN : COL_TEXT,
                           bx);
                 if (isActive) {
-                    drawBadge(renderer_, text_, tr("ATIVA", "ACTIVE"), bx, lyRow + 7, accentSoft_, accentBright_, bx);
+                    drawBadge(renderer_, text_, tr("ATIVA", "ACTIVE"), bx, lyRow + 7, accent_, COL_WHITE, bx);
                 }
-                if (!p.userAgent.empty()) {
-                    drawBadge(renderer_, text_, "UA", bx, lyRow + 7, COL_BADGE_BG, COL_BADGE_TXT, bx);
-                }
-                if (!p.referer.empty()) {
-                    drawBadge(renderer_, text_, "REF", bx, lyRow + 7, COL_BADGE_BG, COL_BADGE_TXT, bx);
-                }
-
                 text_.draw(text_.body(), p.name, bx + 4, lyRow + 7, COL_TEXT, rx + rw - bx - 24);
                 text_.draw(text_.small(), p.location, rx + 26, lyRow + 32, COL_TEXT_MUTED, rw - 52);
 
@@ -12907,9 +12952,20 @@ private:
             }
         }
 
-        renderFooter(tr("[A] Editar/Salvar   [Y] Apagar campo / Headers   [Esq/Dir] Trocar painel   [L/R] Abas   [+] Sair",
-                        "[A] Edit/Save   [Y] Clear field / Headers   [Left/Right] Switch pane   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.5.0");
+        // Bottom-Left hint pill + Bottom-Right "(B) Voltar" pill (matching Switch app!)
+        drawSoftCardShadow(renderer_, 24, 654, 420, 42, 12);
+        fillRoundedRect(renderer_, 24, 654, 420, 42, 12, COL_SURFACE);
+        strokeRoundedRect(renderer_, 24, 654, 420, 42, 12, COL_BORDER);
+        text_.draw(text_.small(), tr("[A] Editar / Carregar   •   [Y] Limpar   •   [X] Menu",
+                                     "[A] Edit / Load   •   [Y] Clear   •   [X] Menu"),
+                   42, 666, COL_TEXT_MUTED, 390);
+
+        drawSoftCardShadow(renderer_, SCREEN_W - 172, 654, 148, 42, 21);
+        fillRoundedRect(renderer_, SCREEN_W - 172, 654, 148, 42, 21, COL_SURFACE);
+        strokeRoundedRect(renderer_, SCREEN_W - 172, 654, 148, 42, 21, COL_BORDER);
+        fillCircle(renderer_, SCREEN_W - 144, 675, 12, COL_TEXT);
+        text_.draw(text_.small(), "B", SCREEN_W - 144, 666, COL_SURFACE, 0, true);
+        text_.draw(text_.body(), tr("Voltar", "Back"), SCREEN_W - 122, 663, COL_TEXT);
     }
 
     // Clean Prime Video style Video Player!
