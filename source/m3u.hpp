@@ -2639,7 +2639,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "4.5.3";
+constexpr const char* APP_CURRENT_VERSION = "4.5.4";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2845,6 +2845,12 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"4.5.4", "2026-12-13", "Revisão Completa Pré-Switch: Correções de Touch, Modais e Estabilidade",
+         {"Suporte completo a tela de toque (Touchscreen) nos modais de Login/Cadastro/Admin, Confirmação de Spoiler e tela Conta & Admin",
+          "Proteção extra contra índice negativo em layouts customizados quando o catálogo inicia vazio"},
+         {"Corrigido toque no botão '(B) Voltar' das telas Histórico de Versões e Configurar Listas que podia abrir o Menu (X) sem querer",
+          "Corrigido toque fantasma no topo esquerdo das telas dedicadas (Histórico de Versões e Configurar Listas) e removida menção antiga a URL fixa na aba Eventos"},
+         {"Auditoria completa de 23/23 assets no romfs/, libnx (psm/nifm/time), modais e navegação — pronto para testar no Nintendo Switch!"}},
         {"4.5.3", "2026-12-13", "Personagens Vivos (Live-Anime): Piscar Suave, Respiração & Balanço do Cabelo!",
          {"Motor Live-Anime a 60 FPS no Switch (drawLiveAnimeCharacter + drawSlantedBlade animado): todos os personagens agora respiram suavemente, têm balanço de cabelo com brisa em ondas e piscam os olhos de forma natural!",
           "Matcha Aris pisca sincronizada no retrato principal, bolha Eye-Zoom e faixa de olhos + balanço suave no cabelo matcha",

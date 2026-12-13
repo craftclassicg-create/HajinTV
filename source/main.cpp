@@ -6612,7 +6612,7 @@ private:
                     return true;
                 }
                 if (cnt > 0) {
-                    const auto& it = pool[customLayoutIdx_ % cnt];
+                    const auto& it = pool[((customLayoutIdx_ % cnt) + cnt) % cnt];
                     if (kDown & HidNpadButton_A) {
                         if (it.isSeries) openSeriesDetail(it.index);
                         else {
@@ -7555,6 +7555,51 @@ private:
             handleUpdateModalTouch(tx, ty, isMotion);
             return;
         }
+        if (spoilerConfirmCommentId_ != 0) {
+            if (!isMotion) {
+                int mx = (SCREEN_W - 540) / 2, my = (SCREEN_H - 240) / 2;
+                if (ty >= my + 158 && ty <= my + 214) {
+                    if (tx >= mx + 32 && tx <= mx + 264) {
+                        handleSpoilerConfirmInput(HidNpadButton_A);
+                    } else if (tx >= mx + 276 && tx <= mx + 508) {
+                        handleSpoilerConfirmInput(HidNpadButton_B);
+                    }
+                } else if (tx < mx || tx > mx + 540 || ty < my || ty > my + 240) {
+                    handleSpoilerConfirmInput(HidNpadButton_B);
+                }
+            }
+            return;
+        }
+        if (authModalOpen_) {
+            if (!isMotion) {
+                int mw = 560, mh = 430;
+                int mx = (SCREEN_W - mw) / 2, my = (SCREEN_H - mh) / 2;
+                if (tx < mx || tx > mx + mw || ty < my || ty > my + mh) {
+                    authModalOpen_ = false;
+                    return;
+                }
+                // Mode pills: Entrar / Criar Conta / Login Admin
+                if (ty >= my + 18 && ty <= my + 60) {
+                    for (int m = 0; m < 3; ++m) {
+                        int px = mx + 24 + m * 172;
+                        if (tx >= px && tx <= px + 164) {
+                            authMode_ = m;
+                            authRow_ = 0;
+                            return;
+                        }
+                    }
+                }
+                // Fields & Submit button
+                if (tx >= mx + 28 && tx <= mx + mw - 28) {
+                    if (ty >= my + 100 && ty <= my + 162) { authRow_ = 0; handleAuthModalInput(HidNpadButton_A, 0); return; }
+                    if (ty >= my + 172 && ty <= my + 234) { authRow_ = 1; handleAuthModalInput(HidNpadButton_A, 0); return; }
+                    if (authMode_ == 1 && ty >= my + 244 && ty <= my + 306) { authRow_ = 2; handleAuthModalInput(HidNpadButton_A, 0); return; }
+                    int btnY = (authMode_ == 1) ? (my + 326) : (my + 264);
+                    if (ty >= btnY - 4 && ty <= btnY + 54) { executeAuthSubmit(); return; }
+                }
+            }
+            return;
+        }
         if (splashActive_) {
             if (!isMotion) {
                 splashActive_ = false;
@@ -7903,8 +7948,12 @@ private:
             return;
         }
 
-        // Bottom bar Switch button glyph shortcuts: (X) Menu & (-) Buscar
-        if (ty >= SCREEN_H - 46 && currentTab_ != AppTab::Live) {
+        bool isDedicatedSwitchScreen = (currentTab_ == AppTab::Updates ||
+                                        currentTab_ == AppTab::WhatsNew ||
+                                        currentTab_ == AppTab::Lists);
+
+        // Bottom bar Switch button glyph shortcuts: (X) Menu & (-) Buscar (skip on dedicated Switch screens with "(B) Voltar"!)
+        if (!isDedicatedSwitchScreen && ty >= SCREEN_H - 46 && currentTab_ != AppTab::Live) {
             if (tx >= 1140) {
                 menuOpen_ = true;
                 menuFocusTick_ = now;
@@ -7916,14 +7965,16 @@ private:
             }
         }
 
-        // Switch OS Minimalist Top Bar: 5 circular icons on left + Brand pill
+        // Switch OS Minimalist Top Bar: 5 circular icons on left (only when standard top bar is visible!) + right status pill -> Menu
         if (ty >= 6 && ty <= 66) {
-            for (int i = 0; i < NUM_TOP_ICONS; ++i) {
-                int icx = 46 + i * 52;
-                int icy = 36;
-                if ((tx - icx) * (tx - icx) + (ty - icy) * (ty - icy) <= 24 * 24) {
-                    switchTab(topIconTab(i));
-                    return;
+            if (!isDedicatedSwitchScreen) {
+                for (int i = 0; i < NUM_TOP_ICONS; ++i) {
+                    int icx = 46 + i * 52;
+                    int icy = 36;
+                    if ((tx - icx) * (tx - icx) + (ty - icy) * (ty - icy) <= 24 * 24) {
+                        switchTab(topIconTab(i));
+                        return;
+                    }
                 }
             }
             // Tapping right status area opens hidden Menu
@@ -7932,6 +7983,17 @@ private:
                 menuFocusTick_ = now;
                 return;
             }
+        }
+
+        // Guest Account / Admin Login touchscreen buttons
+        if (currentTab_ == AppTab::Account &&
+            (loggedInUserIdx_ < 0 || loggedInUserIdx_ >= static_cast<int>(users_.size()))) {
+            if (ty >= 356 && ty <= 418) {
+                if (tx >= 296 && tx <= 514) { openAuthModal(0); return; }
+                if (tx >= 530 && tx <= 748) { openAuthModal(1); return; }
+                if (tx >= 764 && tx <= 986) { openAuthModal(2); return; }
+            }
+            return;
         }
 
         if (currentTab_ == AppTab::Updates || currentTab_ == AppTab::WhatsNew) {
@@ -8945,7 +9007,7 @@ private:
         // Drawer Header ("☰ Menu   v4.5.2")
         drawMenuLinesIcon(renderer_, drawerX + 34, 38, COL_TEXT);
         text_.draw(text_.heading(), tr("Menu", "Menu"), drawerX + 56, 26, COL_TEXT);
-        std::string ver = "v4.5.3";
+        std::string ver = "v4.5.4";
         int vw = text_.measureWidth(text_.small(), ver);
         text_.draw(text_.small(), ver, drawerX + drawerW - 24 - vw, 31, COL_TEXT_DIM);
         fillRect(renderer_, drawerX + 20, 68, drawerW - 40, 1, COL_BORDER);
@@ -9180,7 +9242,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.5.3");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v4.5.4");
             return;
         }
 
@@ -9210,7 +9272,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.5.3");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v4.5.4");
             return;
         }
 
@@ -9244,7 +9306,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.5.3");
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v4.5.4");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -9271,7 +9333,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.5.3");
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v4.5.4");
         }
     }
 
@@ -9532,7 +9594,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v4.5.3");
+            "HajinTV v4.5.4");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -9829,7 +9891,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v4.5.3");
+            "HajinTV v4.5.4");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -9883,11 +9945,11 @@ private:
                           "No sports events found in the EPG guide right now"),
                        SCREEN_W / 2, 390, COL_TEXT_MUTED, 0, true);
             text_.draw(text_.small(),
-                       tr("Verifique o endereço de Canais na aba Config (ex: https://canais-saimo.pages.dev/) ou a data/hora do console.",
-                          "Check your Channels URL in Config tab (ex: https://canais-saimo.pages.dev/) or console date/time."),
+                       tr("Adicione seu link de Canais em Configurar Listas ou verifique a data/hora do console.",
+                          "Add your Channels URL in Manage Sources or check your console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v4.5.3");
+                         "HajinTV v4.5.4");
             return;
         }
 
@@ -10007,7 +10069,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.5.3");
+                     "HajinTV v4.5.4");
     }
 
     // =========================================================================
@@ -10463,7 +10525,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v4.5.3");
+                     "HajinTV v4.5.4");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -10764,7 +10826,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v4.5.3");
+                         "HajinTV v4.5.4");
             return;
         }
 
@@ -10997,7 +11059,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v4.5.3");
+                         "HajinTV v4.5.4");
             return;
         }
 
@@ -11567,7 +11629,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v4.5.3");
+                     "HajinTV v4.5.4");
     }
 
     void renderHistoryTab() {
@@ -11713,7 +11775,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v4.5.3");
+                     "HajinTV v4.5.4");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -12271,7 +12333,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v4.5.3");
+                         "HajinTV v4.5.4");
             return;
         }
 
@@ -12321,7 +12383,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v4.5.3");
+                         "HajinTV v4.5.4");
             return;
         }
 
@@ -12382,7 +12444,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v4.5.3");
+                         "HajinTV v4.5.4");
             return;
         }
 
@@ -12438,7 +12500,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v4.5.3");
+                     "HajinTV v4.5.4");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -12819,7 +12881,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.5.3");
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v4.5.4");
             return;
         }
 

@@ -1,9 +1,25 @@
 {
-  "latest_version": "4.5.3",
+  "latest_version": "4.5.4",
   "required": true,
   "published_at": "2026-12-13",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.5.3/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v4.5.4/HajinTV.nro",
   "releases": [
+    {
+      "version": "4.5.4",
+      "date": "2026-12-13",
+      "title": "Revisão Completa Pré-Switch: Correções de Touch, Modais e Estabilidade",
+      "novidades": [
+        "Suporte completo a tela de toque (Touch) nos modais de Login/Cadastro/Admin, Confirmação de Spoiler e tela Conta & Admin",
+        "Proteção extra de índice em todos os 9 Layouts UI quando o catálogo inicia em branco"
+      ],
+      "correcoes": [
+        "Corrigido toque no botão '(B) Voltar' em Histórico de Versões e Configurar Listas (não abre mais o Menu sem querer)",
+        "Corrigido toque fantasma no topo esquerdo das telas dedicadas e removida referência antiga de URL fixa na aba Eventos"
+      ],
+      "diagnostico": [
+        "Auditoria completa de 23/23 arquivos romfs/, serviços libnx (psm/nifm/time), touch e Joy-Con — verificado em source/main.cpp"
+      ]
+    },
     {
       "version": "4.5.3",
       "date": "2026-12-13",
