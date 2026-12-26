@@ -2291,10 +2291,20 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
                                        std::make_move_iterator(chs.end()));
                 }
             }
-            // Smart fallback for custom links/portals that don't host /canais.txt
+            // Smart fallback for custom links/portals (including catalogo.txt, direct M3U, and https:// upgrade)
             if (!loadedCh && !(cancelFlag && cancelFlag->load())) {
                 std::string base = ensureTrailingSlash(cfg.channelsSourceUrl);
-                std::vector<std::string> fallbacks = {cfg.channelsSourceUrl, base + "lista.m3u", base + "lista.m3u8", base + "canais.m3u"};
+                std::vector<std::string> fallbacks = {
+                    cfg.channelsSourceUrl, base + "catalogo.txt", base + "lista.m3u",
+                    base + "lista.m3u8", base + "canais.m3u", base + "tv.m3u"
+                };
+                if (startsWithIgnoreCase(cfg.channelsSourceUrl, "http://")) {
+                    std::string httpsUrl = "https://" + cfg.channelsSourceUrl.substr(7);
+                    std::string httpsBase = ensureTrailingSlash(httpsUrl);
+                    fallbacks.push_back(httpsUrl);
+                    fallbacks.push_back(httpsBase + "canais.txt");
+                    fallbacks.push_back(httpsBase + "catalogo.txt");
+                }
                 for (const auto& fb : fallbacks) {
                     if (fb == chUrl) continue;
                     std::string fbRaw, fbErr;
@@ -2611,7 +2621,7 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
 
     if (outChannels.empty() && outVodIndex.seriesRefs.empty()) {
         if (err.find("404") != std::string::npos) {
-            errorOut = "Link não encontrado (HTTP 404). Verifique se o endereço existe e está digitado corretamente.";
+            errorOut = "Servidor sem lista pública ou protegido (HTTP 404). Use um link .m3u/.m3u8 direto ou arquivo no SD.";
         } else {
             errorOut = err.empty() ? "Nenhum conteúdo encontrado nos endereços informados." : err;
         }
@@ -2755,7 +2765,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "5.2.1";
+constexpr const char* APP_CURRENT_VERSION = "5.2.2";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2961,6 +2971,12 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"5.2.2", "2026-12-26", "Layouts 100% com Capas & Títulos Reais das Suas Listas (Sem Wallpapers Fixos)",
+         {"Todos os 10 Layouts do Catálogo agora exibem 100% os filmes, séries e capas reais dos links que você adicionar — removidos todos os wallpapers/títulos fixos de anime que sobrescreviam suas listas!",
+          "Quando nenhuma lista estiver carregada ainda, os layouts exibem uma tela limpa com botão direto '[A] Configurar Listas Agora' em vez de títulos fictícios",
+          "Carregador de links reforçado: fallback automático http->https, suporte a catalogo.txt aberto, links diretos .m3u/.m3u8, Xtream Codes e aviso claro quando um servidor é protegido (HTTP 404)"},
+         {"Corrigidos Vision Pro, Spatial Cinema, ColorSplit, Horizonte e Lâminas Slash que exibiam imagens de anime fixas mesmo com lista carregada"},
+         {"Arquivos alterados: source/main.cpp, source/m3u.hpp, updates.json, Makefile"}},
         {"5.2.1", "2026-12-26", "Correção Definitiva do Auto-Update OTA no Nintendo Switch (Liberação do RomFS)",
          {"Corrigido erro 'Não foi possível substituir o arquivo HajinTV.nro no cartão SD' durante o auto-update no Switch: agora o app desmonta o romfs (romfsExit) antes de trocar o .nro no SD e remonta em seguida!",
           "Substituição do HajinTV.nro reforçada com 3 métodos em cascata (rename com backup, remove+rename e gravação direta em blocos de 64 KB) + normalização automática do caminho sdmc:/ do argv[0]"},

@@ -1,9 +1,25 @@
 {
-  "latest_version": "5.2.1",
+  "latest_version": "5.2.2",
   "required": true,
   "published_at": "2026-12-26",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v5.2.1/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v5.2.2/HajinTV.nro",
   "releases": [
+    {
+      "version": "5.2.2",
+      "date": "2026-12-26",
+      "title": "Layouts 100% com Capas & Títulos Reais das Suas Listas (Sem Wallpapers Fixos)",
+      "novidades": [
+        "Todos os 10 Layouts do Catálogo agora mostram 100% os filmes, séries e capas reais dos seus links carregados (sem wallpapers ou títulos fixos de anime)",
+        "Tela limpa com atalho '[A] Configurar Listas Agora' quando ainda não houver nenhuma lista carregada",
+        "Carregador de links reforçado com fallback http->https, catalogo.txt aberto, .m3u/.m3u8, Xtream Codes e aviso claro para servidores protegidos"
+      ],
+      "correcoes": [
+        "Corrigidos Vision Pro, Spatial Cinema, ColorSplit, Horizonte e Lâminas Slash que sobrepunham capas reais com wallpapers fixos"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp, source/m3u.hpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "5.2.1",
       "date": "2026-12-26",

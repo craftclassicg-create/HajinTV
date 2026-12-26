@@ -9835,7 +9835,7 @@ private:
         fillRect(renderer_, 0, SCREEN_H - 48, SCREEN_W, 1, COL_BORDER);
 
         // Left: Floating Index / Status Capsule (cornerRadius = 17, height = 34)
-        std::string idxText = rightHint.empty() ? "HajinTV v5.2.1" : rightHint;
+        std::string idxText = rightHint.empty() ? "HajinTV v5.2.2" : rightHint;
         int iw = std::clamp(text_.measureWidth(text_.small(), idxText) + 28, 112, 270);
         int iy = SCREEN_H - 41;
         fillRoundedRect(renderer_, 20, iy, iw, 34, 17, COL_SURFACE);
@@ -10316,7 +10316,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin", "[-] Admin Login"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v5.2.1");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v5.2.2");
             return;
         }
 
@@ -10346,7 +10346,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin", "[-] Admin Login"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v5.2.1");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v5.2.2");
             return;
         }
 
@@ -10380,7 +10380,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] Aprovar   [Y] Spoiler   [X] Tag   [-] Excluir   [ZL/ZR] Usuários",
-                            "[A] Approve   [Y] Spoiler   [X] Tag   [-] Delete   [ZL/ZR] Users"), "HajinTV v5.2.1");
+                            "[A] Approve   [Y] Spoiler   [X] Tag   [-] Delete   [ZL/ZR] Users"), "HajinTV v5.2.2");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -10407,7 +10407,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] Penalidade Dias (1/3/7/15/30d)   [Y] Banir/Desbanir   [X] Tag   [-] Aviso   [ZL/ZR] Comentários",
-                            "[A] Mute Days (1/3/7/15/30d)   [Y] Ban/Unban   [X] Tag   [-] Warn   [ZL/ZR] Comments"), "HajinTV v5.2.1");
+                            "[A] Mute Days (1/3/7/15/30d)   [Y] Ban/Unban   [X] Tag   [-] Warn   [ZL/ZR] Comments"), "HajinTV v5.2.2");
         }
     }
 
@@ -10668,7 +10668,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v5.2.1");
+            "HajinTV v5.2.2");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -10965,7 +10965,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v5.2.1");
+            "HajinTV v5.2.2");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -11023,7 +11023,7 @@ private:
                           "Add your Channels URL in Manage Sources or check your console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v5.2.1");
+                         "HajinTV v5.2.2");
             return;
         }
 
@@ -11143,73 +11143,125 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v5.2.1");
+                     "HajinTV v5.2.2");
     }
 
     // =========================================================================
-    // 8 EXACT COPIED FULL-SCREEN UI LAYOUT RENDERERS (Vision Pro, Spatial Cinema,
-    // ColorSplit 4-Cols, Horizon Expedition, Anime Slash Blades, Pastel Accordion,
-    // Poster Magazine Stack & Cinema Glow 3D!)
+    // 9 FULL-SCREEN UI LAYOUT RENDERERS — 100% DRIVEN BY REAL USER PLAYLISTS
+    // (Shows ONLY real titles & covers from your loaded links; clean empty state
+    // when no playlist is loaded yet — zero fake anime placeholders!)
     // =========================================================================
     void renderCustomCatalogLayout(Uint32 now) {
-        ensureLayoutAssetsLoaded();
         const auto& pool = catalogSubItems_.empty() ? catalogTrending_ : catalogSubItems_;
         int cnt = static_cast<int>(pool.size());
         double pulse = uiPulse(now, 240.0);
         int lay = std::clamp(config_.uiLayout, 1, NUM_UI_LAYOUTS - 1);
 
+        // When no playlist is loaded yet, render a clean, honest Empty State instead of fake anime demos!
+        if (cnt == 0) {
+            if (lay == 9) {
+                ensureVeltriumSilkLoaded();
+                drawVeltriumSilkBackdrop(renderer_, veltriumSilkTex_, accent_, now);
+            } else {
+                fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, COL_BG);
+            }
+            const int cw = 760, ch = 310;
+            const int cx = (SCREEN_W - cw) / 2;
+            const int cy = 204;
+            drawSoftCardShadow(renderer_, cx, cy, cw, ch, 24);
+            fillRoundedRect(renderer_, cx, cy, cw, ch, 24,
+                            (lay == 9) ? SDL_Color{14, 16, 23, 224} : COL_SURFACE);
+            strokeRoundedRect(renderer_, cx, cy, cw, ch, 24, accent_);
+
+            std::string layBadge = std::string(tr("Layout: ", "Layout: ")) +
+                                   (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt);
+            int lbw = std::clamp(text_.measureWidth(text_.small(), layBadge) + 34, 180, 380);
+            fillRoundedRect(renderer_, cx + (cw - lbw) / 2, cy + 24, lbw, 30, 15, accentSoft_);
+            strokeRoundedRect(renderer_, cx + (cw - lbw) / 2, cy + 24, lbw, 30, 15, accent_);
+            text_.draw(text_.small(), layBadge, cx + cw / 2, cy + 30, accentBright_, lbw - 16, true);
+
+            text_.draw(text_.title(),
+                       tr("Nenhuma lista carregada ainda", "No playlist loaded yet"),
+                       cx + cw / 2, cy + 76, (lay == 9) ? COL_WHITE : COL_TEXT, cw - 60, true);
+            text_.draw(text_.body(),
+                       tr("Os filmes, séries e capas do seu link aparecerão aqui automaticamente!",
+                          "Movies, series and covers from your links will appear right here!"),
+                       cx + cw / 2, cy + 124, (lay == 9) ? SDL_Color{200, 208, 224, 255} : COL_TEXT_MUTED, cw - 64, true);
+            text_.draw(text_.small(),
+                       tr("Aceita links .m3u / .m3u8, Xtream Codes ou arquivos em sdmc:/switch/HajinTV/lists/",
+                          "Supports .m3u / .m3u8 links, Xtream Codes or files in sdmc:/switch/HajinTV/lists/"),
+                       cx + cw / 2, cy + 162, (lay == 9) ? SDL_Color{156, 166, 184, 255} : COL_TEXT_DIM, cw - 64, true);
+
+            int btnW = 340, btnH = 54;
+            int btnX = cx + (cw - btnW) / 2;
+            int btnY = cy + 214;
+            fillRoundedRect(renderer_, btnX, btnY, btnW, btnH, 27, accent_);
+            drawFocusEffect(renderer_, btnX, btnY, btnW, btnH, 27, accent_, accentBright_, pulse);
+            text_.draw(text_.body(),
+                       tr("[A] Configurar Listas Agora", "[A] Configure Sources Now"),
+                       btnX + btnW / 2, btnY + 16, COL_WHITE, 0, true);
+
+            renderFooter(std::string(tr("Layout: ", "Layout: ")) +
+                             (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
+                             tr("   [A] Configurar Listas   [-] Trocar Layout   [X] Menu",
+                                "   [A] Configure Lists   [-] Switch Layout   [X] Menu"),
+                         "HajinTV v5.2.2");
+            return;
+        }
+
         auto getItemInfo = [&](int slotIdx, std::string& titleOut, std::string& subOut,
                                std::string& urlOut, bool& isSeriesOut, float& ratingOut, int& epOut, std::string& yrOut) {
-            if (cnt > 0) {
-                const auto& it = pool[(slotIdx % cnt + cnt) % cnt];
-                isSeriesOut = it.isSeries;
-                ratingOut = computeItemRating(it.isSeries, it.index);
-                if (it.isSeries) {
-                    const auto& sg = allSeries_[it.index];
-                    titleOut = sg.name;
-                    subOut = sg.group;
-                    urlOut = sg.poster;
-                    epOut = sg.episodesLoaded ? static_cast<int>(sg.episodeIndices.size()) : sg.remoteEpisodeCount;
-                    yrOut = sg.year.empty() ? "2026" : sg.year;
-                } else {
-                    const auto& ch = channels_[it.index];
-                    titleOut = ch.title;
-                    subOut = ch.group;
-                    urlOut = ch.logo;
-                    epOut = 1;
-                    yrOut = hajin::extractYearFromTitle(ch.title);
-                    if (yrOut.empty()) yrOut = "2026";
-                }
+            const auto& it = pool[(slotIdx % cnt + cnt) % cnt];
+            isSeriesOut = it.isSeries;
+            ratingOut = computeItemRating(it.isSeries, it.index);
+            if (it.isSeries) {
+                const auto& sg = allSeries_[it.index];
+                titleOut = sg.name;
+                subOut = sg.group;
+                urlOut = sg.poster;
+                epOut = sg.episodesLoaded ? static_cast<int>(sg.episodeIndices.size()) : sg.remoteEpisodeCount;
+                yrOut = sg.year.empty() ? "HD" : sg.year;
             } else {
-                static const char* fallTitles[5] = {"Vinland Saga", "Jujutsu Kaisen", "Bleach TYBW", "One Piece", "Mushoku Tensei"};
-                titleOut = fallTitles[(slotIdx % 5 + 5) % 5];
-                subOut = "Anime • HD";
-                urlOut = "";
-                isSeriesOut = true;
-                ratingOut = 9.1f - 0.2f * (slotIdx % 4);
-                epOut = 24;
-                yrOut = "2026";
+                const auto& ch = channels_[it.index];
+                titleOut = ch.title;
+                subOut = ch.group;
+                urlOut = ch.logo;
+                epOut = 1;
+                yrOut = hajin::extractYearFromTitle(ch.title);
+                if (yrOut.empty()) yrOut = "HD";
             }
         };
 
-        auto drawItemPoster = [&](int slotIdx, int x, int y, int w, int h, int rad, bool useBladeFallback) {
-            std::string t, s, u, yr; bool isS = true; float rt = 8.8f; int ep = 12;
+        auto getItemPosterTex = [&](int slotIdx, int& tw, int& th) -> SDL_Texture* {
+            std::string t, s, u, yr; bool isS = true; float rt = 8.8f; int ep = 1;
+            getItemInfo(slotIdx, t, s, u, isS, rt, ep, yr);
+            return posterCache_.getOrRequest((isS ? "s:" : "m:") + t, u, t, isS, tw, th);
+        };
+
+        auto drawItemPoster = [&](int slotIdx, int x, int y, int w, int h, int rad, bool /*unused*/) {
+            std::string t, s, u, yr; bool isS = true; float rt = 8.8f; int ep = 1;
             getItemInfo(slotIdx, t, s, u, isS, rt, ep, yr);
             int tw = 0, th = 0;
-            SDL_Texture* tex = u.empty() && cnt == 0 ? nullptr : posterCache_.getOrRequest((isS ? "s:" : "m:") + t, u, t, isS, tw, th);
+            SDL_Texture* tex = posterCache_.getOrRequest((isS ? "s:" : "m:") + t, u, t, isS, tw, th);
             if (tex) {
                 drawCoverPoster(renderer_, tex, tw, th, x, y, w, h, false);
-            } else if (useBladeFallback && layoutBladeTex_[(slotIdx % 5 + 5) % 5]) {
-                SDL_Rect dst{x, y, w, h};
-                SDL_RenderCopy(renderer_, layoutBladeTex_[(slotIdx % 5 + 5) % 5], nullptr, &dst);
             } else {
-                fillGradientRoundedRect(renderer_, x, y, w, h, rad, UI_LAYOUTS[lay].colA, UI_LAYOUTS[lay].colB);
-                text_.draw(text_.small(), t, x + w / 2, y + h / 2 - 8, COL_WHITE, w - 16, true);
+                // Clean, subtle typographic poster card when an item's M3U entry has no tvg-logo (no fake anime!)
+                SDL_Color topC = UI_LAYOUTS[lay].colA;
+                SDL_Color botC = UI_LAYOUTS[lay].colB;
+                topC = {static_cast<Uint8>((topC.r + 24) / 2), static_cast<Uint8>((topC.g + 28) / 2), static_cast<Uint8>((topC.b + 38) / 2), 255};
+                botC = {static_cast<Uint8>(botC.r / 2 + 12), static_cast<Uint8>(botC.g / 2 + 14), static_cast<Uint8>(botC.b / 2 + 20), 255};
+                fillGradientRoundedRect(renderer_, x, y, w, h, rad, topC, botC);
+                if (h >= 96) {
+                    drawWrappedText(text_.small(), t, x + 10, y + h / 2 - 18, std::max(40, w - 20), 20, 2, COL_WHITE);
+                } else {
+                    text_.draw(text_.small(), t, x + w / 2, y + h / 2 - 9, COL_WHITE, std::max(24, w - 12), true);
+                }
             }
         };
 
         if (lay == 1) {
-            // 1. APPLE VISION PRO — ANIMEHUB SPATIAL DESIGN (Image 1!)
+            // 1. APPLE VISION PRO — SPATIAL DESIGN (100% Real Link Posters & Titles!)
             fillGradientRoundedRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, 0,
                                     SDL_Color{46, 36, 30, 255}, SDL_Color{22, 18, 18, 255});
             fillCircle(renderer_, 980, 220, 280, SDL_Color{158, 102, 74, 48});
@@ -11224,7 +11276,7 @@ private:
             strokeRoundedRect(renderer_, 104, 84, 1144, 582, 28, SDL_Color{255, 255, 255, 115});
             fillRoundedRect(renderer_, 126, 100, 210, 32, 16, SDL_Color{255, 255, 255, 36});
             text_.draw(text_.small(), tr("Buscar filmes...", "Search Movie..."), 142, 107, SDL_Color{235, 230, 228, 255});
-            const char* cats[5] = {"Movie", "Action", "Animation", "Mystery", "More"};
+            const char* cats[5] = {"Filmes", "Séries", "2026", "Melhores", "Todos"};
             for (int c = 0; c < 5; ++c) {
                 int cx = 368 + c * 102;
                 fillRoundedRect(renderer_, cx, 100, 92, 32, 16, c == 0 ? SDL_Color{255, 255, 255, 58} : SDL_Color{255, 255, 255, 18});
@@ -11234,17 +11286,17 @@ private:
             text_.draw(text_.small(), std::string("● ") + displaySwitchUsername() + "  [-] Layout", 1122, 107, COL_WHITE, 190, true);
 
             fillRoundedRect(renderer_, 126, 146, 226, 284, 18, SDL_Color{34, 30, 30, 175});
-            text_.draw(text_.small(), tr("Top 10 Anime", "Top 10 Anime"), 140, 156, COL_WHITE);
-            for (int k = 0; k < 2; ++k) {
-                drawItemPoster(customLayoutIdx_ + k + 1, 138, 182 + k * 120, 202, 110, 12, true);
+            text_.draw(text_.small(), tr("Destaques da Lista", "Top Picks"), 140, 156, COL_WHITE);
+            for (int k = 0; k < std::min(2, cnt); ++k) {
+                drawItemPoster(customLayoutIdx_ + k + 1, 138, 182 + k * 120, 202, 110, 12, false);
             }
             fillRoundedRect(renderer_, 126, 440, 226, 208, 18, SDL_Color{34, 30, 30, 175});
             text_.draw(text_.small(), tr("Continue Assistindo", "Continue Watching"), 140, 450, COL_WHITE);
-            for (int k = 0; k < 3; ++k) {
+            for (int k = 0; k < std::min(3, cnt); ++k) {
                 std::string t, s, u, yr; bool isS = true; float rt = 9.0f; int ep = 12;
                 getItemInfo(customLayoutIdx_ + k + 3, t, s, u, isS, rt, ep, yr);
                 fillRoundedRect(renderer_, 138, 476 + k * 54, 202, 46, 10, SDL_Color{255, 255, 255, 22});
-                drawItemPoster(customLayoutIdx_ + k + 3, 142, 480 + k * 54, 58, 38, 8, true);
+                drawItemPoster(customLayoutIdx_ + k + 3, 142, 480 + k * 54, 58, 38, 8, false);
                 text_.draw(text_.small(), t, 208, 486 + k * 54, COL_WHITE, 124);
                 fillRoundedRect(renderer_, 208, 508 + k * 54, 118, 4, 2, SDL_Color{255, 255, 255, 45});
                 fillRoundedRect(renderer_, 208, 508 + k * 54, 72, 4, 2, SDL_Color{138, 92, 246, 255});
@@ -11253,13 +11305,8 @@ private:
             std::string hTitle, hSub, hUrl, hYr; bool hIsS = true; float hRt = 9.2f; int hEp = 24;
             getItemInfo(customLayoutIdx_, hTitle, hSub, hUrl, hIsS, hRt, hEp, hYr);
             int hx = 368, hy = 146, hw = 858, hh = 266;
-            if (layoutVisionHeroTex_) {
-                SDL_Rect hDst{hx, hy, hw, hh};
-                drawLiveAnimeCharacter(renderer_, layoutVisionHeroTex_, hDst, now, 400, 0.38, 1.8, SDL_Color{40, 32, 30, 255});
-            } else {
-                drawItemPoster(customLayoutIdx_, hx, hy, hw, hh, 20, true);
-            }
-            fillRoundedRect(renderer_, hx, hy + hh - 108, hw, 108, 16, SDL_Color{12, 10, 12, 175});
+            drawItemPoster(customLayoutIdx_, hx, hy, hw, hh, 20, false);
+            fillRoundedRect(renderer_, hx, hy + hh - 108, hw, 108, 16, SDL_Color{12, 10, 12, 185});
             strokeRoundedRect(renderer_, hx, hy, hw, hh, 20, SDL_Color{255, 255, 255, 110});
             text_.draw(text_.hero(), hTitle, hx + 26, hy + hh - 94, COL_WHITE, hw - 180);
             fillRoundedRect(renderer_, hx + 26, hy + hh - 46, 134, 34, 17, COL_WHITE);
@@ -11272,15 +11319,15 @@ private:
             text_.draw(text_.small(), ">", hx + hw - 28, hy + hh - 36, COL_WHITE, 0, true);
 
             text_.draw(text_.body(), tr("Você pode gostar", "You might like"), hx, 424, COL_WHITE);
-            for (int c = 0; c < 4; ++c) {
+            for (int c = 0; c < std::min(4, cnt); ++c) {
                 int cx = hx + c * 218;
-                drawItemPoster(customLayoutIdx_ + c + 1, cx, 452, 204, 196, 16, true);
+                drawItemPoster(customLayoutIdx_ + c + 1, cx, 452, 204, 196, 16, false);
                 strokeRoundedRect(renderer_, cx, 452, 204, 196, 16, c == 0 ? SDL_Color{138, 92, 246, 255} : SDL_Color{255, 255, 255, 65});
                 fillCircle(renderer_, cx + 180, 624, 14, COL_WHITE);
                 text_.draw(text_.small(), "▶", cx + 181, 616, SDL_Color{18, 18, 24, 255}, 0, true);
             }
         } else if (lay == 2) {
-            // 2. SPATIAL CINEMA PRO — NETFLIX VISION PRO DUAL FLOATING GLASS WINDOWS (Image 2!)
+            // 2. SPATIAL CINEMA PRO — DUAL FLOATING GLASS WINDOWS (100% Real Link Posters & Titles!)
             fillGradientRoundedRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, 0,
                                     SDL_Color{26, 28, 34, 255}, SDL_Color{10, 12, 16, 255});
             fillRoundedRect(renderer_, 20, 244, 48, 224, 24, SDL_Color{255, 255, 255, 36});
@@ -11297,8 +11344,8 @@ private:
                 fillRoundedRect(renderer_, 96, 154 + n * 42, 168, 36, 10, n == 0 ? SDL_Color{255, 255, 255, 28} : SDL_Color{0, 0, 0, 0});
                 text_.draw(text_.small(), navs[n], 112, 163 + n * 42, n == 0 ? COL_WHITE : SDL_Color{164, 170, 182, 255});
             }
-            text_.draw(text_.small(), "Who's Watching", 110, 300, COL_WHITE);
-            std::string profs[3] = {displaySwitchUsername(), "Anime Kids", "Cinema 4K"};
+            text_.draw(text_.small(), tr("Perfil Ativo", "Who's Watching"), 110, 300, COL_WHITE);
+            std::string profs[3] = {displaySwitchUsername(), "Filmes", "Séries"};
             SDL_Color pCols[3] = {{229, 9, 20, 255}, {46, 144, 250, 255}, {22, 163, 74, 255}};
             for (int p = 0; p < 3; ++p) {
                 fillCircle(renderer_, 122, 342 + p * 44, 13, pCols[p]);
@@ -11307,55 +11354,49 @@ private:
             std::string hTitle, hSub, hUrl, hYr; bool hIsS = true; float hRt = 9.0f; int hEp = 16;
             getItemInfo(customLayoutIdx_, hTitle, hSub, hUrl, hIsS, hRt, hEp, hYr);
             int cx0 = 280;
-            const char* topTabs[4] = {"Movies", "TV Series", "Animation", "[-] Layout"};
+            const char* topTabs[4] = {"Filmes", "Séries", "Animes", "[-] Layout"};
             for (int c = 0; c < 4; ++c) {
                 fillRoundedRect(renderer_, cx0 + c * 106, 100, 98, 28, 14, c == 0 ? SDL_Color{255, 255, 255, 42} : SDL_Color{255, 255, 255, 16});
                 text_.draw(text_.small(), topTabs[c], cx0 + c * 106 + 49, 105, COL_WHITE, 90, true);
             }
-            if (layoutSpatialHeroTex_) {
-                SDL_Rect sDst{cx0, 142, 640, 258};
-                drawLiveAnimeCharacter(renderer_, layoutSpatialHeroTex_, sDst, now, 900, 0.34, 1.8, SDL_Color{24, 26, 36, 255});
-                strokeRoundedRect(renderer_, cx0, 142, 640, 258, 18, SDL_Color{255, 255, 255, 55});
-            } else {
-                drawItemPoster(customLayoutIdx_, cx0, 142, 640, 258, 18, true);
-            }
-            fillRoundedRect(renderer_, cx0, 294, 640, 106, 16, SDL_Color{10, 12, 18, 195});
+            drawItemPoster(customLayoutIdx_, cx0, 142, 640, 258, 18, false);
+            strokeRoundedRect(renderer_, cx0, 142, 640, 258, 18, SDL_Color{255, 255, 255, 55});
+            fillRoundedRect(renderer_, cx0, 294, 640, 106, 16, SDL_Color{10, 12, 18, 205});
             text_.draw(text_.hero(), hTitle, cx0 + 20, 306, COL_WHITE, 600);
             fillRoundedRect(renderer_, cx0 + 20, 352, 124, 34, 17, COL_WHITE);
-            text_.draw(text_.small(), "▶ Watch [A]", cx0 + 82, 360, SDL_Color{12, 12, 18, 255}, 0, true);
+            text_.draw(text_.small(), tr("▶ Assistir [A]", "▶ Watch [A]"), cx0 + 82, 360, SDL_Color{12, 12, 18, 255}, 0, true);
             fillRoundedRect(renderer_, cx0 + 154, 352, 132, 34, 17, SDL_Color{229, 9, 20, 220});
             text_.draw(text_.small(), "★ Favorito [Y]", cx0 + 220, 360, COL_WHITE, 0, true);
 
-            text_.draw(text_.body(), tr("Recomendados", "Recommended movies"), cx0, 412, COL_WHITE);
-            for (int k = 0; k < 4; ++k) {
-                drawItemPoster(customLayoutIdx_ + k + 1, cx0 + k * 162, 442, 152, 206, 14, true);
+            text_.draw(text_.body(), tr("Recomendados", "Recommended"), cx0, 412, COL_WHITE);
+            for (int k = 0; k < std::min(4, cnt); ++k) {
+                drawItemPoster(customLayoutIdx_ + k + 1, cx0 + k * 162, 442, 152, 206, 14, false);
             }
 
             fillRoundedRect(renderer_, 958, 84, 300, 582, 26, SDL_Color{16, 18, 24, 232});
             strokeRoundedRect(renderer_, 958, 84, 300, 582, 26, SDL_Color{255, 255, 255, 65});
             fillRoundedRect(renderer_, 978, 102, 260, 34, 17, SDL_Color{255, 255, 255, 24});
             text_.draw(text_.small(), tr("Buscar filmes...", "Search movies..."), 994, 110, SDL_Color{188, 194, 208, 255});
-            text_.draw(text_.small(), "Trending now", 978, 150, COL_WHITE);
-            for (int k = 0; k < 2; ++k) {
-                drawItemPoster(customLayoutIdx_ + k + 2, 978, 176 + k * 124, 260, 114, 14, true);
+            text_.draw(text_.small(), tr("Em Alta", "Trending now"), 978, 150, COL_WHITE);
+            for (int k = 0; k < std::min(2, cnt); ++k) {
+                drawItemPoster(customLayoutIdx_ + k + 2, 978, 176 + k * 124, 260, 114, 14, false);
             }
-            text_.draw(text_.small(), "Continue watching", 978, 434, COL_WHITE);
-            for (int k = 0; k < 3; ++k) {
+            text_.draw(text_.small(), tr("Mais na Lista", "More in List"), 978, 434, COL_WHITE);
+            for (int k = 0; k < std::min(3, cnt); ++k) {
                 std::string t, s, u, yr; bool isS = true; float rt = 8.9f; int ep = 10;
                 getItemInfo(customLayoutIdx_ + k + 4, t, s, u, isS, rt, ep, yr);
                 fillRoundedRect(renderer_, 978, 462 + k * 62, 260, 54, 12, SDL_Color{255, 255, 255, 20});
-                drawItemPoster(customLayoutIdx_ + k + 4, 984, 468 + k * 62, 54, 42, 8, true);
+                drawItemPoster(customLayoutIdx_ + k + 4, 984, 468 + k * 62, 54, 42, 8, false);
                 text_.draw(text_.small(), t, 1046, 474 + k * 62, COL_WHITE, 142);
                 text_.draw(text_.small(), yr + " • HD", 1046, 496 + k * 62, SDL_Color{158, 164, 178, 255});
                 fillCircle(renderer_, 1214, 489 + k * 62, 13, COL_WHITE);
                 text_.draw(text_.small(), "▶", 1215, 481 + k * 62, SDL_Color{16, 18, 24, 255}, 0, true);
             }
         } else if (lay == 3) {
-            // 3. COLORSPLIT 4-COLUNAS — ADICOLOR BOLD 4-COLOR EXPANDING ACCORDION (Video 1!)
+            // 3. COLORSPLIT 4-COLUNAS — BOLD 4-COLOR EXPANDING ACCORDION (100% Real Link Posters!)
             static const SDL_Color splitCols[4] = {
                 {11, 99, 184, 255}, {246, 198, 39, 255}, {200, 30, 36, 255}, {13, 107, 68, 255}
             };
-            static const char* splitNames[4] = {"Séries Blue", "Animes Yellow", "Filmes Red", "Melhores Green"};
             int activeCol = ((customLayoutIdx_ % 4) + 4) % 4;
             int bx = 24, by = 82, bh = 516;
             int totalColsW = 910, activeW = 478, narrowW = (totalColsW - activeW) / 3;
@@ -11363,23 +11404,22 @@ private:
             for (int c = 0; c < 4; ++c) {
                 bool act = (c == activeCol);
                 int cw = act ? activeW : narrowW;
+                int slot = customLayoutIdx_ + (c - activeCol + 4) % 4;
                 fillRect(renderer_, cx, by, cw, bh, splitCols[c]);
-                if (layoutBladeTex_[c]) {
-                    int imgW = act ? 240 : std::min(cw - 12, 132);
-                    int imgH = act ? 390 : 320;
-                    SDL_Rect dst{cx + (act ? cw - imgW - 14 : (cw - imgW) / 2), by + bh - imgH, imgW, imgH};
-                    drawLiveAnimeCharacter(renderer_, layoutBladeTex_[c], dst, now, static_cast<Uint32>(c * 1150), 0.28, act ? 2.8 : 1.4);
-                }
+                int imgW = act ? 228 : std::min(cw - 16, 124);
+                int imgH = act ? 342 : 210;
+                int imgX = cx + (act ? cw - imgW - 22 : (cw - imgW) / 2);
+                int imgY = act ? (by + (bh - imgH) / 2) : (by + bh - imgH - 24);
+                drawItemPoster(slot, imgX, imgY, imgW, imgH, 14, false);
+                strokeRoundedRect(renderer_, imgX, imgY, imgW, imgH, 14, SDL_Color{255, 255, 255, 160});
                 if (act) {
                     std::string t, s, u, yr; bool isS = true; float rt = 9.0f; int ep = 16;
                     getItemInfo(customLayoutIdx_, t, s, u, isS, rt, ep, yr);
-                    text_.draw(text_.hero(), splitNames[c], cx + 26, by + 165, COL_WHITE, 210);
-                    drawWrappedText(text_.body(), t, cx + 26, by + 220, 210, 24, 3, COL_WHITE);
+                    text_.draw(text_.small(), s.empty() ? "CATÁLOGO" : s, cx + 26, by + 132, SDL_Color{255, 255, 255, 215}, 196);
+                    drawWrappedText(text_.heading(), t, cx + 26, by + 166, 196, 28, 4, COL_WHITE);
                     Uint8 ha = static_cast<Uint8>(140 + pulse * 100);
                     fillCircle(renderer_, cx + cw - 154, by + 210, 12, SDL_Color{255, 255, 255, ha});
                     fillCircle(renderer_, cx + cw - 154, by + 210, 7, SDL_Color{11, 99, 184, 255});
-                    fillCircle(renderer_, cx + cw - 96, by + 350, 12, SDL_Color{255, 255, 255, ha});
-                    fillCircle(renderer_, cx + cw - 96, by + 350, 7, SDL_Color{11, 99, 184, 255});
                 }
                 cx += cw;
             }
@@ -11387,11 +11427,11 @@ private:
             fillRect(renderer_, rx, by, rw, bh, COL_WHITE);
             std::string t, s, u, yr; bool isS = true; float rt = 9.1f; int ep = 18;
             getItemInfo(customLayoutIdx_, t, s, u, isS, rt, ep, yr);
-            text_.draw(text_.small(), "HAJINTV ORIGINALS", rx + 22, by + 20, SDL_Color{120, 126, 138, 255});
+            text_.draw(text_.small(), s.empty() ? "SUA LISTA" : s, rx + 22, by + 20, SDL_Color{120, 126, 138, 255}, rw - 44);
             drawWrappedText(text_.heading(), t, rx + 22, by + 44, rw - 44, 24, 2, SDL_Color{16, 18, 24, 255});
             char rBuf[32]; std::snprintf(rBuf, sizeof(rBuf), "★ %.1f  •  %s", rt, yr.c_str());
             text_.draw(text_.small(), rBuf, rx + 22, by + 96, splitCols[activeCol]);
-            drawItemPoster(customLayoutIdx_, rx + 58, by + 132, rw - 116, 186, 12, true);
+            drawItemPoster(customLayoutIdx_, rx + 58, by + 132, rw - 116, 186, 12, false);
             text_.draw(text_.small(), "CORES / TEMAS", rx + 22, by + 334, SDL_Color{90, 96, 108, 255});
             for (int c = 0; c < 4; ++c) {
                 fillCircle(renderer_, rx + 42 + c * 42, by + 372, c == activeCol ? 15 : 12, splitCols[c]);
@@ -11401,42 +11441,37 @@ private:
             text_.draw(text_.small(), tr("▶ ASSISTIR [A]", "▶ WATCH [A]"), rx + 22 + (rw - 92) / 2, by + 447, COL_WHITE, 0, true);
             fillRoundedRect(renderer_, rx + rw - 62, by + 432, 40, 46, 6, SDL_Color{242, 244, 248, 255});
             strokeRoundedRect(renderer_, rx + rw - 62, by + 432, 40, 46, 6, SDL_Color{200, 206, 218, 255});
-            text_.draw(text_.body(), "♥", rx + rw - 42, by + 443, splitCols[activeCol], 0, true);
+            text_.draw(text_.body(), "★", rx + rw - 42, by + 443, splitCols[activeCol], 0, true);
 
             fillRect(renderer_, bx, by + bh, SCREEN_W - 48, 66, COL_WHITE);
             text_.draw(text_.small(), tr("EXPLORAR  [-] LAYOUT", "DISCOVER  [-] LAYOUT"), bx + 28, by + bh + 24, SDL_Color{24, 28, 36, 255});
             text_.draw(text_.heading(), "hajintv.", SCREEN_W / 2, by + bh + 20, splitCols[activeCol], 0, true);
-            std::string pg = "0" + std::to_string(activeCol + 1) + "  ━━━  04   <   >";
+            std::string pg = "0" + std::to_string(activeCol + 1) + "  ---  04   <   >";
             text_.draw(text_.small(), pg, SCREEN_W - 210, by + bh + 24, SDL_Color{82, 88, 102, 255});
         } else if (lay == 4) {
-            // 4. HORIZONTE EXPEDIÇÃO — PATAGONIA / BOREALIS CINEMATIC CARDS + TELEMETRY (Video 2!)
-            if (layoutHorizonTex_) {
-                SDL_Rect bgDst{0, 74, SCREEN_W, SCREEN_H - 74};
-                SDL_RenderCopy(renderer_, layoutHorizonTex_, nullptr, &bgDst);
-            } else {
-                fillGradientRoundedRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, 0, SDL_Color{18, 24, 58, 255}, SDL_Color{40, 28, 42, 255});
-            }
-            fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, SDL_Color{10, 14, 28, 72});
+            // 4. HORIZONTE EXPEDIÇÃO — CINEMATIC CARDS + TELEMETRY (100% Real Link Posters!)
+            fillGradientRoundedRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, 0, SDL_Color{16, 22, 48, 255}, SDL_Color{34, 24, 40, 255});
+            fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, SDL_Color{10, 14, 28, 52});
             fillRect(renderer_, 56, 104, 4, 42, SDL_Color{250, 204, 21, 255});
             text_.draw(text_.small(), "HAJINTV", 72, 104, COL_WHITE);
             text_.draw(text_.small(), catalogSubLabel(catalogSubView_), 72, 126, SDL_Color{250, 204, 21, 255});
             fillRoundedRect(renderer_, SCREEN_W - 220, 102, 180, 30, 15, SDL_Color{255, 255, 255, 36});
             text_.draw(text_.small(), "[-] Trocar Layout", SCREEN_W - 130, 109, COL_WHITE, 0, true);
 
-            for (int c = 0; c < 4; ++c) {
+            for (int c = 0; c < std::min(4, cnt); ++c) {
                 bool focus = (c == 0);
                 int cw = focus ? 268 : 244;
                 int ch = focus ? 314 : 284;
                 int cx = 104 + c * 282;
                 int cy = focus ? 174 : 190;
-                drawItemPoster(customLayoutIdx_ + c, cx, cy, cw, ch, 14, true);
-                fillRoundedRect(renderer_, cx, cy, cw, ch, 14, SDL_Color{18, 24, 44, focus ? Uint8(70) : Uint8(118)});
+                drawItemPoster(customLayoutIdx_ + c, cx, cy, cw, ch, 14, false);
+                fillRoundedRect(renderer_, cx, cy + ch - 110, cw, 110, 14, SDL_Color{14, 18, 32, focus ? Uint8(168) : Uint8(195)});
                 strokeRoundedRect(renderer_, cx, cy, cw, ch, 14, focus ? SDL_Color{250, 204, 21, 230} : SDL_Color{255, 255, 255, 95});
                 fillCircle(renderer_, cx + 28, cy + 28, 12, focus ? SDL_Color{250, 204, 21, 255} : SDL_Color{56, 189, 248, 255});
                 std::string t, s, u, yr; bool isS = true; float rt = 9.0f; int ep = 16;
                 getItemInfo(customLayoutIdx_ + c, t, s, u, isS, rt, ep, yr);
-                drawWrappedText(text_.heading(), t, cx + 20, cy + ch / 2 - 22, cw - 40, 26, 2, COL_WHITE);
-                text_.draw(text_.small(), yr + " • " + s, cx + 20, cy + ch - 36, SDL_Color{232, 238, 252, 255}, cw - 40);
+                drawWrappedText(text_.heading(), t, cx + 16, cy + ch - 96, cw - 32, 24, 2, COL_WHITE);
+                text_.draw(text_.small(), yr + " • " + s, cx + 16, cy + ch - 34, SDL_Color{232, 238, 252, 255}, cw - 32);
             }
 
             fillRect(renderer_, 0, 526, SCREEN_W, 148, SDL_Color{8, 12, 22, 165});
@@ -11461,12 +11496,12 @@ private:
                                          "[◀/▶] Browse   [A] Watch Now   [Y] Favorite   [-] Switch Layout"),
                        620, 624, SDL_Color{250, 204, 21, 255});
         } else if (lay == 5) {
-            // 5. LÂMINAS ANIME SLASH — DUET NIGHT ABYSS DIAGONAL ANIME BLADES (Video 3!)
+            // 5. LÂMINAS SLASH — DIAGONAL COVER BLADES (100% Real Link Posters!)
             fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, SDL_Color{242, 243, 246, 255});
             text_.draw(text_.hero(), "HAJINTV", 980, 560, SDL_Color{224, 226, 232, 255});
             fillRect(renderer_, 28, 224, 184, 26, SDL_Color{24, 26, 32, 255});
-            text_.draw(text_.small(), tr("• Personagens / Catálogo", "• Characters / Catalog"), 38, 229, COL_WHITE);
-            const char* sideLinks[5] = {"Destaques 2026", "★ Melhores Séries", "Animes HD", "Terror & Ação", "[-] Trocar Layout"};
+            text_.draw(text_.small(), tr("• Sua Lista / Catálogo", "• Your List / Catalog"), 38, 229, COL_WHITE);
+            const char* sideLinks[5] = {"Destaques", "★ Melhores", "Séries", "Filmes", "[-] Trocar Layout"};
             for (int k = 0; k < 5; ++k) {
                 text_.draw(text_.small(), sideLinks[k], 40, 266 + k * 34,
                            k == (customLayoutIdx_ % 5) ? SDL_Color{20, 22, 28, 255} : SDL_Color{138, 144, 158, 255});
@@ -11477,7 +11512,10 @@ private:
             for (int b = 0; b < 5; ++b) {
                 bool act = (b == activeBlade);
                 int bw = act ? 320 : 94;
-                drawSlantedBlade(renderer_, layoutBladeTex_[b], bx, 108, bw, 530, slant,
+                int slot = customLayoutIdx_ + (b - activeBlade + 5) % 5;
+                int tw = 0, th = 0;
+                SDL_Texture* bladeTex = getItemPosterTex(slot, tw, th);
+                drawSlantedBlade(renderer_, bladeTex, bx, 108, bw, 530, slant,
                                  SDL_Color{34, 38, 52, 255}, act ? accent_ : SDL_Color{255, 255, 255, 255},
                                  now, static_cast<Uint32>(b * 970));
                 if (act) {
@@ -11485,12 +11523,12 @@ private:
                     getItemInfo(customLayoutIdx_, t, s, u, isS, rt, ep, yr);
                     fillRoundedRect(renderer_, bx - 90, 534, 340, 92, 10, SDL_Color{18, 20, 28, 222});
                     text_.draw(text_.heading(), t, bx - 74, 546, COL_WHITE, 310);
-                    char rBuf[48]; std::snprintf(rBuf, sizeof(rBuf), "★ %.1f  •  %s  •  [A] Ver Mais →", rt, yr.c_str());
+                    char rBuf[48]; std::snprintf(rBuf, sizeof(rBuf), "★ %.1f  •  %s  •  [A] Abrir", rt, yr.c_str());
                     text_.draw(text_.small(), rBuf, bx - 74, 588, SDL_Color{245, 212, 92, 255}, 310);
                 }
                 bx += bw + 14;
             }
-            text_.draw(text_.small(), tr("Ver Mais →", "Read More →"), 1140, 356, SDL_Color{40, 44, 54, 255});
+            text_.draw(text_.small(), tr("Ver Mais >", "Read More >"), 1140, 356, SDL_Color{40, 44, 54, 255});
         } else if (lay == 6) {
             // 6. PASTEL ACCORDION 4-COLUNAS — AIRPODS MAX EXPANDING SHOWCASE (Video 4!)
             fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, SDL_Color{228, 232, 238, 255});
@@ -11744,22 +11782,11 @@ private:
             }
         }
 
-        if (cnt == 0) {
-            int hbW = 460;
-            int hbX = (SCREEN_W - hbW) / 2;
-            fillRoundedRect(renderer_, hbX, 616, hbW, 34, 17, SDL_Color{12, 16, 24, 224});
-            strokeRoundedRect(renderer_, hbX, 616, hbW, 34, 17, accent_);
-            text_.draw(text_.small(),
-                       tr("Demonstração • Aperte [A] para adicionar sua lista M3U",
-                          "Demo preview • Press [A] to add your M3U playlist"),
-                       hbX + hbW / 2, 624, COL_WHITE, hbW - 20, true);
-        }
-
         renderFooter(std::string(tr("Layout: ", "Layout: ")) +
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [▲/▼] Categoria   [A] Abrir   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [▲/▼] Category   [A] Open   [-] Next Layout   [X] Menu"),
-                     "HajinTV v5.2.1");
+                     "HajinTV v5.2.2");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -12070,7 +12097,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v5.2.1");
+                         "HajinTV v5.2.2");
             return;
         }
 
@@ -12303,7 +12330,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v5.2.1");
+                         "HajinTV v5.2.2");
             return;
         }
 
@@ -12873,7 +12900,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v5.2.1");
+                     "HajinTV v5.2.2");
     }
 
     void renderHistoryTab() {
@@ -13019,7 +13046,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v5.2.1");
+                     "HajinTV v5.2.2");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -13551,13 +13578,13 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v5.2.1");
+                         "HajinTV v5.2.2");
             return;
         }
 
         renderFooter(tr("[Setas] Navegar   [A] Aplicar   [B] Voltar   [Y] Claro/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Apply   [B] Back   [Y] Light/Dark   [-] Defaults   [X] Menu"),
-                     "HajinTV v5.2.1");
+                     "HajinTV v5.2.2");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -13938,7 +13965,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] Denunciar Spoiler   [-] Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] Report Spoiler   [-] Report   [ZR/B] Episodes"), "HajinTV v5.2.1");
+                            "[Y] Comment   [A] Open Spoiler   [X] Report Spoiler   [-] Report   [ZR/B] Episodes"), "HajinTV v5.2.2");
             return;
         }
 
