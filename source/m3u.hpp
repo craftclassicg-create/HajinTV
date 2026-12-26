@@ -2754,7 +2754,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "5.1.1";
+constexpr const char* APP_CURRENT_VERSION = "5.2.0";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2960,6 +2960,15 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"5.2.0", "2026-12-26", "Polimento Real Switch OLED: Imagens/Layouts 100%, Tema & Cores Limpo, Cantos & Fonte OLED + Auto-Update",
+         {"Motor de imagens reescrito com std::fopen + decodificador FFmpeg direto: todas as artes romfs:/ (Matcha Aris, Veltrium Silk, 10 Layouts) e capas sdmc:/ agora carregam de verdade no Nintendo Switch (adeus quadrados vermelhos!)",
+          "Aba 'Tema & Cores' limpa, espaçosa e suave: removidos o bloco redundante 'ESTILO ATUAL' e a faixa repetida de pré-visualização, ampliando os cards de Temas (13) e Layouts (10) no Switch OLED",
+          "Tipografia otimizada para Switch OLED (fontes mais nítidas e legíveis) + cantos arredondados corrigidos em todos os botões e cards (sem falhas nas pontas no SDL2/deko3d)",
+          "Novos efeitos táteis ao clicar/tocar (ondas de pulso 60 FPS) e transições direcionais suaves ao abrir ou voltar de páginas",
+          "Sistema de Atualização OTA aprimorado: aviso automático ao reabrir o app (com retry quando o Wi-Fi conecta e anti-cache GitHub) + banner destacado 'NOVA ATUALIZAÇÃO DISPONÍVEL' e selo 'NOVA' em Versões Anteriores"},
+         {"Removidos todos os símbolos/emojis que apareciam como caixinhas [X] na fonte padrão do Switch (Menu, Tema & Cores, Layouts e Atualizações)",
+          "Todos os 10 Layouts do Catálogo agora respondem a [◀/▶] (títulos), [▲/▼] (categorias) e [A] (abre direto Configurar Listas se estiver sem lista)"},
+         {"Arquivos alterados: source/main.cpp, source/m3u.hpp, updates.json, Makefile"}},
         {"5.1.1", "2026-12-25", "Capa Oficial no Switch (icon.jpg), Exclusão de Listas, Links Inteligentes & Categorias Sutis",
          {"Adicionada capa/ícone oficial do HajinTV (icon.jpg 256x256) embutida no HajinTV.nro para aparecer perfeitamente no Sphaira e Homebrew Menu!",
           "Botão visível 'Excluir [Y]' em cada lista salva em 'Minhas Listas M3U & SD' — funciona com 1 toque na tela ou apertando [Y] / [-] no Joy-Con!",

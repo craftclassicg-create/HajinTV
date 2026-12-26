@@ -78,7 +78,7 @@ constexpr int NUM_THEME_PRESETS = 13;
 constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
     {"Neumórfico 3D ★", "Neumorphic 3D ★", "Argila 3D + Luz/Sombra", "Soft 3D Clay + Shadows", true,
      {232, 236, 242, 255}, {232, 236, 242, 255}, {225, 230, 238, 255}, {232, 236, 242, 255},
-     {236, 241, 248, 255}, {214, 220, 230, 255}, {76, 86, 104, 255}, {110, 120, 138, 255}, {146, 156, 174, 255},
+     {236, 241, 248, 255}, {214, 220, 230, 255}, {44, 52, 68, 255}, {84, 94, 112, 255}, {122, 132, 150, 255},
      {127, 168, 248, 255}, {104, 148, 242, 255}},
     {"Preto OLED", "OLED Black", "Modo Noturno Profundo", "Deep OLED Dark", false,
      {4, 5, 8, 255}, {10, 12, 16, 255}, {18, 21, 28, 255}, {14, 16, 22, 255},
@@ -108,15 +108,15 @@ constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
      {237, 245, 255, 255}, {255, 255, 255, 255}, {220, 235, 255, 255}, {255, 255, 255, 255},
      {232, 244, 255, 255}, {196, 220, 250, 255}, {21, 34, 56, 255}, {72, 96, 132, 255}, {116, 138, 172, 255},
      {84, 158, 255, 255}, {244, 143, 177, 255}},
-    {"Vidro Iridescente ✦", "Iridescent Glass ✦", "Vidro Fosco + Orbe 3D", "Frosted Liquid Holo", true,
+    {"Vidro Iridescente", "Iridescent Glass", "Vidro Fosco + Orbe 3D", "Frosted Liquid Holo", true,
      {238, 236, 248, 255}, {255, 255, 255, 214}, {238, 234, 250, 198}, {255, 255, 255, 224},
      {246, 240, 255, 238}, {226, 218, 244, 255}, {22, 20, 38, 255}, {84, 78, 114, 255}, {132, 126, 162, 255},
      {124, 92, 255, 255}, {244, 86, 182, 255}},
-    {"Futurista 3D ◈", "Futuristic 3D ◈", "Menu 3D + Grade Holo", "3D Spatial UI + Grid", false,
+    {"Futurista 3D", "Futuristic 3D", "Menu 3D + Grade Holo", "3D Spatial UI + Grid", false,
      {6, 9, 20, 255}, {12, 18, 36, 212}, {18, 27, 52, 196}, {15, 22, 44, 224},
      {22, 42, 74, 240}, {48, 128, 198, 255}, {242, 248, 255, 255}, {148, 182, 220, 255}, {92, 124, 168, 255},
      {0, 229, 255, 255}, {138, 76, 255, 255}},
-    {"Matcha Aris ✿", "Matcha Aris ✿", "Personagem + Sunburst", "Anime Character + Rays", true,
+    {"Matcha Aris", "Matcha Aris", "Personagem + Sunburst", "Anime Character + Rays", true,
      {247, 251, 234, 255}, {255, 255, 255, 240}, {236, 245, 214, 236}, {255, 255, 255, 244},
      {232, 246, 204, 255}, {142, 152, 108, 255}, {44, 52, 32, 255}, {96, 108, 74, 255}, {134, 144, 110, 255},
      {148, 174, 106, 255}, {210, 234, 172, 255}},
@@ -124,7 +124,7 @@ constexpr ThemePresetSpec THEME_PRESETS[NUM_THEME_PRESETS] = {
      {244, 246, 249, 255}, {255, 255, 255, 255}, {236, 239, 245, 255}, {255, 255, 255, 255},
      {234, 249, 251, 255}, {216, 221, 230, 255}, {10, 12, 16, 255}, {68, 76, 88, 255}, {112, 120, 134, 255},
      {16, 184, 200, 255}, {0, 152, 218, 255}},
-    {"Veltrium Silk ◈", "Veltrium Silk ◈", "Seda Animada + Vidro Fosco", "Animated Silk + Frosted Glass", false,
+    {"Veltrium Silk", "Veltrium Silk", "Seda Animada + Vidro Fosco", "Animated Silk + Frosted Glass", false,
      {8, 9, 13, 255}, {14, 16, 22, 198}, {22, 25, 34, 194}, {15, 17, 24, 192},
      {24, 28, 38, 218}, {68, 74, 90, 255}, {246, 248, 252, 255}, {168, 176, 194, 255}, {110, 118, 136, 255},
      {236, 240, 248, 255}, {0, 216, 255, 255}}
@@ -256,76 +256,7 @@ std::string fetchSwitchUsername() {
     return nick;
 }
 
-SDL_Texture* loadImageTextureFFmpeg(SDL_Renderer* renderer, const char* path) {
-    if (!renderer || !path || !path[0]) return nullptr;
-    AVFormatContext* fmt = nullptr;
-    if (avformat_open_input(&fmt, path, nullptr, nullptr) != 0 || !fmt) return nullptr;
-    if (avformat_find_stream_info(fmt, nullptr) < 0) {
-        avformat_close_input(&fmt);
-        return nullptr;
-    }
-    int vStream = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
-    if (vStream < 0) {
-        avformat_close_input(&fmt);
-        return nullptr;
-    }
-    AVCodecParameters* par = fmt->streams[vStream]->codecpar;
-    const AVCodec* codec = avcodec_find_decoder(par->codec_id);
-    if (!codec) {
-        avformat_close_input(&fmt);
-        return nullptr;
-    }
-    AVCodecContext* ctx = avcodec_alloc_context3(codec);
-    if (!ctx) {
-        avformat_close_input(&fmt);
-        return nullptr;
-    }
-    SDL_Texture* tex = nullptr;
-    if (avcodec_parameters_to_context(ctx, par) >= 0 && avcodec_open2(ctx, codec, nullptr) >= 0) {
-        AVPacket* pkt = av_packet_alloc();
-        AVFrame* frame = av_frame_alloc();
-        bool decoded = false;
-        while (pkt && frame && av_read_frame(fmt, pkt) >= 0) {
-            if (pkt->stream_index == vStream) {
-                if (avcodec_send_packet(ctx, pkt) >= 0 && avcodec_receive_frame(ctx, frame) == 0) {
-                    decoded = true;
-                    av_packet_unref(pkt);
-                    break;
-                }
-            }
-            av_packet_unref(pkt);
-        }
-        if (!decoded && frame) {
-            avcodec_send_packet(ctx, nullptr);
-            if (avcodec_receive_frame(ctx, frame) == 0) decoded = true;
-        }
-        if (decoded && frame && frame->width > 0 && frame->height > 0) {
-            int w = frame->width;
-            int h = frame->height;
-            SwsContext* sws = sws_getContext(
-                w, h, static_cast<AVPixelFormat>(frame->format),
-                w, h, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
-            if (sws) {
-                std::vector<uint8_t> rgba(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);
-                uint8_t* dstData[4] = {rgba.data(), nullptr, nullptr, nullptr};
-                int dstLinesize[4] = {w * 4, 0, 0, 0};
-                sws_scale(sws, frame->data, frame->linesize, 0, h, dstData, dstLinesize);
-                tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h);
-                if (tex) {
-                    SDL_UpdateTexture(tex, nullptr, rgba.data(), w * 4);
-                    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-                }
-                sws_freeContext(sws);
-            }
-        }
-        if (frame) av_frame_free(&frame);
-        if (pkt) av_packet_free(&pkt);
-    }
-    avcodec_free_context(&ctx);
-    avformat_close_input(&fmt);
-    return tex;
-}
-
+// Direct Switch-native image decoder via std::fopen (works 100% with romfs:/ AND sdmc:/ without FFmpeg URL protocol errors!)
 bool decodeImageToRgbaFFmpeg(const char* path, int maxW, int maxH,
                              std::vector<uint8_t>& outRgba, int& outW, int& outH) {
     outRgba.clear();
@@ -333,74 +264,101 @@ bool decodeImageToRgbaFFmpeg(const char* path, int maxW, int maxH,
     outH = 0;
     if (!path || !path[0]) return false;
 
-    AVFormatContext* fmt = nullptr;
-    if (avformat_open_input(&fmt, path, nullptr, nullptr) != 0 || !fmt) return false;
-    if (avformat_find_stream_info(fmt, nullptr) < 0) {
-        avformat_close_input(&fmt);
+    std::FILE* fp = std::fopen(path, "rb");
+    if (!fp) return false;
+    std::fseek(fp, 0, SEEK_END);
+    long fsz = std::ftell(fp);
+    std::fseek(fp, 0, SEEK_SET);
+    if (fsz <= 12 || fsz > 16 * 1024 * 1024) {
+        std::fclose(fp);
         return false;
     }
-    int vStream = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
-    if (vStream < 0) {
-        avformat_close_input(&fmt);
-        return false;
+    std::vector<uint8_t> buf(static_cast<size_t>(fsz) + AV_INPUT_BUFFER_PADDING_SIZE, 0);
+    size_t got = std::fread(buf.data(), 1, static_cast<size_t>(fsz), fp);
+    std::fclose(fp);
+    if (got < 12) return false;
+
+    // Detect image codec from file magic bytes (JPEG, PNG, WebP, BMP, GIF)
+    AVCodecID cid = AV_CODEC_ID_NONE;
+    if (buf[0] == 0xFF && buf[1] == 0xD8) {
+        cid = AV_CODEC_ID_MJPEG;
+    } else if (buf[0] == 0x89 && buf[1] == 'P' && buf[2] == 'N' && buf[3] == 'G') {
+        cid = AV_CODEC_ID_PNG;
+    } else if (buf[0] == 'R' && buf[1] == 'I' && buf[2] == 'F' && buf[3] == 'F' &&
+               buf[8] == 'W' && buf[9] == 'E' && buf[10] == 'B' && buf[11] == 'P') {
+        cid = AV_CODEC_ID_WEBP;
+    } else if (buf[0] == 'B' && buf[1] == 'M') {
+        cid = AV_CODEC_ID_BMP;
+    } else if (buf[0] == 'G' && buf[1] == 'I' && buf[2] == 'F') {
+        cid = AV_CODEC_ID_GIF;
     }
-    AVCodecParameters* par = fmt->streams[vStream]->codecpar;
-    const AVCodec* codec = avcodec_find_decoder(par->codec_id);
-    if (!codec) {
-        avformat_close_input(&fmt);
-        return false;
-    }
+    if (cid == AV_CODEC_ID_NONE) return false;
+
+    const AVCodec* codec = avcodec_find_decoder(cid);
+    if (!codec) return false;
     AVCodecContext* ctx = avcodec_alloc_context3(codec);
-    if (!ctx) {
-        avformat_close_input(&fmt);
-        return false;
-    }
+    if (!ctx) return false;
 
     bool ok = false;
-    if (avcodec_parameters_to_context(ctx, par) >= 0 && avcodec_open2(ctx, codec, nullptr) >= 0) {
+    if (avcodec_open2(ctx, codec, nullptr) >= 0) {
         AVPacket* pkt = av_packet_alloc();
         AVFrame* frame = av_frame_alloc();
-        bool decoded = false;
-        while (pkt && frame && av_read_frame(fmt, pkt) >= 0) {
-            if (pkt->stream_index == vStream) {
-                if (avcodec_send_packet(ctx, pkt) >= 0 && avcodec_receive_frame(ctx, frame) == 0) {
-                    decoded = true;
-                    av_packet_unref(pkt);
-                    break;
+        if (pkt && frame) {
+            pkt->data = buf.data();
+            pkt->size = static_cast<int>(got);
+            bool decoded = false;
+            if (avcodec_send_packet(ctx, pkt) >= 0) {
+                if (avcodec_receive_frame(ctx, frame) == 0) decoded = true;
+            }
+            if (!decoded) {
+                avcodec_send_packet(ctx, nullptr);
+                if (avcodec_receive_frame(ctx, frame) == 0) decoded = true;
+            }
+            if (decoded && frame->width > 0 && frame->height > 0 &&
+                frame->width <= 4096 && frame->height <= 4096) {
+                double scale = 1.0;
+                if (maxW > 0 && maxH > 0) {
+                    scale = std::min(1.0, std::min(static_cast<double>(maxW) / frame->width,
+                                                   static_cast<double>(maxH) / frame->height));
+                }
+                int dw = std::max(8, static_cast<int>(std::round(frame->width * scale)));
+                int dh = std::max(8, static_cast<int>(std::round(frame->height * scale)));
+                SwsContext* sws = sws_getContext(
+                    frame->width, frame->height, static_cast<AVPixelFormat>(frame->format),
+                    dw, dh, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
+                if (sws) {
+                    outRgba.resize(static_cast<size_t>(dw) * static_cast<size_t>(dh) * 4u);
+                    uint8_t* dstData[4] = {outRgba.data(), nullptr, nullptr, nullptr};
+                    int dstLinesize[4] = {dw * 4, 0, 0, 0};
+                    sws_scale(sws, frame->data, frame->linesize, 0, frame->height, dstData, dstLinesize);
+                    outW = dw;
+                    outH = dh;
+                    ok = true;
+                    sws_freeContext(sws);
                 }
             }
-            av_packet_unref(pkt);
-        }
-        if (!decoded && frame) {
-            avcodec_send_packet(ctx, nullptr);
-            if (avcodec_receive_frame(ctx, frame) == 0) decoded = true;
-        }
-        if (decoded && frame && frame->width > 0 && frame->height > 0 &&
-            frame->width <= 4096 && frame->height <= 4096) {
-            double scale = std::min(1.0, std::min(static_cast<double>(maxW) / frame->width,
-                                                  static_cast<double>(maxH) / frame->height));
-            int dw = std::max(16, static_cast<int>(std::round(frame->width * scale)));
-            int dh = std::max(16, static_cast<int>(std::round(frame->height * scale)));
-            SwsContext* sws = sws_getContext(
-                frame->width, frame->height, static_cast<AVPixelFormat>(frame->format),
-                dw, dh, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
-            if (sws) {
-                outRgba.resize(static_cast<size_t>(dw) * static_cast<size_t>(dh) * 4u);
-                uint8_t* dstData[4] = {outRgba.data(), nullptr, nullptr, nullptr};
-                int dstLinesize[4] = {dw * 4, 0, 0, 0};
-                sws_scale(sws, frame->data, frame->linesize, 0, frame->height, dstData, dstLinesize);
-                outW = dw;
-                outH = dh;
-                ok = true;
-                sws_freeContext(sws);
-            }
+            // Detach stack buffer before av_packet_free
+            pkt->data = nullptr;
+            pkt->size = 0;
         }
         if (frame) av_frame_free(&frame);
         if (pkt) av_packet_free(&pkt);
     }
     avcodec_free_context(&ctx);
-    avformat_close_input(&fmt);
     return ok;
+}
+
+SDL_Texture* loadImageTextureFFmpeg(SDL_Renderer* renderer, const char* path) {
+    if (!renderer || !path || !path[0]) return nullptr;
+    std::vector<uint8_t> rgba;
+    int w = 0, h = 0;
+    if (!decodeImageToRgbaFFmpeg(path, 1280, 720, rgba, w, h)) return nullptr;
+    SDL_Texture* tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h);
+    if (tex) {
+        SDL_UpdateTexture(tex, nullptr, rgba.data(), w * 4);
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+    }
+    return tex;
 }
 
 // Decode an image with smooth anti-aliased circle (cornerRadius < 0) or rounded-rect alpha mask!
@@ -1193,11 +1151,15 @@ public:
         fontSplashSub_   = openSize(32);
         if (fontSplashTitle_) TTF_SetFontStyle(fontSplashTitle_, TTF_STYLE_BOLD);
         if (fontSplashSub_)   TTF_SetFontStyle(fontSplashSub_, TTF_STYLE_BOLD);
-        fontHero_    = openSize(32);
-        fontTitle_   = openSize(25);
-        fontHeading_ = openSize(20);
-        fontBody_    = openSize(17);
-        fontSmall_   = openSize(14);
+        // Crisp Switch OLED 7" typography: slightly fuller sizes + bold headers for effortless legibility!
+        fontHero_    = openSize(34);
+        fontTitle_   = openSize(26);
+        fontHeading_ = openSize(22);
+        fontBody_    = openSize(18);
+        fontSmall_   = openSize(16);
+        if (fontHero_)    TTF_SetFontStyle(fontHero_, TTF_STYLE_BOLD);
+        if (fontTitle_)   TTF_SetFontStyle(fontTitle_, TTF_STYLE_BOLD);
+        if (fontHeading_) TTF_SetFontStyle(fontHeading_, TTF_STYLE_BOLD);
         return fontSplashTitle_ && fontSplashSub_ && fontHero_ && fontTitle_ && fontHeading_ && fontBody_ && fontSmall_;
     }
 
@@ -1565,35 +1527,37 @@ void strokeRoundedRect(SDL_Renderer* r, int x, int y, int w, int h, int radius, 
         return;
     }
     SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
-    // Straight edges
+    // Crisp continuous straight edges (using SDL_RenderFillRect so Switch deko3d never drops endpoints!)
     if (w > 2 * rad) {
-        SDL_RenderDrawLine(r, x + rad, y, x + w - 1 - rad, y);
-        SDL_RenderDrawLine(r, x + rad, y + h - 1, x + w - 1 - rad, y + h - 1);
+        SDL_Rect topBar{x + rad, y, w - 2 * rad, 1};
+        SDL_Rect botBar{x + rad, y + h - 1, w - 2 * rad, 1};
+        SDL_RenderFillRect(r, &topBar);
+        SDL_RenderFillRect(r, &botBar);
     }
     if (h > 2 * rad) {
-        SDL_RenderDrawLine(r, x, y + rad, x, y + h - 1 - rad);
-        SDL_RenderDrawLine(r, x + w - 1, y + rad, x + w - 1, y + h - 1 - rad);
+        SDL_Rect leftBar{x, y + rad, 1, h - 2 * rad};
+        SDL_Rect rightBar{x + w - 1, y + rad, 1, h - 2 * rad};
+        SDL_RenderFillRect(r, &leftBar);
+        SDL_RenderFillRect(r, &rightBar);
     }
-    // 4 smooth connected rounded corners
-    double r2 = static_cast<double>(rad * rad);
-    auto calcInset = [&](int row) -> int {
-        if (row >= rad) return 0;
-        double dy = static_cast<double>(rad - row) - 0.5;
-        double dx = std::sqrt(std::max(0.0, r2 - dy * dy));
-        return std::max(0, rad - static_cast<int>(std::floor(dx + 0.5)));
-    };
-    for (int i = 0; i < rad; ++i) {
-        int ins = calcInset(i);
-        int nxt = (i + 1 < rad) ? calcInset(i + 1) : 0;
-        int segStart = std::min(ins, nxt);
-        int segEnd = std::max(ins, nxt);
-        if (segEnd > segStart) --segEnd;
-        // Top-left & Top-right
-        SDL_RenderDrawLine(r, x + segStart, y + i, x + segEnd, y + i);
-        SDL_RenderDrawLine(r, x + w - 1 - segEnd, y + i, x + w - 1 - segStart, y + i);
-        // Bottom-left & Bottom-right
-        SDL_RenderDrawLine(r, x + segStart, y + h - 1 - i, x + segEnd, y + h - 1 - i);
-        SDL_RenderDrawLine(r, x + w - 1 - segEnd, y + h - 1 - i, x + w - 1 - segStart, y + h - 1 - i);
+    // 4 airtight smooth quarter-circle corner arcs (oversampled SDL_RenderFillRect pixels — zero corner gaps!)
+    int steps = std::max(12, rad * 3);
+    int cxL = x + rad;
+    int cxR = x + w - 1 - rad;
+    int cyT = y + rad;
+    int cyB = y + h - 1 - rad;
+    for (int s = 0; s <= steps; ++s) {
+        double a = (static_cast<double>(s) / static_cast<double>(steps)) * (PI * 0.5);
+        int dx = static_cast<int>(std::round(std::cos(a) * static_cast<double>(rad)));
+        int dy = static_cast<int>(std::round(std::sin(a) * static_cast<double>(rad)));
+        SDL_Rect tl{cxL - dx, cyT - dy, 1, 1};
+        SDL_Rect tr{cxR + dx, cyT - dy, 1, 1};
+        SDL_Rect bl{cxL - dx, cyB + dy, 1, 1};
+        SDL_Rect br{cxR + dx, cyB + dy, 1, 1};
+        SDL_RenderFillRect(r, &tl);
+        SDL_RenderFillRect(r, &tr);
+        SDL_RenderFillRect(r, &bl);
+        SDL_RenderFillRect(r, &br);
     }
 }
 
@@ -2729,7 +2693,15 @@ public:
             }
             if (nifmReady_ && now >= nextNetTick_) {
                 nextNetTick_ = now + 2000;
+                bool wasConnected = netConnected_;
                 pollSwitchNetwork();
+                // Auto-retry startup OTA update check as soon as Switch Wi-Fi comes online!
+                if (netConnected_ && (!wasConnected || (!startupUpdateCheckedOk_ && updatePhase_ == UpdatePhase::Error))) {
+                    if (!updateWorker_.active.load() && updatePhase_ != UpdatePhase::UpdateAvailable &&
+                        updatePhase_ != UpdatePhase::Downloading && updatePhase_ != UpdatePhase::ReadyToRestart) {
+                        startUpdateCheck(false);
+                    }
+                }
             }
             if (now >= nextClockTick_) {
                 nextClockTick_ = now + 1000;
@@ -2781,6 +2753,7 @@ public:
                 } else if (ev.type == SDL_FINGERDOWN || ev.type == SDL_FINGERMOTION) {
                     int tx = static_cast<int>(ev.tfinger.x * SCREEN_W);
                     int ty = static_cast<int>(ev.tfinger.y * SCREEN_H);
+                    if (ev.type == SDL_FINGERDOWN) triggerClickFx(tx, ty, now, false);
                     handleTouch(tx, ty, ev.type == SDL_FINGERMOTION, now);
                 }
             }
@@ -2789,6 +2762,11 @@ public:
             u64 kDown = padGetButtonsDown(&pad_);
             u64 kHeld = padGetButtons(&pad_);
             u64 kDir = repeat_.filterHeld(kDown, kHeld, now);
+            if (g_effectsMode > 0 && (kDown & (HidNpadButton_A | HidNpadButton_B | HidNpadButton_X | HidNpadButton_Y))) {
+                int fxX = (kDown & HidNpadButton_X) ? (SCREEN_W - 220) : ((kDown & HidNpadButton_B) ? (SCREEN_W - 140) : (SCREEN_W / 2));
+                int fxY = (kDown & HidNpadButton_B) ? (SCREEN_H - 40) : (SCREEN_H / 2);
+                triggerClickFx(fxX, fxY, now, (kDown & HidNpadButton_B) != 0);
+            }
 
             if (updateModalOpen_) {
                 if (!handleUpdateModalInput(kDown, kDir)) {
@@ -2858,6 +2836,7 @@ public:
                 if (spoilerConfirmCommentId_ != 0) {
                     renderSpoilerConfirmModal(now);
                 }
+                renderGlobalClickAndPageFx(now);
 
                 // Smooth Pinterest Day <-> Night Theme Morph crossfade curtain
                 if (themeMorphActive_ && g_effectsMode > 0) {
@@ -3228,7 +3207,7 @@ private:
             strokeRoundedRect(renderer_, dkX, dkY, dkW, dkH, 18, creamSage);
             // Tiny downward bubble tip
             fillCircle(renderer_, dkX + dkW / 2, dkY + dkH + 2, 5, COL_WHITE);
-            const char* dockIcons[5] = {"♡", "Q", "●", "∞", "✿"};
+            const char* dockIcons[5] = {"FAV", "Q", "●", "HD", "AR"};
             for (int k = 0; k < 5; ++k) {
                 int icy = dkY + 14 + k * 30;
                 SDL_Color ic = (k == 0) ? SDL_Color{216, 134, 158, 255} : oliveDark;
@@ -5596,6 +5575,8 @@ private:
         tabSlideDir_ = (static_cast<int>(newTab) > static_cast<int>(currentTab_)) ? 1 : -1;
         currentTab_ = newTab;
         tabAnimStartTick_ = SDL_GetTicks();
+        pageTransTick_ = tabAnimStartTick_;
+        pageTransDir_ = pushHistory ? 1 : -1;
         seriesFocusTick_ = tabAnimStartTick_;
         if (currentTab_ == AppTab::Search) {
             rebuildGlobalSearch(false);
@@ -5615,8 +5596,9 @@ private:
             feedbackFocusTick_ = tabAnimStartTick_;
             clampFeedbackScroll();
         } else if (currentTab_ == AppTab::Updates) {
-            if (updatePhase_ == UpdatePhase::Idle) startUpdateCheck(false);
+            if (updatePhase_ == UpdatePhase::Idle || updatePhase_ == UpdatePhase::Error) startUpdateCheck(false);
         } else if (currentTab_ == AppTab::WhatsNew) {
+            if (updatePhase_ == UpdatePhase::Idle || updatePhase_ == UpdatePhase::Error) startUpdateCheck(false);
             if (whatsNewSelectedIdx_ >= static_cast<int>(releaseHistory_.size())) {
                 whatsNewSelectedIdx_ = 0;
                 whatsNewScroll_ = 0;
@@ -5746,18 +5728,18 @@ private:
 
     std::string menuPageGlyph(MenuPageId page) const {
         switch (page) {
-            case MenuPageId::Root:             return "≡";
+            case MenuPageId::Root:             return "M";
             case MenuPageId::ManageLists:      return "CF";
-            case MenuPageId::SortCatalog:      return "⇅";
-            case MenuPageId::AccountCommunity: return "🛡";
-            case MenuPageId::BasicSettings:    return "⚙";
-            case MenuPageId::ThemePicker:      return "🎨";
-            case MenuPageId::LayoutPicker:     return "⊞";
-            case MenuPageId::LangPicker:       return "🌐";
-            case MenuPageId::AdvancedSettings: return "⚡";
-            case MenuPageId::Utilities:        return "🧰";
+            case MenuPageId::SortCatalog:      return "AZ";
+            case MenuPageId::AccountCommunity: return "AD";
+            case MenuPageId::BasicSettings:    return "BS";
+            case MenuPageId::ThemePicker:      return "TM";
+            case MenuPageId::LayoutPicker:     return "LY";
+            case MenuPageId::LangPicker:       return "ID";
+            case MenuPageId::AdvancedSettings: return "AV";
+            case MenuPageId::Utilities:        return "UT";
         }
-        return "≡";
+        return "M";
     }
 
     std::vector<ContextMenuRow> buildMenuRows(MenuPageId page) const {
@@ -5772,45 +5754,47 @@ private:
                    "Manage Channels, Movies & Series links:\n• Add M3U / Portal / SD Card sources\n• Reload catalog and channels\n• Jump to Live TV and Events"),
                 ">", false, true, MenuPageId::ManageLists});
 
-            rows.push_back({102, MenuRowKind::Submenu, "⇅",
+            rows.push_back({102, MenuRowKind::Submenu, "AZ",
                 tr("Ordenação & Catálogo", "Sort & Catalog"),
-                tr("Escolha como ordenar e filtrar filmes e séries:\n• Ordenar por Recentes / Padrão\n• Ordenar por Título (A–Z)\n• Ordenar por Melhores (Ranking ★)\n• Abrir Busca Global e Favoritos",
+                tr("Escolha como ordenar e filtrar filmes e séries:\n• Ordenar por Recentes / Padrão\n• Ordenar por Título (A-Z)\n• Ordenar por Melhores (Ranking ★)\n• Abrir Busca Global e Favoritos",
                    "Choose how to sort and browse movies & series:\n• Sort by Recent / Default\n• Sort by Title (A-Z)\n• Sort by Top Rated (Ranking ★)\n• Open Global Search & Favorites"),
-                config_.catalogSortMode == 1 ? "A–Z" : (config_.catalogSortMode == 2 ? "★ Top" : tr("Padrão", "Default")),
+                config_.catalogSortMode == 1 ? "A-Z" : (config_.catalogSortMode == 2 ? "★ Top" : tr("Padrão", "Default")),
                 false, true, MenuPageId::SortCatalog});
 
             std::string userBadge = (loggedInUserIdx_ >= 0 && loggedInUserIdx_ < static_cast<int>(users_.size()))
                 ? ("@" + users_[loggedInUserIdx_].username)
                 : tr("Entrar", "Sign In");
-            rows.push_back({103, MenuRowKind::Submenu, "🛡",
+            rows.push_back({103, MenuRowKind::Submenu, "AD",
                 tr("Conta, Feedback & Admin", "Account, Feedback & Admin"),
                 tr("Comunidade, comentários e moderação:\n• Login / Cadastro para comentar séries\n• Enviar melhorias e feedback\n• Painel Exclusivo de Administrador",
                    "Community, comments and moderation:\n• Sign In / Sign Up to comment on series\n• Send improvements and feedback\n• Exclusive Administrator Panel"),
                 userBadge, false, true, MenuPageId::AccountCommunity});
 
-            rows.push_back({104, MenuRowKind::Submenu, "⚙",
+            rows.push_back({104, MenuRowKind::Submenu, "BS",
                 tr("Configurações Básicas", "Basic Settings"),
                 tr("Ajuste aparência, cores e estilo do app:\n• 13 Temas (Neumórfico 3D, Veltrium Silk, Matcha Aris...)\n• 10 Layouts do Catálogo (incl. Veltrium Glass)\n• Cantos dos cards e Idioma",
                    "Adjust appearance, colors and app style:\n• 13 Themes (3D Neumorphic, Veltrium Silk, Matcha Aris...)\n• 10 Catalog Layouts (incl. Veltrium Glass)\n• Card corners and Language"),
                 ">", false, true, MenuPageId::BasicSettings});
 
-            rows.push_back({105, MenuRowKind::Submenu, "⚡",
+            rows.push_back({105, MenuRowKind::Submenu, "AV",
                 tr("Configurações Avançadas", "Advanced Settings"),
                 tr("Desempenho, telemetria Switch e efeitos:\n• Monitor de FPS e Memória (RAM)\n• Efeito Chiclete (Elástico)\n• Personagens Live-Anime 60 FPS\n• Cartão de Dicas e Tela de Abertura",
                    "Performance, Switch telemetry and effects:\n• FPS & Memory (RAM) Monitor\n• Bubblegum Elastic Effects\n• 60 FPS Live-Anime Characters\n• Menu Hint Card & Splash Screen"),
                 ">", false, true, MenuPageId::AdvancedSettings});
 
-            rows.push_back({106, MenuRowKind::Submenu, "🧰",
+            rows.push_back({106, MenuRowKind::Submenu, "UT",
                 tr("Utilitários", "Utilities"),
                 tr("Ferramentas rápidas para gerenciar dados locais:\n• Histórico Assistido (Onde Parei)\n• Procurar Atualizações OTA\n• Reparar Cache de Capas\n• Restaurar Configurações Padrão",
                    "Quick utilities for local data management:\n• Watch History (Continue Watching)\n• Check OTA Updates\n• Repair Cover Cache\n• Reset Default Settings"),
                 ">", false, true, MenuPageId::Utilities});
 
-            rows.push_back({107, MenuRowKind::Action, "v",
-                tr("Versões Anteriores", "Version History"),
+            rows.push_back({107, MenuRowKind::Action, "UP",
+                tr("Versões & Atualizações", "Versions & Updates"),
                 tr("Veja o histórico completo de versões do HajinTV,\nnovidades adicionadas, correções e instale\natualizações OTA direto pelo GitHub.",
                    "View complete HajinTV version history,\nchangelogs, fixes and install OTA\nupdates directly from GitHub."),
-                updatePhase_ == UpdatePhase::UpdateAvailable ? tr("NOVO!", "NEW!") : ">",
+                updatePhase_ == UpdatePhase::UpdateAvailable
+                    ? (std::string("NOVA v") + latestManifest_.latestVersion)
+                    : ">",
                 false, true, MenuPageId::Root});
 
             rows.push_back({108, MenuRowKind::Action, "i",
@@ -5824,7 +5808,7 @@ private:
                 tr("Abre a tela dedicada Configurar Listas para colar\nseu link de Canais, Filmes/Séries (.m3u, .m3u8,\nportal .txt/.json) ou escolher lista no Cartão SD.",
                    "Open the dedicated Manage Sources screen to paste\nLive TV or Movie/Series links or pick an SD list."),
                 ">", false, true, MenuPageId::Root});
-            rows.push_back({202, MenuRowKind::Action, "↻",
+            rows.push_back({202, MenuRowKind::Action, "RL",
                 tr("Recarregar Listas Agora", "Reload Sources Now"),
                 tr("Atualiza imediatamente os canais, filmes e séries\na partir das fontes salvas em Configurar Listas.",
                    "Immediately reloads channels, movies and series\nfrom your saved sources."),
@@ -5839,7 +5823,7 @@ private:
                 tr("Mostra os jogos e eventos ao vivo detectados\nnas suas listas de canais.",
                    "Show live sports and events detected\nin your channel playlists."),
                 ">", false, true, MenuPageId::Root});
-            rows.push_back({205, MenuRowKind::Action, "✕",
+            rows.push_back({205, MenuRowKind::Action, "X",
                 tr("Limpar Links Salvos", "Clear Saved Links"),
                 tr("Deixa os campos de Link de Canais e Link de\nFilmes/Séries novamente 100% em branco.",
                    "Clears both Channels and Movies/Series source\nURLs back to blank."),
@@ -5851,21 +5835,21 @@ private:
                    "Displays movies and series in default\nand most recent catalog order."),
                 "", config_.catalogSortMode == 0, true, MenuPageId::Root});
             rows.push_back({302, MenuRowKind::Radio, "AZ",
-                tr("Ordenar: Título (A–Z)", "Sort: Title (A-Z)"),
+                tr("Ordenar: Título (A-Z)", "Sort: Title (A-Z)"),
                 tr("Organiza séries e filmes em ordem alfabética\npara localizar títulos rapidamente.",
                    "Sorts series and movies alphabetically\nto locate titles quickly."),
                 "", config_.catalogSortMode == 1, true, MenuPageId::Root});
-            rows.push_back({303, MenuRowKind::Radio, "🏆",
+            rows.push_back({303, MenuRowKind::Radio, "★",
                 tr("Ordenar: Melhores (Ranking ★)", "Sort: Top Rated (Ranking ★)"),
                 tr("Coloca as séries e filmes mais bem avaliados\ne favoritados no topo do catálogo.",
                    "Brings highest rated and favorited series\nand movies to the top of the catalog."),
                 "", config_.catalogSortMode == 2, true, MenuPageId::Root});
-            rows.push_back({304, MenuRowKind::Action, "🔍",
+            rows.push_back({304, MenuRowKind::Action, "B",
                 tr("Abrir Busca Global", "Open Global Search"),
                 tr("Pesquise instantaneamente em Filmes, Séries,\nCanais, Eventos e Ranking de Melhores Séries.",
                    "Instantly search Movies, Series, Live TV,\nEvents and Top Ranked Series."),
                 "[-]", false, true, MenuPageId::Root});
-            rows.push_back({305, MenuRowKind::Action, "♥",
+            rows.push_back({305, MenuRowKind::Action, "★",
                 tr("Meus Favoritos", "My Favorites"),
                 tr("Acesse rapidamente todas as séries, filmes\ne canais que você marcou com favorito.",
                    "Quickly access all series, movies and\nchannels you have favorited."),
@@ -5874,7 +5858,7 @@ private:
             std::string accStatus = (loggedInUserIdx_ >= 0 && loggedInUserIdx_ < static_cast<int>(users_.size()))
                 ? ("@" + users_[loggedInUserIdx_].username)
                 : tr("Visitante", "Guest");
-            rows.push_back({401, MenuRowKind::Action, "👤",
+            rows.push_back({401, MenuRowKind::Action, "US",
                 tr("Minha Conta / Login", "My Account / Sign In"),
                 tr("Entre ou crie sua conta para comentar em séries,\nmarcar trechos com ||spoiler|| e enviar feedback.",
                    "Sign in or register to post series comments,\nuse ||spoiler|| tags and submit feedback."),
@@ -5884,36 +5868,36 @@ private:
                 tr("Avalie o HajinTV de 1 a 5 estrelas e envie\nsugestões de melhorias ou relatos de bugs.",
                    "Rate HajinTV from 1 to 5 stars and send\nimprovement ideas or bug reports."),
                 ">", false, true, MenuPageId::Root});
-            rows.push_back({403, MenuRowKind::Action, "🛡",
+            rows.push_back({403, MenuRowKind::Action, "AD",
                 tr("Painel Administrador", "Administrator Panel"),
                 tr("Acesso exclusivo do administrador: fila de revisão\nde palavrões e denúncias, tags, avisos, suspensão\npor dias e banimento de comentários.",
                    "Exclusive admin moderation queue: profanity &\nreports review, tags, warnings, timed mute\nand comment bans."),
                 "Admin", false, true, MenuPageId::Root});
         } else if (page == MenuPageId::BasicSettings) {
-            rows.push_back({501, MenuRowKind::Action, "🎨",
+            rows.push_back({501, MenuRowKind::Action, "CR",
                 tr("Tema & Cores Completo (HSV)", "Full Theme & Color Wheel"),
-                tr("Abre a tela completa Tema & Cores com roda HSV,\npré-visualização ao vivo e todos os controles.",
-                   "Opens the full Theme & Colors screen with\nHSV color wheel and live preview."),
+                tr("Abre a tela limpa Tema & Cores com 4 abas:\nTemas, Layouts, Cores HSV e Estilo & Abertura.",
+                   "Opens the clean Theme & Colors screen with 4 tabs:\nThemes, Layouts, HSV Colors and Style & Splash."),
                 ">", false, true, MenuPageId::Root});
-            rows.push_back({502, MenuRowKind::Submenu, "◐",
+            rows.push_back({502, MenuRowKind::Submenu, "TM",
                 tr("Cor do Tema (13 Estilos)", "Theme Style (13 Presets)"),
-                tr("Troque o tema do app na hora sem reiniciar:\nNeumórfico 3D, Veltrium Silk Glass, Matcha Aris,\nPreto OLED, Futurista 3D, Switch Branco e mais!",
-                   "Switch app theme instantly without restarting:\n3D Neumorphic, Veltrium Silk Glass, Matcha Aris,\nOLED Black, Futuristic 3D, Switch White & more!"),
+                tr("Troque o tema do app na hora sem reiniciar:\nNeumórfico 3D, Veltrium Silk, Matcha Aris,\nPreto OLED, Futurista 3D, Switch Branco e mais!",
+                   "Switch app theme instantly without restarting:\n3D Neumorphic, Veltrium Silk, Matcha Aris,\nOLED Black, Futuristic 3D, Switch White & more!"),
                 isEn() ? curTheme.nameEn : curTheme.namePt, false, true, MenuPageId::ThemePicker});
-            rows.push_back({503, MenuRowKind::Submenu, "⊞",
+            rows.push_back({503, MenuRowKind::Submenu, "LY",
                 tr("Layout do Catálogo (10 Artes)", "Catalog Layout (10 Styles)"),
                 tr("Escolha entre 10 layouts visuais exclusivos:\nVeltrium Silk Glass, Vitrine 3D, Vision AnimeHub,\nSpatial Cinema, Lâminas Anime Slash e mais!",
                    "Choose from 10 bespoke visual layouts:\nVeltrium Silk Glass, 3D Showcase, Vision AnimeHub,\nSpatial Cinema, Anime Slash Blades and more!"),
                 isEn() ? curLayout.nameEn : curLayout.namePt, false, true, MenuPageId::LayoutPicker});
             const char* cornerLblPt[3] = {"Suave", "Arredondado", "Ultra"};
             const char* cornerLblEn[3] = {"Subtle", "Rounded", "Ultra"};
-            rows.push_back({504, MenuRowKind::Action, "▢",
+            rows.push_back({504, MenuRowKind::Action, "CT",
                 tr("Cantos dos Cards", "Card Corners"),
                 tr("Alterna o arredondamento das bordas dos cards,\ncápsulas e botões entre Suave, Arredondado e Ultra.",
                    "Cycles card and capsule corner roundness\nbetween Subtle, Rounded and Ultra."),
                 isEn() ? cornerLblEn[std::clamp(config_.cornerStyle, 0, 2)] : cornerLblPt[std::clamp(config_.cornerStyle, 0, 2)],
                 false, true, MenuPageId::Root});
-            rows.push_back({505, MenuRowKind::Submenu, "🌐",
+            rows.push_back({505, MenuRowKind::Submenu, "ID",
                 tr("Idioma", "Language"),
                 tr("Altere o idioma da interface do aplicativo\nentre Português (BR) e English em tempo real.",
                    "Change interface language between\nPortuguese (BR) and English live."),
@@ -5921,7 +5905,7 @@ private:
         } else if (page == MenuPageId::ThemePicker) {
             for (int i = 0; i < NUM_THEME_PRESETS; ++i) {
                 const auto& pr = THEME_PRESETS[i];
-                rows.push_back({600 + i, MenuRowKind::Radio, pr.isLight ? "☀" : "☾",
+                rows.push_back({600 + i, MenuRowKind::Radio, pr.isLight ? "CL" : "ES",
                     isEn() ? pr.nameEn : pr.namePt,
                     std::string(isEn() ? pr.subEn : pr.subPt) +
                         tr("\n• Aplicação instantânea a 60 FPS\n• Salvo automaticamente no cartão SD",
@@ -5931,7 +5915,7 @@ private:
         } else if (page == MenuPageId::LayoutPicker) {
             for (int i = 0; i < NUM_UI_LAYOUTS; ++i) {
                 const auto& ly = UI_LAYOUTS[i];
-                rows.push_back({700 + i, MenuRowKind::Radio, "⊞",
+                rows.push_back({700 + i, MenuRowKind::Radio, "LY",
                     isEn() ? ly.nameEn : ly.namePt,
                     std::string(isEn() ? ly.subEn : ly.subPt) +
                         tr("\n• Arte exclusiva Nano Banana no romfs/\n• Totalmente navegável com Joy-Con e Touch",
@@ -5958,57 +5942,59 @@ private:
                 tr("Exibe o uso real de memória RAM do Switch (MB)\nna cápsula de status do topo direito.",
                    "Shows live Nintendo Switch RAM usage (MB)\ninside the top-right status capsule."),
                 "", config_.showMem, true, MenuPageId::Root});
-            rows.push_back({803, MenuRowKind::Switch, "🫧",
+            rows.push_back({803, MenuRowKind::Switch, "CH",
                 tr("Efeito Chiclete (Elástico)", "Bubblegum Elastic Effects"),
                 tr("Ativa física elástica de mola chiclete no Menu (X),\nnos cards da Vitrine 3D e no foco dos botões.",
                    "Enables elastic spring-damper bubblegum physics\non the Menu (X), 3D Showcase and button focus."),
                 "", config_.effectsMode == 3, true, MenuPageId::Root});
-            rows.push_back({804, MenuRowKind::Switch, "✨",
+            rows.push_back({804, MenuRowKind::Switch, "LA",
                 tr("Personagens Live-Anime 60 FPS", "60 FPS Live-Anime Characters"),
                 tr("Mantém respiração suave, piscar natural dos olhos\ne balanço de cabelo em todos os personagens.",
                    "Enables smooth breathing, eye blinking and gentle\nhair sway on all anime characters."),
                 "", config_.liveAnimeEnabled, true, MenuPageId::Root});
-            rows.push_back({805, MenuRowKind::Switch, "💬",
+            rows.push_back({805, MenuRowKind::Switch, "DC",
                 tr("Cartão de Dicas no Menu", "Menu Description Card"),
                 tr("Exibe o cartão explicativo flutuante à esquerda\ndo Menu (X) igual ao NX-Mod-Manager.",
                    "Shows the floating description hint card to the\nleft of the Menu (X) just like NX-Mod-Manager."),
                 "", config_.showMenuHintCard, true, MenuPageId::Root});
             const char* focPt[3] = {"Pulso", "Limpa", "3D"};
             const char* focEn[3] = {"Pulse", "Clean", "3D"};
-            rows.push_back({806, MenuRowKind::Action, "◎",
+            rows.push_back({806, MenuRowKind::Action, "FC",
                 tr("Brilho de Foco", "Focus Glow Style"),
                 tr("Altera o estilo do destaque ao navegar com\nJoy-Con entre Pulso Switch, Borda Limpa e Sombra 3D.",
                    "Changes Joy-Con focus highlight between\nSwitch Pulse, Clean Border and 3D Shadow."),
                 isEn() ? focEn[std::clamp(config_.focusStyle, 0, 2)] : focPt[std::clamp(config_.focusStyle, 0, 2)],
                 false, true, MenuPageId::Root});
-            rows.push_back({807, MenuRowKind::Action, "★",
+            rows.push_back({807, MenuRowKind::Action, "AB",
                 tr("Tela de Abertura (Welcome)", "Splash Screen (Welcome)"),
                 tr("Alterna entre a abertura Neumórfica Clean (#0) e\nas 9 aberturas Anime Nano Banana (#1 a #9).",
                    "Cycles between Clean Neumorphic Splash (#0)\nand 9 Nano Banana Anime Splashes (#1 to #9)."),
                 "#" + std::to_string(std::clamp(config_.splashStyle, 0, 9)), false, true, MenuPageId::Root});
         } else if (page == MenuPageId::Utilities) {
-            rows.push_back({901, MenuRowKind::Action, "H",
+            rows.push_back({901, MenuRowKind::Action, "HI",
                 tr("Ver Histórico Assistido", "View Watch History"),
                 tr("Abre sua lista completa de filmes e séries\njá assistidos e exatamente onde você parou.",
                    "Opens your full list of watched movies and\nseries with exact resume timestamps."),
                 std::to_string(history_.size()), false, true, MenuPageId::Root});
-            rows.push_back({902, MenuRowKind::Action, "⬆",
+            rows.push_back({902, MenuRowKind::Action, "UP",
                 tr("Procurar Atualização (OTA)", "Check for Updates (OTA)"),
                 tr("Verifica agora se há uma nova versão do\nHajinTV.nro publicada no GitHub Releases.",
                    "Checks GitHub Releases now for a newer\nHajinTV.nro update."),
-                updatePhase_ == UpdatePhase::UpdateAvailable ? tr("Disponível", "Available") : "v5.0.0",
+                updatePhase_ == UpdatePhase::UpdateAvailable
+                    ? (std::string("NOVA v") + latestManifest_.latestVersion)
+                    : (std::string("v") + hajin::APP_CURRENT_VERSION),
                 false, true, MenuPageId::Root});
-            rows.push_back({903, MenuRowKind::Action, "🖼",
+            rows.push_back({903, MenuRowKind::Action, "CC",
                 tr("Limpar Cache de Capas", "Clear Cover Cache"),
                 tr("Libera a memória de miniaturas e recarrega capas\nde filmes e séries limpas sob demanda.",
                    "Frees thumbnail memory and reloads fresh movie\nand series posters on demand."),
                 tr("Reparar", "Repair"), false, true, MenuPageId::Root});
-            rows.push_back({904, MenuRowKind::Action, "🗑",
+            rows.push_back({904, MenuRowKind::Action, "LH",
                 tr("Limpar Histórico Assistido", "Clear Watch History"),
                 tr("Remove todos os itens salvos na faixa 'Onde Parei'\ne no histórico local do Switch.",
                    "Clears all saved items from Continue Watching\nand local watch history."),
                 tr("Limpar", "Clear"), false, false, MenuPageId::Root});
-            rows.push_back({905, MenuRowKind::Action, "↺",
+            rows.push_back({905, MenuRowKind::Action, "RP",
                 tr("Restaurar Padrões do App", "Reset App Defaults"),
                 tr("Restaura Tema Neumórfico 3D, Efeito Chiclete,\nLive-Anime 60 FPS e todas as opções padrão.",
                    "Restores 3D Neumorphic Theme, Bubblegum Effects,\n60 FPS Live-Anime and default settings."),
@@ -6264,7 +6250,7 @@ private:
                 authPassDraft_.clear();
                 if (users_[i].isAdmin) {
                     switchTab(AppTab::Account);
-                    setToast(tr("🛡 Login de Administrador autorizado!", "🛡 Administrator login authorized!"), 2600);
+                    setToast(tr("Login de Administrador autorizado!", "Administrator login authorized!"), 2600);
                 } else {
                     setToast(std::string(tr("Login efetuado: ", "Signed in as: ")) + users_[i].username, 2400);
                 }
@@ -6359,13 +6345,13 @@ private:
             c.pendingReview = true;
             comments_.insert(comments_.begin(), std::move(c));
             hajin::saveSeriesComments(comments_);
-            setToast(tr("⚠ Palavrão detectado! Comentário enviado para verificação do Administrador.",
-                        "⚠ Profanity detected! Sent to Admin verification queue."), 3400);
+            setToast(tr("Palavrão detectado! Comentário enviado para verificação do Administrador.",
+                        "Profanity detected! Sent to Admin verification queue."), 3400);
             return;
         }
         comments_.insert(comments_.begin(), std::move(c));
         hajin::saveSeriesComments(comments_);
-        setToast(tr("✓ Comentário publicado na série!", "✓ Comment posted!"), 2200);
+        setToast(tr("Comentário publicado na série!", "Comment posted!"), 2200);
     }
 
     void reportCommentAsSpoiler(int64_t cid) {
@@ -6377,8 +6363,8 @@ private:
                 if (c.reportReason.empty()) c.reportReason = "Denúncia de Spoiler";
                 revealedSpoilers_.erase(cid);
                 hajin::saveSeriesComments(comments_);
-                setToast(tr("🙈 Denunciado como Spoiler! O texto foi embaçado e enviado ao Admin.",
-                            "🙈 Reported as Spoiler! Text blurred and sent to Admin."), 2800);
+                setToast(tr("Denunciado como Spoiler! O texto foi embaçado e enviado ao Admin.",
+                            "Reported as Spoiler! Text blurred and sent to Admin."), 2800);
                 return;
             }
         }
@@ -6391,8 +6377,8 @@ private:
                 c.pendingReview = true;
                 c.reportReason = "Denúncia de conteúdo impróprio";
                 hajin::saveSeriesComments(comments_);
-                setToast(tr("🚩 Comentário denunciado! Enviado para o sistema de verificação do Admin.",
-                            "🚩 Comment reported! Sent to Admin verification queue."), 2800);
+                setToast(tr("Comentário denunciado! Enviado para o sistema de verificação do Admin.",
+                            "Comment reported! Sent to Admin verification queue."), 2800);
                 return;
             }
         }
@@ -6439,14 +6425,14 @@ private:
                     cm.pendingReview = false;
                     cm.flaggedProfanity = false;
                     hajin::saveSeriesComments(comments_);
-                    setToast(tr("✓ Comentário aprovado e liberado!", "✓ Comment approved!"), 2000);
+                    setToast(tr("Comentário aprovado e liberado!", "Comment approved!"), 2000);
                 } else if (kDown & HidNpadButton_Y) {
                     cm.wholeSpoiler = !cm.wholeSpoiler;
                     hajin::saveSeriesComments(comments_);
-                    setToast(cm.wholeSpoiler ? tr("🙈 Marcado como Spoiler!", "🙈 Marked as Spoiler!")
+                    setToast(cm.wholeSpoiler ? tr("Marcado como Spoiler!", "Marked as Spoiler!")
                                              : tr("Spoiler removido.", "Spoiler cleared."), 2000);
                 } else if (kDown & HidNpadButton_X) {
-                    static const char* kTags[4] = {"Fixado 📌", "Destaque ★", "Verificado ✓", ""};
+                    static const char* kTags[4] = {"Fixado", "Destaque ★", "Verificado", ""};
                     int nextT = 0;
                     for (int t = 0; t < 4; ++t) if (cm.tag == kTags[t]) { nextT = (t + 1) % 4; break; }
                     cm.tag = kTags[nextT];
@@ -6457,7 +6443,7 @@ private:
                     comments_.erase(comments_.begin() + adminSelectedIdx_);
                     if (adminSelectedIdx_ >= static_cast<int>(comments_.size())) adminSelectedIdx_ = std::max(0, static_cast<int>(comments_.size()) - 1);
                     hajin::saveSeriesComments(comments_);
-                    setToast(tr("🗑 Comentário excluído pelo Admin.", "🗑 Comment deleted by Admin."), 2000);
+                    setToast(tr("Comentário excluído pelo Admin.", "Comment deleted by Admin."), 2000);
                 }
             }
         } else {
@@ -6482,7 +6468,7 @@ private:
                     setToast(u.commentBanned ? (u.username + tr(" BANIDO dos comentários (apenas assiste)!", " BANNED from comments (watch only)!"))
                                              : (u.username + tr(" desbanido dos comentários!", " unbanned!")), 2800);
                 } else if (kDown & HidNpadButton_X) {
-                    static const char* kUTags[5] = {"VIP ★", "Verificado ✓", "Apoiador", "Aviso ⚠", ""};
+                    static const char* kUTags[5] = {"VIP ★", "Verificado", "Apoiador", "Aviso !", ""};
                     int nextT = 0;
                     for (int t = 0; t < 5; ++t) if (u.tag == kUTags[t]) { nextT = (t + 1) % 5; break; }
                     u.tag = kUTags[nextT];
@@ -6496,7 +6482,7 @@ private:
                                            u.warningMsg, warn, 140)) {
                         u.warningMsg = hajin::trim(warn);
                         hajin::saveUserAccounts(users_);
-                        setToast(tr("⚠ Aviso salvo no perfil do usuário!", "⚠ Warning saved to user profile!"), 2400);
+                        setToast(tr("Aviso salvo no perfil do usuário!", "Warning saved to user profile!"), 2400);
                     }
                 }
             }
@@ -6540,7 +6526,10 @@ private:
         updateWorker_.worker = std::thread([this, ua]() {
             std::string raw, err;
             hajin::UpdateManifest mf;
-            bool ok = hajin::fetchUrlToString(hajin::UPDATE_MANIFEST_URL, ua, "", raw, err, &updateWorker_.cancel);
+            // Cache-busting timestamp ensures GitHub CDN always returns the newest updates.json immediately!
+            std::string urlBust = std::string(hajin::UPDATE_MANIFEST_URL) +
+                                  "?t=" + std::to_string(static_cast<long long>(std::time(nullptr)));
+            bool ok = hajin::fetchUrlToString(urlBust, ua, "", raw, err, &updateWorker_.cancel);
             if (ok) {
                 if (!hajin::parseUpdateManifestJson(raw, mf)) {
                     ok = false;
@@ -6631,6 +6620,7 @@ private:
                 return;
             }
             latestManifest_ = mf;
+            startupUpdateCheckedOk_ = true;
             if (!mf.releases.empty()) {
                 releaseHistory_ = mf.releases;
                 if (whatsNewSelectedIdx_ >= static_cast<int>(releaseHistory_.size())) {
@@ -6645,6 +6635,9 @@ private:
                 updateModalBtn_ = 1; // Focus "Atualizar" by default
                 updateModalScroll_ = 0;
                 splashActive_ = false;
+                setToast(std::string(tr("Nova atualização disponível: v", "New update available: v")) +
+                             mf.latestVersion + "!",
+                         3500);
             } else {
                 updatePhase_ = UpdatePhase::UpToDate;
                 updateMandatory_ = false;
@@ -7317,6 +7310,22 @@ private:
                     catalogFocusTick_ = SDL_GetTicks();
                     return true;
                 }
+                if (kDir & HidNpadButton_AnyUp) {
+                    int next = (static_cast<int>(catalogSubView_) + NUM_CATALOG_SUBS - 1) % NUM_CATALOG_SUBS;
+                    catalogSubView_ = static_cast<CatalogSubView>(next);
+                    rebuildCatalogSubList(true);
+                    customLayoutIdx_ = 0;
+                    catalogFocusTick_ = SDL_GetTicks();
+                    return true;
+                }
+                if (kDir & HidNpadButton_AnyDown) {
+                    int next = (static_cast<int>(catalogSubView_) + 1) % NUM_CATALOG_SUBS;
+                    catalogSubView_ = static_cast<CatalogSubView>(next);
+                    rebuildCatalogSubList(true);
+                    customLayoutIdx_ = 0;
+                    catalogFocusTick_ = SDL_GetTicks();
+                    return true;
+                }
                 if (kDown & HidNpadButton_ZL) {
                     int next = (static_cast<int>(catalogSubView_) + NUM_CATALOG_SUBS - 1) % NUM_CATALOG_SUBS;
                     catalogSubView_ = static_cast<CatalogSubView>(next);
@@ -7346,6 +7355,11 @@ private:
                         else toggleFavoriteAt(it.index);
                         return true;
                     }
+                } else if (kDown & HidNpadButton_A) {
+                    switchTab(AppTab::Lists);
+                    setToast(tr("Adicione uma lista M3U ou arquivo do SD para assistir neste layout!",
+                                "Add an M3U playlist or SD file to watch in this layout!"), 2800);
+                    return true;
                 }
                 return true;
             }
@@ -8521,9 +8535,9 @@ private:
             }
             if (isMotion) return;
 
-            // Left Switch OS Sidebar (x: 24..314, 7 sections starting y=114, pitch 50)
-            if (tx >= 24 && tx <= 314 && ty >= 114 && ty <= 466) {
-                int idx = (ty - 114) / 50;
+            // Left Switch OS Sidebar (x: 24..314, 7 spacious sections starting y=122, pitch 74)
+            if (tx >= 24 && tx <= 314 && ty >= 122 && ty <= 640) {
+                int idx = (ty - 122) / 74;
                 if (idx >= 0 && idx < 7) {
                     designSection_ = idx;
                     focusPane_ = FocusPane::Groups;
@@ -8544,12 +8558,12 @@ private:
                 return;
             }
 
-            // Right Switch OS Detail Panel controls
-            if (tx >= 330 && tx <= 1256 && ty >= 86 && ty <= 454) {
+            // Right Switch OS Detail Panel controls (full clean pane y: 86..656)
+            if (tx >= 330 && tx <= 1256 && ty >= 86 && ty <= 656) {
                 focusPane_ = FocusPane::Items;
-                if (designSection_ == 0 && ty >= 146 && ty <= 448) {
+                if (designSection_ == 0 && ty >= 150 && ty <= 640) {
                     int col = (tx - 352) / 223;
-                    int row = (ty - 148) / 74;
+                    int row = (ty - 152) / 120;
                     if (col >= 0 && col < 4 && row >= 0 && row < 4) {
                         int idx = row * 4 + col;
                         if (idx >= 0 && idx < NUM_THEME_PRESETS) {
@@ -8573,9 +8587,9 @@ private:
                         }
                     }
                 } else if (designSection_ == 2) {
-                    const int rowYs[4] = {166, 236, 306, 376};
+                    const int rowYs[4] = {174, 272, 370, 468};
                     for (int r = 0; r < 4; ++r) {
-                        if (ty >= rowYs[r] - 6 && ty <= rowYs[r] + 54) {
+                        if (ty >= rowYs[r] - 8 && ty <= rowYs[r] + 74) {
                             designEffectRow_ = r;
                             int optCount = (r == 1 || r == 3) ? 4 : 3;
                             int optW = (r == 1 || r == 3) ? 136 : 182;
@@ -8610,7 +8624,7 @@ private:
                             }
                         }
                     }
-                } else if (designSection_ == 4 && ty >= 192 && ty <= 324) {
+                } else if (designSection_ == 4 && ty >= 210 && ty <= 386) {
                     if (tx >= 354 && tx <= 778) {
                         config_.language = "pt-BR";
                         hajin::saveConfig(config_);
@@ -8625,12 +8639,12 @@ private:
                         setToast("Language changed to English (US)", 2200);
                         return;
                     }
-                } else if (designSection_ == 5 && ty >= 322 && ty <= 382 && tx >= 354 && tx <= 740) {
+                } else if (designSection_ == 5 && ty >= 368 && ty <= 440 && tx >= 354 && tx <= 740) {
                     resetDesignDefaults();
                     return;
-                } else if (designSection_ == 6 && ty >= 150 && ty <= 448) {
+                } else if (designSection_ == 6 && ty >= 150 && ty <= 640) {
                     int col = (tx - 352) / 223;
-                    int row = (ty - 152) / 100;
+                    int row = (ty - 154) / 158;
                     if (col >= 0 && col < 4 && row >= 0 && row < 3) {
                         int idx = row * 4 + col;
                         if (idx >= 0 && idx < NUM_UI_LAYOUTS) {
@@ -8749,8 +8763,9 @@ private:
                 }
                 return;
             }
-            // Top-Right inline OTA Check / Update button inside right panel (x: 960..1230, y: 108..154)
-            if (tx >= 960 && tx <= 1236 && ty >= 104 && ty <= 158) {
+            // Top-Right inline OTA Check / Update button OR prominent New Update Banner inside right panel
+            if ((tx >= 960 && tx <= 1236 && ty >= 104 && ty <= 162) ||
+                (updatePhase_ == UpdatePhase::UpdateAvailable && tx >= 356 && tx <= 1228 && ty >= 104 && ty <= 180)) {
                 if (updatePhase_ == UpdatePhase::UpdateAvailable) {
                     startUpdateDownload();
                     updateModalOpen_ = true;
@@ -9024,6 +9039,10 @@ private:
                         std::vector<size_t> q = {it.index};
                         startPlayback(it.index, q, 0, -1, AppMode::Browser);
                     }
+                } else {
+                    switchTab(AppTab::Lists);
+                    setToast(tr("Adicione uma lista M3U ou arquivo do SD para assistir neste layout!",
+                                "Add an M3U playlist or SD file to watch in this layout!"), 2800);
                 }
                 return;
             }
@@ -9481,7 +9500,7 @@ private:
                 double pillT = easeOutCubic(std::clamp(t / 0.25, 0.0, 1.0));
                 fillRoundedRect(renderer_, txCx - 118, txCy - 126, 236, 32, 16, COL_WHITE);
                 strokeRoundedRect(renderer_, txCx - 118, txCy - 126, 236, 32, 16, SDL_Color{142, 152, 108, 255});
-                text_.drawAlpha(text_.small(), std::string("HAJIN TV  ✿  v") + hajin::APP_CURRENT_VERSION,
+                text_.drawAlpha(text_.small(), std::string("HAJIN TV  •  v") + hajin::APP_CURRENT_VERSION,
                                 txCx, txCy - 118, SDL_Color{110, 126, 78, 255}, static_cast<Uint8>(pillT * 255.0), 0, true);
 
                 double titleT = (g_effectsMode == 0) ? 1.0 : easeOutBack(std::clamp((t - 0.05) / 0.36, 0.0, 1.0));
@@ -9500,8 +9519,8 @@ private:
                 fillRoundedRect(renderer_, pbX - 4, pbY - 4, pbW + 8, 16, 8, COL_WHITE);
                 int fillW = static_cast<int>(pbW * easeOutCubic(std::clamp(t / 0.86, 0.0, 1.0)));
                 if (fillW > 0) fillRoundedRect(renderer_, pbX, pbY, std::max(8, fillW), 8, 4, SDL_Color{148, 174, 106, 255});
-                text_.drawAlpha(text_.small(), tr("Tema Matcha Aris ✿  •  Aperte qualquer botão",
-                                                  "Matcha Aris Theme ✿  •  Press any button"),
+                text_.drawAlpha(text_.small(), tr("Tema Matcha Aris  •  Aperte qualquer botão",
+                                                  "Matcha Aris Theme  •  Press any button"),
                                 txCx, pbY + 24, SDL_Color{92, 106, 68, 255}, nameA, 0, true);
                 if (t > 0.84) {
                     double fo = (t - 0.84) / 0.16;
@@ -9793,7 +9812,7 @@ private:
         fillRect(renderer_, 0, SCREEN_H - 48, SCREEN_W, 1, COL_BORDER);
 
         // Left: Floating Index / Status Capsule (cornerRadius = 17, height = 34)
-        std::string idxText = rightHint.empty() ? "HajinTV v5.1.1" : rightHint;
+        std::string idxText = rightHint.empty() ? "HajinTV v5.2.0" : rightHint;
         int iw = std::clamp(text_.measureWidth(text_.small(), idxText) + 28, 112, 270);
         int iy = SCREEN_H - 41;
         fillRoundedRect(renderer_, 20, iy, iw, 34, 17, COL_SURFACE);
@@ -10190,7 +10209,7 @@ private:
         fillRoundedRect(renderer_, mx, my, mw, mh, 24, COL_SURFACE);
         strokeRoundedRect(renderer_, mx, my, mw, mh, 24, accent_);
 
-        const char* modeTitles[3] = {tr("Entrar (Login)", "Sign In"), tr("Criar Conta", "Register"), tr("🛡 Login Admin", "🛡 Admin Login")};
+        const char* modeTitles[3] = {tr("Entrar (Login)", "Sign In"), tr("Criar Conta", "Register"), tr("Login Admin", "Admin Login")};
         for (int m = 0; m < 3; ++m) {
             int tx = mx + 24 + m * 172;
             bool act = (authMode_ == m);
@@ -10240,7 +10259,7 @@ private:
         drawSoftCardShadow(renderer_, mx, my, mw, mh, 24);
         fillRoundedRect(renderer_, mx, my, mw, mh, 24, COL_SURFACE);
         strokeRoundedRect(renderer_, mx, my, mw, mh, 24, COL_GOLD);
-        text_.draw(text_.heading(), tr("⚠ ATENÇÃO: CONTÉM SPOILER!", "⚠ WARNING: CONTAINS SPOILER!"),
+        text_.draw(text_.heading(), tr("ATENÇÃO: CONTÉM SPOILER!", "WARNING: CONTAINS SPOILER!"),
                    mx + mw / 2, my + 28, COL_GOLD, mw - 40, true);
         drawWrappedText(text_.body(),
                         tr("Este comentário ou trecho embaçado foi marcado como SPOILER desta série. Deseja revelar mesmo assim?",
@@ -10271,10 +10290,10 @@ private:
             strokeRoundedRect(renderer_, cx + 295, cy + 220, 210, 52, 26, accent_);
             text_.draw(text_.body(), tr("[Y] Criar Conta", "[Y] Register"), cx + 400, cy + 234, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 530, cy + 220, 210, 52, 26, SDL_Color{180, 24, 34, 255});
-            text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
+            text_.draw(text_.body(), tr("[-] Login Admin", "[-] Admin Login"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v5.1.1");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v5.2.0");
             return;
         }
 
@@ -10283,33 +10302,33 @@ private:
             int cx = 240, cy = 136, cw = 800, ch = 430;
             drawSoftCardShadow(renderer_, cx, cy, cw, ch, 24);
             fillRoundedRect(renderer_, cx, cy, cw, ch, 24, COL_SURFACE);
-            text_.draw(text_.hero(), std::string("👤 ") + me.username, cx + 44, cy + 36, COL_TEXT);
+            text_.draw(text_.hero(), me.username, cx + 44, cy + 36, COL_TEXT);
             if (!me.tag.empty()) {
                 int bx = cx + 44;
                 drawBadge(renderer_, text_, me.tag, bx, cy + 92, accent_, COL_WHITE, bx);
             }
             int daysLeft = 0;
             bool blocked = hajin::isUserBlockedFromComments(me, static_cast<int64_t>(std::time(nullptr)), daysLeft);
-            std::string stTxt = !blocked ? tr("Status: ✓ Ativo (pode comentar e assistir)", "Status: ✓ Active (can comment & watch)")
-                                         : (me.commentBanned ? tr("Status: 🚫 Banido dos comentários (apenas assiste)", "Status: 🚫 Banned from comments (watch only)")
-                                                             : (std::string(tr("Status: ⏳ Suspenso dos comentários por ", "Status: ⏳ Muted for ")) +
+            std::string stTxt = !blocked ? tr("Status: Ativo (pode comentar e assistir)", "Status: Active (can comment & watch)")
+                                         : (me.commentBanned ? tr("Status: Banido dos comentários (apenas assiste)", "Status: Banned from comments (watch only)")
+                                                             : (std::string(tr("Status: Suspenso dos comentários por ", "Status: Muted for ")) +
                                                                 std::to_string(daysLeft) + tr(" dia(s) (assiste normalmente)", " day(s) (watch only)")));
             text_.draw(text_.body(), stTxt, cx + 44, cy + 136, blocked ? COL_LIVE_RED : COL_GREEN);
             if (!me.warningMsg.empty()) {
                 fillRoundedRect(renderer_, cx + 44, cy + 188, cw - 88, 76, 14, SDL_Color{82, 54, 14, 230});
-                text_.draw(text_.small(), tr("⚠ AVISO DO ADMINISTRADOR:", "⚠ ADMIN WARNING:"), cx + 62, cy + 198, COL_GOLD);
+                text_.draw(text_.small(), tr("AVISO DO ADMINISTRADOR:", "ADMIN WARNING:"), cx + 62, cy + 198, COL_GOLD);
                 text_.draw(text_.body(), me.warningMsg, cx + 62, cy + 224, COL_WHITE, cw - 124);
             }
             fillRoundedRect(renderer_, cx + 44, cy + 318, 220, 48, 24, COL_PANEL);
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
-            text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v5.1.1");
+            text_.draw(text_.body(), tr("[-] Login Admin", "[-] Admin Login"), cx + 406, cy + 330, COL_WHITE, 0, true);
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v5.2.0");
             return;
         }
 
         // EXCLUSIVE ADMIN MODERATION PANEL
-        text_.draw(text_.hero(), tr("🛡 Painel de Verificação & Moderação (Admin)", "🛡 Admin Verification & Moderation Panel"), 32, 86, COL_TEXT);
+        text_.draw(text_.hero(), tr("Painel de Verificação & Moderação (Admin)", "Admin Verification & Moderation Panel"), 32, 86, COL_TEXT);
         fillRoundedRect(renderer_, 32, 134, 290, 34, 17, adminTab_ == 0 ? accent_ : COL_PANEL);
         text_.draw(text_.small(), tr("Fila de Verificação & Comentários", "Verification Queue & Comments"), 177, 142, adminTab_ == 0 ? COL_WHITE : COL_TEXT_MUTED, 0, true);
         fillRoundedRect(renderer_, 334, 134, 270, 34, 17, adminTab_ == 1 ? accent_ : COL_PANEL);
@@ -10327,7 +10346,7 @@ private:
                 if (sel) drawFocusEffect(renderer_, 32, ry, SCREEN_W - 64, 70, 14, accent_, accentBright_, pulse);
                 else strokeRoundedRect(renderer_, 32, ry, SCREEN_W - 64, 70, 14, COL_BORDER);
                 int bx = 48;
-                if (cm.flaggedProfanity) drawBadge(renderer_, text_, "⚠ PALAVRÃO: " + cm.flaggedWord, bx, ry + 10, COL_LIVE_RED, COL_WHITE, bx);
+                if (cm.flaggedProfanity) drawBadge(renderer_, text_, "PALAVRÃO: " + cm.flaggedWord, bx, ry + 10, COL_LIVE_RED, COL_WHITE, bx);
                 if (cm.pendingReview) drawBadge(renderer_, text_, "VERIFICAÇÃO", bx, ry + 10, COL_GOLD, SDL_Color{16, 14, 10, 255}, bx);
                 if (cm.wholeSpoiler) drawBadge(renderer_, text_, "SPOILER", bx, ry + 10, SDL_Color{138, 76, 255, 255}, COL_WHITE, bx);
                 if (!cm.tag.empty()) drawBadge(renderer_, text_, cm.tag, bx, ry + 10, accent_, COL_WHITE, bx);
@@ -10337,8 +10356,8 @@ private:
             if (comments_.empty()) {
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
-            renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v5.1.1");
+            renderFooter(tr("[A] Aprovar   [Y] Spoiler   [X] Tag   [-] Excluir   [ZL/ZR] Usuários",
+                            "[A] Approve   [Y] Spoiler   [X] Tag   [-] Delete   [ZL/ZR] Users"), "HajinTV v5.2.0");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -10357,15 +10376,15 @@ private:
                 text_.draw(text_.heading(), u.username, bx, ry + 10, COL_TEXT);
                 bx += text_.measureWidth(text_.heading(), u.username) + 16;
                 if (!u.tag.empty()) drawBadge(renderer_, text_, u.tag, bx, ry + 12, accent_, COL_WHITE, bx);
-                if (u.commentBanned) drawBadge(renderer_, text_, "🚫 BANIDO COMENTÁRIOS", bx, ry + 12, COL_LIVE_RED, COL_WHITE, bx);
-                else if (blk) drawBadge(renderer_, text_, "⏳ SUSPENSO " + std::to_string(daysLeft) + "D", bx, ry + 12, COL_GOLD, SDL_Color{16, 14, 10, 255}, bx);
-                else drawBadge(renderer_, text_, "✓ ATIVO", bx, ry + 12, COL_GREEN, COL_WHITE, bx);
+                if (u.commentBanned) drawBadge(renderer_, text_, "BANIDO COMENTÁRIOS", bx, ry + 12, COL_LIVE_RED, COL_WHITE, bx);
+                else if (blk) drawBadge(renderer_, text_, "SUSPENSO " + std::to_string(daysLeft) + "D", bx, ry + 12, COL_GOLD, SDL_Color{16, 14, 10, 255}, bx);
+                else drawBadge(renderer_, text_, "ATIVO", bx, ry + 12, COL_GREEN, COL_WHITE, bx);
                 std::string sub = u.warningMsg.empty() ? (u.email.empty() ? tr("Sem avisos.", "No warnings.") : u.email)
-                                                       : (std::string("⚠ Aviso: ") + u.warningMsg);
+                                                       : (std::string("Aviso: ") + u.warningMsg);
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
-            renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v5.1.1");
+            renderFooter(tr("[A] Penalidade Dias (1/3/7/15/30d)   [Y] Banir/Desbanir   [X] Tag   [-] Aviso   [ZL/ZR] Comentários",
+                            "[A] Mute Days (1/3/7/15/30d)   [Y] Ban/Unban   [X] Tag   [-] Warn   [ZL/ZR] Comments"), "HajinTV v5.2.0");
         }
     }
 
@@ -10506,7 +10525,7 @@ private:
         } else {
             strokeRoundedRect(renderer_, lx + 16, by, 300, 52, 24, accentBright_);
         }
-        text_.draw(text_.heading(), tr("✓ Enviar Avaliação", "✓ Submit Feedback"),
+        text_.draw(text_.heading(), tr("Enviar Avaliação", "Submit Feedback"),
                    lx + 166, by + 13, subSel ? COL_WHITE : COL_TEXT, 0, true);
 
         bool clrSel = (r4Focus && feedbackBtnIdx_ == 1);
@@ -10626,7 +10645,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v5.1.1");
+            "HajinTV v5.2.0");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -10819,7 +10838,7 @@ private:
                                 if (h->completed) isWatched = true;
                                 else if (h->durationSec > 10.0) progRatio = std::clamp(h->positionSec / h->durationSec, 0.0, 1.0);
                             }
-                            sub2Txt = isWatched ? tr("✓ Assistido", "✓ Watched")
+                            sub2Txt = isWatched ? tr("Assistido", "Watched")
                                                 : (progRatio > 0.02 ? tr("▶ Continuar assistindo", "▶ Continue watching")
                                                                     : tr("▶ Assistir agora", "▶ Watch now"));
                         } else if (item.kind == SearchResultKind::Series && item.index < allSeries_.size()) {
@@ -10923,7 +10942,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v5.1.1");
+            "HajinTV v5.2.0");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -10981,7 +11000,7 @@ private:
                           "Add your Channels URL in Manage Sources or check your console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v5.1.1");
+                         "HajinTV v5.2.0");
             return;
         }
 
@@ -11101,7 +11120,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v5.1.1");
+                     "HajinTV v5.2.0");
     }
 
     // =========================================================================
@@ -11174,14 +11193,14 @@ private:
             fillRoundedRect(renderer_, 32, 238, 52, 248, 26, SDL_Color{48, 44, 46, 200});
             strokeRoundedRect(renderer_, 32, 238, 52, 248, 26, SDL_Color{255, 255, 255, 90});
             fillCircle(renderer_, 58, 268, 18, SDL_Color{138, 92, 246, 255});
-            const char* railIcons[5] = {"⌂", "♡", "↓", "●", "⚙"};
+            const char* railIcons[5] = {"HM", "FAV", "DL", "●", "CF"};
             for (int r = 0; r < 5; ++r) {
                 text_.draw(text_.small(), railIcons[r], 58, 260 + r * 44, r == 0 ? COL_WHITE : SDL_Color{205, 200, 208, 255}, 0, true);
             }
             fillRoundedRect(renderer_, 104, 84, 1144, 582, 28, SDL_Color{58, 50, 46, 195});
             strokeRoundedRect(renderer_, 104, 84, 1144, 582, 28, SDL_Color{255, 255, 255, 115});
             fillRoundedRect(renderer_, 126, 100, 210, 32, 16, SDL_Color{255, 255, 255, 36});
-            text_.draw(text_.small(), "🔍 Search Movie...", 142, 107, SDL_Color{235, 230, 228, 255});
+            text_.draw(text_.small(), tr("Buscar filmes...", "Search Movie..."), 142, 107, SDL_Color{235, 230, 228, 255});
             const char* cats[5] = {"Movie", "Action", "Animation", "Mystery", "More"};
             for (int c = 0; c < 5; ++c) {
                 int cx = 368 + c * 102;
@@ -11242,7 +11261,7 @@ private:
             fillGradientRoundedRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 74, 0,
                                     SDL_Color{26, 28, 34, 255}, SDL_Color{10, 12, 16, 255});
             fillRoundedRect(renderer_, 20, 244, 48, 224, 24, SDL_Color{255, 255, 255, 36});
-            const char* nIcons[5] = {"⌂", "🔍", "↓", "♥", "⚙"};
+            const char* nIcons[5] = {"HM", "BS", "DL", "FV", "CF"};
             for (int r = 0; r < 5; ++r) {
                 fillCircle(renderer_, 44, 272 + r * 42, 16, r == 0 ? SDL_Color{255, 255, 255, 78} : SDL_Color{255, 255, 255, 22});
                 text_.draw(text_.small(), nIcons[r], 44, 264 + r * 42, COL_WHITE, 0, true);
@@ -11250,7 +11269,7 @@ private:
             fillRoundedRect(renderer_, 82, 84, 858, 582, 26, SDL_Color{14, 15, 20, 236});
             strokeRoundedRect(renderer_, 82, 84, 858, 582, 26, SDL_Color{255, 255, 255, 65});
             text_.draw(text_.heading(), "HAJINTV", 112, 108, SDL_Color{229, 9, 20, 255});
-            const char* navs[3] = {"⌂  Home", "◈  Discovery", "★  Melhores"};
+            const char* navs[3] = {"•  Inicio", "•  Descobrir", "★  Melhores"};
             for (int n = 0; n < 3; ++n) {
                 fillRoundedRect(renderer_, 96, 154 + n * 42, 168, 36, 10, n == 0 ? SDL_Color{255, 255, 255, 28} : SDL_Color{0, 0, 0, 0});
                 text_.draw(text_.small(), navs[n], 112, 163 + n * 42, n == 0 ? COL_WHITE : SDL_Color{164, 170, 182, 255});
@@ -11292,7 +11311,7 @@ private:
             fillRoundedRect(renderer_, 958, 84, 300, 582, 26, SDL_Color{16, 18, 24, 232});
             strokeRoundedRect(renderer_, 958, 84, 300, 582, 26, SDL_Color{255, 255, 255, 65});
             fillRoundedRect(renderer_, 978, 102, 260, 34, 17, SDL_Color{255, 255, 255, 24});
-            text_.draw(text_.small(), "🔍 Search movies...", 994, 110, SDL_Color{188, 194, 208, 255});
+            text_.draw(text_.small(), tr("Buscar filmes...", "Search movies..."), 994, 110, SDL_Color{188, 194, 208, 255});
             text_.draw(text_.small(), "Trending now", 978, 150, COL_WHITE);
             for (int k = 0; k < 2; ++k) {
                 drawItemPoster(customLayoutIdx_ + k + 2, 978, 176 + k * 124, 260, 114, 14, true);
@@ -11564,7 +11583,7 @@ private:
             // Window Top Header Bar ("V  HajinTV • Veltrium Glass")
             fillRoundedRect(renderer_, wx, wy, ww, 44, 18, SDL_Color{16, 18, 25, 224});
             fillRect(renderer_, wx, wy + 43, ww, 1, SDL_Color{255, 255, 255, 26});
-            text_.draw(text_.small(), "▶   📺   🔍", wx + 22, wy + 13, SDL_Color{165, 174, 192, 255});
+            text_.draw(text_.small(), "▶  LIVE  •  VOD", wx + 22, wy + 13, SDL_Color{165, 174, 192, 255});
             text_.draw(text_.heading(), "V   HajinTV  •  Veltrium Glass", wx + ww / 2, wy + 10, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("[ZL/ZR] Cor da Seda", "[ZL/ZR] Silk Accent"),
                        wx + ww - 20 - text_.measureWidth(text_.small(), tr("[ZL/ZR] Cor da Seda", "[ZL/ZR] Silk Accent")),
@@ -11702,11 +11721,22 @@ private:
             }
         }
 
+        if (cnt == 0) {
+            int hbW = 460;
+            int hbX = (SCREEN_W - hbW) / 2;
+            fillRoundedRect(renderer_, hbX, 616, hbW, 34, 17, SDL_Color{12, 16, 24, 224});
+            strokeRoundedRect(renderer_, hbX, 616, hbW, 34, 17, accent_);
+            text_.draw(text_.small(),
+                       tr("Demonstração • Aperte [A] para adicionar sua lista M3U",
+                          "Demo preview • Press [A] to add your M3U playlist"),
+                       hbX + hbW / 2, 624, COL_WHITE, hbW - 20, true);
+        }
+
         renderFooter(std::string(tr("Layout: ", "Layout: ")) +
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
-                         tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
-                            "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v5.1.1");
+                         tr("   [◀/▶] Passar   [▲/▼] Categoria   [A] Abrir   [-] Próximo Layout   [X] Menu",
+                            "   [◀/▶] Browse   [▲/▼] Category   [A] Open   [-] Next Layout   [X] Menu"),
+                     "HajinTV v5.2.0");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -11809,7 +11839,7 @@ private:
             fillRoundedRect(renderer_, 996, 157, 246, 30, 15, catalogShowcaseMode_ ? accentSoft_ : COL_CARD);
             strokeRoundedRect(renderer_, 996, 157, 246, 30, 15, catalogShowcaseMode_ ? accent_ : COL_BORDER);
             text_.draw(text_.small(),
-                       catalogShowcaseMode_ ? tr("◈ Vitrine 3D  [-] Lista", "◈ 3D Showcase  [-] List")
+                       catalogShowcaseMode_ ? tr("Vitrine 3D  [-] Lista", "3D Showcase  [-] List")
                                             : tr("☰ Lista  [-] Vitrine 3D", "☰ List  [-] 3D Showcase"),
                        996 + 123, 163, catalogShowcaseMode_ ? accentBright_ : COL_TEXT_MUTED, 232, true);
         }
@@ -11869,7 +11899,7 @@ private:
                     }
                     if (e.completed) {
                         int bx = cx + 10;
-                        drawBadge(renderer_, text_, tr("✓ VISTO", "✓ WATCHED"), bx, cy + 10, COL_GREEN, COL_WHITE, bx);
+                        drawBadge(renderer_, text_, tr("VISTO", "WATCHED"), bx, cy + 10, COL_GREEN, COL_WHITE, bx);
                     }
                     if (sel) {
                         fillCircle(renderer_, cx + cw / 2, cy + 42, 18, SDL_Color{accent_.r, accent_.g, accent_.b, 228});
@@ -12017,7 +12047,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v5.1.1");
+                         "HajinTV v5.2.0");
             return;
         }
 
@@ -12250,7 +12280,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v5.1.1");
+                         "HajinTV v5.2.0");
             return;
         }
 
@@ -12337,7 +12367,7 @@ private:
                     const auto* hist = findHistoryByUrl(ch.url);
                     if (hist) {
                         if (hist->completed) {
-                            drawBadge(renderer_, text_, tr("✓ VISTO", "✓ SEEN"), rbx, ry + 14,
+                            drawBadge(renderer_, text_, tr("VISTO", "SEEN"), rbx, ry + 14,
                                       {20, 62, 42, 255}, COL_GREEN, rbx);
                         } else if (hist->positionSec >= 5.0) {
                             drawBadge(renderer_, text_, formatTimeSec(hist->positionSec), rbx, ry + 14,
@@ -12820,7 +12850,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v5.1.1");
+                     "HajinTV v5.2.0");
     }
 
     void renderHistoryTab() {
@@ -12935,7 +12965,7 @@ private:
                 // Status / time remaining on right
                 int bx = mainX + mainW - 245;
                 if (e.completed) {
-                    drawBadge(renderer_, text_, tr("✓ ASSISTIDO", "✓ WATCHED"),
+                    drawBadge(renderer_, text_, tr("ASSISTIDO", "WATCHED"),
                               bx, iy + 12, {20, 62, 42, 255}, COL_GREEN, bx);
                 } else if (e.category == hajin::MediaCategory::Live) {
                     drawBadge(renderer_, text_, tr("AO VIVO", "LIVE"),
@@ -12966,7 +12996,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v5.1.1");
+                     "HajinTV v5.2.0");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -12974,7 +13004,7 @@ private:
         int lift = uiLift(4);
 
         // =====================================================================
-        // LEFT PANE: Nintendo Switch System Settings Sidebar ("DESIGN SWITCH")
+        // LEFT PANE: Clean, Spacious Switch Settings Sidebar ("TEMA & CORES")
         // =====================================================================
         const int sx = 24, sy = 86, sw = 290, sh = 578;
         drawSoftCardShadow(renderer_, sx, sy, sw, sh, 20);
@@ -12982,12 +13012,12 @@ private:
         strokeRoundedRect(renderer_, sx, sy, sw, sh, 20,
                           focusPane_ == FocusPane::Groups ? accent_ : COL_BORDER);
 
-        text_.draw(text_.small(), tr("TEMA & CORES", "THEME & COLORS"), sx + 20, sy + 12, accentBright_);
+        text_.draw(text_.small(), tr("TEMA & CORES", "THEME & COLORS"), sx + 22, sy + 14, accentBright_);
 
         int curSplash = std::clamp(config_.splashStyle, 0, NUM_WELCOME_STYLES - 1);
         int curLay = std::clamp(config_.uiLayout, 0, NUM_UI_LAYOUTS - 1);
-        const char* secTitlePt[7] = {"Tema & Fundo", "Cores do Sistema", "Cantos & Efeitos", "Abertura (Welcome)", "Idioma", "Restaurar Padrão", "Layouts UI (9)"};
-        const char* secTitleEn[7] = {"Theme & Mode", "System Colors", "Corners & Effects", "Welcome Splash", "Language", "Reset Defaults", "UI Layouts (9)"};
+        const char* secTitlePt[7] = {"Tema & Fundo", "Cores do Sistema", "Cantos & Efeitos", "Abertura (Welcome)", "Idioma", "Restaurar Padrão", "Layouts UI (10)"};
+        const char* secTitleEn[7] = {"Theme & Mode", "System Colors", "Corners & Effects", "Welcome Splash", "Language", "Reset Defaults", "UI Layouts (10)"};
         const char* secSubPt[7] = {
             THEME_PRESETS[g_themePreset].namePt,
             "Roda HSV + 8 cores",
@@ -13006,65 +13036,36 @@ private:
             "3D Neumorphic",
             UI_LAYOUTS[curLay].nameEn
         };
+        std::string hexSub = colorToHex(accent_);
 
         for (int i = 0; i < 7; ++i) {
-            int rx = sx + 12;
-            int ry = 114 + i * 50;
-            int rw = sw - 24;
-            int rh = 45;
+            int rx = sx + 14;
+            int ry = 122 + i * 74;
+            int rw = sw - 28;
+            int rh = 64;
             bool sel = (designSection_ == i);
             bool foc = sel && (focusPane_ == FocusPane::Groups);
 
-            fillRoundedRect(renderer_, rx, ry, rw, rh, 13,
+            fillRoundedRect(renderer_, rx, ry, rw, rh, 15,
                             sel ? (foc ? COL_CARD_FOCUS : accentSoft_) : COL_CARD);
             if (foc) {
-                drawFocusEffect(renderer_, rx, ry, rw, rh, 13, accent_, accentBright_, pulse);
+                drawFocusEffect(renderer_, rx, ry, rw, rh, 15, accent_, accentBright_, pulse);
             } else {
-                strokeRoundedRect(renderer_, rx, ry, rw, rh, 13, sel ? accent_ : COL_BORDER);
+                strokeRoundedRect(renderer_, rx, ry, rw, rh, 15, sel ? accent_ : COL_BORDER);
             }
             if (sel) {
-                fillRoundedRect(renderer_, rx + 6, ry + 8, 4, rh - 16, 2, accent_);
+                fillRoundedRect(renderer_, rx + 7, ry + 12, 4, rh - 24, 2, accent_);
             }
 
-            text_.draw(text_.small(), isEn() ? secTitleEn[i] : secTitlePt[i],
-                       rx + 18, ry + 4, sel ? COL_TEXT : COL_TEXT_MUTED, rw - 28);
-            text_.draw(text_.small(), isEn() ? secSubEn[i] : secSubPt[i],
-                       rx + 18, ry + 23, sel ? accentBright_ : COL_TEXT_DIM, rw - 28);
+            text_.draw(text_.body(), isEn() ? secTitleEn[i] : secTitlePt[i],
+                       rx + 20, ry + 9, sel ? COL_TEXT : COL_TEXT_MUTED, rw - 32);
+            const char* subTxt = (i == 1) ? hexSub.c_str() : (isEn() ? secSubEn[i] : secSubPt[i]);
+            text_.draw(text_.small(), subTxt,
+                       rx + 20, ry + 36, sel ? accentBright_ : COL_TEXT_DIM, rw - 32);
         }
 
-        // Bottom summary card inside Left Sidebar
-        fillRoundedRect(renderer_, sx + 12, 476, sw - 24, 174, 16, COL_PANEL);
-        strokeRoundedRect(renderer_, sx + 12, 476, sw - 24, 174, 16, COL_BORDER);
-        text_.draw(text_.small(), tr("ESTILO ATUAL", "ACTIVE STYLE"), sx + 26, 488, accentBright_);
-        fillCircle(renderer_, sx + 40, 526, 11, accent_);
-        strokeCircle(renderer_, sx + 40, 526, 11, 1, COL_TEXT);
-        text_.draw(text_.body(), colorToHex(accent_), sx + 60, 516, COL_TEXT);
-
-        const char* cornerNamesPt[3] = {"Suave", "Arredondado", "Ultra Redondo"};
-        const char* cornerNamesEn[3] = {"Subtle", "Rounded", "Ultra Round"};
-        const char* fxNamesPt[4]     = {"Desligados", "Suaves", "Completos", "Chiclete"};
-        const char* fxNamesEn[4]     = {"Off", "Subtle", "Full", "Bubblegum"};
-        text_.draw(text_.small(),
-                   std::string(tr("Tema: ", "Theme: ")) +
-                       (isEn() ? THEME_PRESETS[g_themePreset].nameEn : THEME_PRESETS[g_themePreset].namePt),
-                   sx + 26, 550, COL_TEXT_MUTED, sw - 52);
-        text_.draw(text_.small(),
-                   std::string(tr("Abertura: ", "Splash: ")) +
-                       (isEn() ? WELCOME_STYLES[curSplash].nameEn : WELCOME_STYLES[curSplash].namePt),
-                   sx + 26, 574, COL_TEXT_MUTED, sw - 52);
-        const char* dispNames[4] = {"Auto", "Lite 5.5\"", "V1 / V2", "OLED 7\""};
-        bool dockedNow = (appletGetOperationMode() == AppletOperationMode_Console);
-        text_.draw(text_.small(),
-                   std::string(tr("Efeitos: ", "Effects: ")) +
-                       (isEn() ? fxNamesEn[g_effectsMode] : fxNamesPt[g_effectsMode]),
-                   sx + 26, 598, COL_TEXT_MUTED, sw - 52);
-        text_.draw(text_.small(),
-                   std::string("Switch: ") + dispNames[g_displayProfile] +
-                       (dockedNow ? " (TV)" : tr(" (Portátil)", " (Handheld)")),
-                   sx + 26, 622, accentBright_, sw - 52);
-
         // =====================================================================
-        // RIGHT PANE: Nintendo Switch Detail Workspace + Live Preview Strip
+        // RIGHT PANE: Clean, Spacious Switch Settings Workspace
         // =====================================================================
         const int px = 330, py = 86, pw = 926, ph = 578;
         drawSoftCardShadow(renderer_, px, py, pw, ph, 20);
@@ -13075,15 +13076,15 @@ private:
         bool rightFocused = (focusPane_ == FocusPane::Items);
 
         if (designSection_ == 0) {
-            // SECTION 0: GALERIA 4x4 DE 13 ESTILOS (Neumórfico 3D Padrão + 12 Estilos incl. Matcha Aris & Veltrium Silk Glass!)
+            // SECTION 0: GALERIA 4x4 ESPACOSA DE 13 ESTILOS (Neumórfico 3D, Matcha Aris & Veltrium Silk!)
             ensureArisAssetsLoaded();
             ensureVeltriumSilkLoaded();
-            text_.draw(text_.heading(), tr("Estilos de Design & Temas (13 Opções)", "Design Styles & Themes (13 Presets)"),
-                       px + 28, py + 12, COL_TEXT);
+            text_.draw(text_.heading(), tr("Temas & Estilos (13 Opções)", "Themes & Styles (13 Presets)"),
+                       px + 28, py + 16, COL_TEXT);
             text_.draw(text_.small(),
-                       tr("Inclui Neumórfico 3D, Matcha Aris e o novo Veltrium Silk Glass! Escolha com [Setas]+[A] ou toque:",
-                          "Includes 3D Neumorphic, Matcha Aris & new Veltrium Silk Glass! Pick with [D-Pad]+[A] or touch:"),
-                       px + 28, py + 40, COL_TEXT_MUTED, pw - 56);
+                       tr("Escolha o visual do app com [Setas]+[A] ou toque no card.",
+                          "Pick the app theme with [D-Pad]+[A] or tap any card."),
+                       px + 28, py + 44, COL_TEXT_MUTED, pw - 56);
 
             for (int i = 0; i < NUM_THEME_PRESETS; ++i) {
                 const auto& pr = THEME_PRESETS[i];
@@ -13093,49 +13094,50 @@ private:
                 bool cursor = rightFocused && (designThemeCursor_ == i);
 
                 int cx = 352 + col * 223;
-                int cy = 148 + row * 74 - (cursor ? lift : 0);
+                int cy = 152 + row * 120 - (cursor ? lift : 0);
                 int cw = 212;
-                int ch = 68;
+                int ch = 108;
 
-                drawSoftCardShadow(renderer_, cx, cy, cw, ch, 14);
-                fillRoundedRect(renderer_, cx, cy, cw, ch, 14,
+                drawSoftCardShadow(renderer_, cx, cy, cw, ch, 16);
+                fillRoundedRect(renderer_, cx, cy, cw, ch, 16,
                                 SDL_Color{pr.surface.r, pr.surface.g, pr.surface.b, 255});
                 if (cursor) {
-                    drawFocusEffect(renderer_, cx, cy, cw, ch, 14, pr.accent, accentBright_, pulse);
+                    drawFocusEffect(renderer_, cx, cy, cw, ch, 16, pr.accent, accentBright_, pulse);
                 } else if (g_themePreset != 0 || active) {
-                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 14, active ? pr.accent : pr.border);
-                    if (active) strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, ch - 2, 13, pr.accent);
+                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, active ? pr.accent : pr.border);
+                    if (active) strokeRoundedRect(renderer_, cx + 1, cy + 1, cw - 2, ch - 2, 15, pr.accent);
                 }
 
-                // Left compact mini visual swatch + right title/subtitle
-                int swX = cx + 7, swY = cy + 7, swW = 54, swH = 54;
-                fillRoundedRect(renderer_, swX, swY, swW, swH, 10, pr.bg);
+                // Spacious visual swatch + clean title/subtitle
+                int swX = cx + 10, swY = cy + 10, swW = 64, swH = 88;
+                fillRoundedRect(renderer_, swX, swY, swW, swH, 12, pr.bg);
                 if (i == 0) {
-                    drawNeuCircleRaised(renderer_, swX + 18, swY + 18, 9, SDL_Color{234, 238, 244, 255});
-                    drawNeuToggle(renderer_, swX + 8, swY + 33, 38, 15, true, pr.accent);
+                    drawNeuCircleRaised(renderer_, swX + 22, swY + 26, 11, SDL_Color{234, 238, 244, 255});
+                    drawNeuToggle(renderer_, swX + 10, swY + 52, 44, 18, true, pr.accent);
                 } else if (i == 8) {
-                    fillCircle(renderer_, swX + 24, swY + 28, 14, SDL_Color{124, 92, 255, 220});
-                    fillCircle(renderer_, swX + 34, swY + 22, 10, SDL_Color{244, 86, 182, 210});
+                    fillCircle(renderer_, swX + 26, swY + 46, 16, SDL_Color{124, 92, 255, 220});
+                    fillCircle(renderer_, swX + 40, swY + 36, 12, SDL_Color{244, 86, 182, 210});
                 } else if (i == 9) {
-                    drawFuturistic3DWireframe(renderer_, swX + 27, swY + 27, 15, now, pr.accent, pr.accent2);
+                    drawFuturistic3DWireframe(renderer_, swX + 32, swY + 44, 18, now, pr.accent, pr.accent2);
                 } else if (i == 10 && arisHeroTex_) {
-                    SDL_Rect hDst{swX + 3, swY + 3, 48, 48};
+                    SDL_Rect hDst{swX + 2, swY + 2, swW - 4, swH - 4};
                     SDL_RenderCopy(renderer_, arisHeroTex_, nullptr, &hDst);
                 } else if (i == 12 && veltriumSilkTex_) {
-                    SDL_Rect sDst{swX + 2, swY + 2, 50, 50};
+                    SDL_Rect sDst{swX + 2, swY + 2, swW - 4, swH - 4};
                     SDL_RenderCopy(renderer_, veltriumSilkTex_, nullptr, &sDst);
-                    strokeRoundedRect(renderer_, swX + 2, swY + 2, 50, 50, 8, SDL_Color{255, 255, 255, 70});
+                    strokeRoundedRect(renderer_, swX + 2, swY + 2, swW - 4, swH - 4, 10, SDL_Color{255, 255, 255, 70});
                 } else {
-                    fillGradientRoundedRect(renderer_, swX + 5, swY + 6, swW - 10, 26, 7, pr.accent, pr.accent2);
-                    fillCircle(renderer_, swX + 14, swY + 42, 5, pr.accent);
-                    fillCircle(renderer_, swX + 27, swY + 42, 5, pr.accent2);
-                    fillCircle(renderer_, swX + 40, swY + 42, 5, pr.text);
+                    fillGradientRoundedRect(renderer_, swX + 6, swY + 8, swW - 12, 44, 8, pr.accent, pr.accent2);
+                    fillCircle(renderer_, swX + 16, swY + 70, 6, pr.accent);
+                    fillCircle(renderer_, swX + 32, swY + 70, 6, pr.accent2);
+                    fillCircle(renderer_, swX + 48, swY + 70, 6, pr.text);
                 }
-                text_.draw(text_.small(), isEn() ? pr.nameEn : pr.namePt, cx + 68, cy + 12, pr.text, cw - 92);
-                text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 68, cy + 36, pr.muted, cw - 76);
+                text_.draw(text_.body(), isEn() ? pr.nameEn : pr.namePt, cx + 82, cy + 20, pr.text, cw - 92);
+                text_.draw(text_.small(), isEn() ? pr.subEn : pr.subPt, cx + 82, cy + 50, pr.muted, cw - 92);
                 if (active) {
-                    fillCircle(renderer_, cx + cw - 15, cy + 18, 9, pr.accent);
-                    text_.draw(text_.small(), "✓", cx + cw - 15, cy + 10, (i == 12) ? SDL_Color{12, 14, 20, 255} : COL_WHITE, 0, true);
+                    fillRoundedRect(renderer_, cx + 82, cy + 76, 54, 20, 10, pr.accent);
+                    text_.draw(text_.small(), tr("ATIVO", "ON"), cx + 109, cy + 77,
+                               (i == 12) ? SDL_Color{12, 14, 20, 255} : COL_WHITE, 0, true);
                 }
             }
 
@@ -13247,30 +13249,30 @@ private:
                  4, config_.displayProfile}
             };
 
-            const int rowYs[4] = {166, 236, 306, 376};
+            const int rowYs[4] = {174, 272, 370, 468};
             for (int r = 0; r < 4; ++r) {
                 bool rowFoc = rightFocused && (designEffectRow_ == r);
                 int ry = rowYs[r];
-                fillRoundedRect(renderer_, px + 24, ry - 8, pw - 48, 60, 16, rowFoc ? COL_CARD_FOCUS : COL_PANEL);
-                strokeRoundedRect(renderer_, px + 24, ry - 8, pw - 48, 60, 16, rowFoc ? accent_ : COL_BORDER);
+                fillRoundedRect(renderer_, px + 24, ry - 8, pw - 48, 78, 18, rowFoc ? COL_CARD_FOCUS : COL_PANEL);
+                strokeRoundedRect(renderer_, px + 24, ry - 8, pw - 48, 78, 18, rowFoc ? accent_ : COL_BORDER);
 
-                text_.draw(text_.body(), isEn() ? rows[r].titleEn : rows[r].titlePt, px + 40, ry, COL_TEXT);
-                text_.draw(text_.small(), isEn() ? rows[r].subEn : rows[r].subPt, px + 40, ry + 24, COL_TEXT_MUTED);
+                text_.draw(text_.body(), isEn() ? rows[r].titleEn : rows[r].titlePt, px + 42, ry + 6, COL_TEXT);
+                text_.draw(text_.small(), isEn() ? rows[r].subEn : rows[r].subPt, px + 42, ry + 34, COL_TEXT_MUTED);
 
                 int optW = (rows[r].optCount == 4) ? 136 : 182;
                 int optStep = (rows[r].optCount == 4) ? 144 : 194;
                 for (int c = 0; c < rows[r].optCount; ++c) {
                     int bx = 640 + c * optStep;
-                    int bh = 40;
+                    int bh = 44;
                     bool act = (rows[r].current == c);
-                    fillRoundedRect(renderer_, bx, ry + 2, optW, bh, 20, act ? accent_ : COL_CARD);
+                    fillRoundedRect(renderer_, bx, ry + 9, optW, bh, 22, act ? accent_ : COL_CARD);
                     if (act && rowFoc) {
-                        drawFocusEffect(renderer_, bx, ry + 2, optW, bh, 20, accent_, accentBright_, pulse);
+                        drawFocusEffect(renderer_, bx, ry + 9, optW, bh, 22, accent_, accentBright_, pulse);
                     } else {
-                        strokeRoundedRect(renderer_, bx, ry + 2, optW, bh, 20, act ? accentBright_ : COL_BORDER);
+                        strokeRoundedRect(renderer_, bx, ry + 9, optW, bh, 22, act ? accentBright_ : COL_BORDER);
                     }
                     text_.draw(text_.small(), isEn() ? rows[r].optEn[c] : rows[r].optPt[c],
-                               bx + optW / 2, ry + 13, act ? COL_WHITE : COL_TEXT_MUTED, optW - 10, true);
+                               bx + optW / 2, ry + 22, act ? COL_WHITE : COL_TEXT_MUTED, optW - 10, true);
                 }
             }
 
@@ -13340,8 +13342,8 @@ private:
                 text_.draw(text_.small(), isEn() ? ws.nameEn : ws.namePt, cx + 10, cy + 82, lblCol, cw - 36);
                 text_.draw(text_.small(), isEn() ? ws.subEn : ws.subPt, cx + 10, cy + 103, subCol, cw - 20);
                 if (active) {
-                    fillCircle(renderer_, cx + cw - 17, cy + 91, 10, ws.accent);
-                    text_.draw(text_.small(), "✓", cx + cw - 17, cy + 83, COL_WHITE, 0, true);
+                    fillCircle(renderer_, cx + cw - 17, cy + 91, 9, ws.accent);
+                    fillCircle(renderer_, cx + cw - 17, cy + 91, 4, COL_WHITE);
                 }
             }
 
@@ -13355,19 +13357,19 @@ private:
                        px + 28, py + 52, COL_TEXT_MUTED, pw - 56);
 
             auto drawLangCard = [&](int cx, const char* title, const char* sub, bool active) {
-                int cy = 196 - (active && rightFocused ? lift : 0);
-                int cw = 420, ch = 124;
-                fillRoundedRect(renderer_, cx, cy, cw, ch, 18, active ? COL_CARD_FOCUS : COL_PANEL);
+                int cy = 216 - (active && rightFocused ? lift : 0);
+                int cw = 420, ch = 160;
+                fillRoundedRect(renderer_, cx, cy, cw, ch, 20, active ? COL_CARD_FOCUS : COL_PANEL);
                 if (active && rightFocused) {
-                    drawFocusEffect(renderer_, cx, cy, cw, ch, 18, accent_, accentBright_, pulse);
+                    drawFocusEffect(renderer_, cx, cy, cw, ch, 20, accent_, accentBright_, pulse);
                 } else {
-                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 18, active ? accent_ : COL_BORDER);
+                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 20, active ? accent_ : COL_BORDER);
                 }
-                text_.draw(text_.heading(), title, cx + 26, cy + 28, COL_TEXT);
-                text_.draw(text_.small(), sub, cx + 26, cy + 68, COL_TEXT_MUTED);
+                text_.draw(text_.heading(), title, cx + 28, cy + 40, COL_TEXT);
+                text_.draw(text_.small(), sub, cx + 28, cy + 84, COL_TEXT_MUTED);
                 if (active) {
-                    int bxx = cx + cw - 102;
-                    drawBadge(renderer_, text_, tr("✓ ATIVO", "✓ ACTIVE"), bxx, cy + 32, accent_, COL_WHITE, bxx);
+                    int bxx = cx + cw - 96;
+                    drawBadge(renderer_, text_, tr("ATIVO", "ACTIVE"), bxx, cy + 40, accent_, COL_WHITE, bxx);
                 }
             };
             drawLangCard(358, "Português (Brasil)", "Interface completa em Português do Brasil", !isEn());
@@ -13382,34 +13384,34 @@ private:
                           "Resets all design & layout options back to the HajinTV initial defaults."),
                        px + 28, py + 52, COL_TEXT_MUTED, pw - 56);
 
-            fillRoundedRect(renderer_, px + 28, 178, pw - 56, 128, 18, COL_PANEL);
-            strokeRoundedRect(renderer_, px + 28, 178, pw - 56, 128, 18, COL_BORDER);
+            fillRoundedRect(renderer_, px + 28, 186, pw - 56, 152, 20, COL_PANEL);
+            strokeRoundedRect(renderer_, px + 28, 186, pw - 56, 152, 20, COL_BORDER);
             text_.draw(text_.body(), tr("Configuração Padrão Inicial:", "Default Startup Preset:"),
-                       px + 48, 194, accentBright_);
+                       px + 48, 206, accentBright_);
             text_.draw(text_.small(),
                        tr("• Tema Neumórfico 3D (#E8ECF2) + Azul Periwinkle (#7FA8F8) + Layout Vitrine 3D",
                           "• 3D Neumorphic Theme (#E8ECF2) + Periwinkle Blue (#7FA8F8) + 3D Showcase"),
-                       px + 48, 228, COL_TEXT_MUTED, pw - 96);
+                       px + 48, 246, COL_TEXT_MUTED, pw - 96);
             text_.draw(text_.small(),
-                       tr("• Cantos Arredondados + Efeitos Completos + Abertura Neumórfica 3D",
-                          "• Rounded Corners + Full Effects + 3D Neumorphic Welcome Splash"),
-                       px + 48, 258, COL_TEXT_MUTED, pw - 96);
+                       tr("• Cantos Arredondados + Efeito Chiclete + Abertura Switch Branco Clean",
+                          "• Rounded Corners + Bubblegum FX + Clean White Switch Welcome Splash"),
+                       px + 48, 282, COL_TEXT_MUTED, pw - 96);
 
-            fillRoundedRect(renderer_, 358, 326, 360, 52, 26, accent_);
+            fillRoundedRect(renderer_, 358, 374, 380, 58, 29, accent_);
             if (rightFocused) {
-                drawFocusEffect(renderer_, 358, 326, 360, 52, 26, accent_, accentBright_, pulse);
+                drawFocusEffect(renderer_, 358, 374, 380, 58, 29, accent_, accentBright_, pulse);
             }
             text_.draw(text_.body(), tr("[A] Restaurar Padrão Agora", "[A] Restore Defaults Now"),
-                       358 + 180, 340, COL_WHITE, 0, true);
+                       358 + 190, 391, COL_WHITE, 0, true);
         } else {
-            // SECTION 6: GALERIA 4x3 DE 10 LAYOUTS UI COMPLETOS (INCL. VELTRIUM SILK GLASS!)
+            // SECTION 6: GALERIA 4x3 ESPACOSA DE 10 LAYOUTS UI COMPLETOS
             ensureLayoutAssetsLoaded();
             ensureVeltriumSilkLoaded();
-            text_.draw(text_.heading(), tr("Layouts UI Completos (10 Interfaces Exclusivas)", "Complete UI Layouts (10 Full Interfaces)"),
-                       px + 28, py + 14, COL_TEXT);
+            text_.draw(text_.heading(), tr("Layouts do Catálogo (10 Interfaces)", "Catalog Layouts (10 Interfaces)"),
+                       px + 28, py + 16, COL_TEXT);
             text_.draw(text_.small(),
-                       tr("Troca o layout INTEIRO do Catálogo (incl. Veltrium Silk Glass)! Escolha com [Setas]+[A] ou toque:",
-                          "Switches the ENTIRE Catalog layout (incl. Veltrium Silk Glass)! Pick with [D-Pad]+[A] or touch:"),
+                       tr("Muda toda a vitrine de filmes e séries! Escolha com [Setas]+[A] ou toque:",
+                          "Changes the entire movies & series showcase! Pick with [D-Pad]+[A] or tap:"),
                        px + 28, py + 44, COL_TEXT_MUTED, pw - 56);
 
             for (int i = 0; i < NUM_UI_LAYOUTS; ++i) {
@@ -13420,65 +13422,68 @@ private:
                 bool cursor = rightFocused && (designLayoutCursor_ == i);
 
                 int cx = 352 + col * 223;
-                int cy = 152 + row * 100 - (cursor ? lift : 0);
+                int cy = 154 + row * 158 - (cursor ? lift : 0);
                 int cw = 212;
-                int ch = 92;
+                int ch = 144;
 
-                drawSoftCardShadow(renderer_, cx, cy, cw, ch, 16);
-                fillRoundedRect(renderer_, cx, cy, cw, ch, 16, active ? COL_CARD_FOCUS : COL_CARD);
+                drawSoftCardShadow(renderer_, cx, cy, cw, ch, 18);
+                fillRoundedRect(renderer_, cx, cy, cw, ch, 18, active ? COL_CARD_FOCUS : COL_CARD);
                 if (cursor) {
-                    drawFocusEffect(renderer_, cx, cy, cw, ch, 16, accent_, accentBright_, pulse);
+                    drawFocusEffect(renderer_, cx, cy, cw, ch, 18, accent_, accentBright_, pulse);
                 } else {
-                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 16, active ? accent_ : COL_BORDER);
+                    strokeRoundedRect(renderer_, cx, cy, cw, ch, 18, active ? accent_ : COL_BORDER);
                 }
 
-                int swX = cx + 8, swY = cy + 10, swW = 60, swH = 72;
-                fillGradientRoundedRect(renderer_, swX, swY, swW, swH, 10, sp.colA, sp.colB);
+                int swX = cx + 10, swY = cy + 12, swW = 72, swH = 120;
+                fillGradientRoundedRect(renderer_, swX, swY, swW, swH, 12, sp.colA, sp.colB);
                 if (i == 3) {
-                    fillRect(renderer_, swX + 4,  swY + 8, 13, 56, SDL_Color{11, 99, 184, 255});
-                    fillRect(renderer_, swX + 17, swY + 8, 13, 56, SDL_Color{246, 198, 39, 255});
-                    fillRect(renderer_, swX + 30, swY + 8, 13, 56, SDL_Color{200, 30, 36, 255});
-                    fillRect(renderer_, swX + 43, swY + 8, 13, 56, SDL_Color{13, 107, 68, 255});
+                    fillRect(renderer_, swX + 4,  swY + 10, 16, 100, SDL_Color{11, 99, 184, 255});
+                    fillRect(renderer_, swX + 20, swY + 10, 16, 100, SDL_Color{246, 198, 39, 255});
+                    fillRect(renderer_, swX + 36, swY + 10, 16, 100, SDL_Color{200, 30, 36, 255});
+                    fillRect(renderer_, swX + 52, swY + 10, 16, 100, SDL_Color{13, 107, 68, 255});
+                } else if (i == 1 && layoutVisionHeroTex_) {
+                    SDL_Rect mDst{swX + 2, swY + 2, swW - 4, swH - 4};
+                    SDL_RenderCopy(renderer_, layoutVisionHeroTex_, nullptr, &mDst);
+                } else if (i == 2 && layoutSpatialHeroTex_) {
+                    SDL_Rect mDst{swX + 2, swY + 2, swW - 4, swH - 4};
+                    SDL_RenderCopy(renderer_, layoutSpatialHeroTex_, nullptr, &mDst);
                 } else if (i == 5 && layoutBladeTex_[0]) {
-                    SDL_Rect mDst{swX + 3, swY + 4, swW - 6, swH - 8};
+                    SDL_Rect mDst{swX + 2, swY + 2, swW - 4, swH - 4};
                     SDL_RenderCopy(renderer_, layoutBladeTex_[0], nullptr, &mDst);
                 } else if (i == 4 && layoutHorizonTex_) {
-                    SDL_Rect mDst{swX + 3, swY + 4, swW - 6, swH - 8};
+                    SDL_Rect mDst{swX + 2, swY + 2, swW - 4, swH - 4};
                     SDL_RenderCopy(renderer_, layoutHorizonTex_, nullptr, &mDst);
                 } else if (i == 9 && veltriumSilkTex_) {
-                    SDL_Rect mDst{swX + 2, swY + 3, swW - 4, swH - 6};
+                    SDL_Rect mDst{swX + 2, swY + 2, swW - 4, swH - 4};
                     SDL_RenderCopy(renderer_, veltriumSilkTex_, nullptr, &mDst);
-                    fillRoundedRect(renderer_, swX + 6, swY + 10, swW - 12, 52, 6, SDL_Color{14, 16, 22, 168});
-                    strokeRoundedRect(renderer_, swX + 6, swY + 10, swW - 12, 52, 6, SDL_Color{255, 255, 255, 76});
+                    fillRoundedRect(renderer_, swX + 8, swY + 16, swW - 16, 88, 8, SDL_Color{14, 16, 22, 168});
+                    strokeRoundedRect(renderer_, swX + 8, swY + 16, swW - 16, 88, 8, SDL_Color{255, 255, 255, 76});
                 } else if (i == 6) {
-                    fillRect(renderer_, swX + 4,  swY + 8, 13, 56, SDL_Color{141, 165, 196, 255});
-                    fillRect(renderer_, swX + 17, swY + 8, 13, 56, SDL_Color{242, 172, 168, 255});
-                    fillRect(renderer_, swX + 30, swY + 8, 13, 56, SDL_Color{169, 183, 162, 255});
-                    fillRect(renderer_, swX + 43, swY + 8, 13, 56, SDL_Color{181, 174, 219, 255});
+                    fillRect(renderer_, swX + 4,  swY + 10, 16, 100, SDL_Color{141, 165, 196, 255});
+                    fillRect(renderer_, swX + 20, swY + 10, 16, 100, SDL_Color{242, 172, 168, 255});
+                    fillRect(renderer_, swX + 36, swY + 10, 16, 100, SDL_Color{169, 183, 162, 255});
+                    fillRect(renderer_, swX + 52, swY + 10, 16, 100, SDL_Color{181, 174, 219, 255});
                 } else {
-                    fillRoundedRect(renderer_, swX + 6, swY + 12, swW - 12, 22, 6, SDL_Color{255, 255, 255, 90});
-                    fillRoundedRect(renderer_, swX + 6, swY + 40, 22, 20, 5, SDL_Color{255, 255, 255, 65});
-                    fillRoundedRect(renderer_, swX + 32, swY + 40, 22, 20, 5, SDL_Color{255, 255, 255, 65});
+                    fillRoundedRect(renderer_, swX + 8, swY + 16, swW - 16, 36, 7, SDL_Color{255, 255, 255, 92});
+                    fillRoundedRect(renderer_, swX + 8, swY + 62, 26, 38, 6, SDL_Color{255, 255, 255, 65});
+                    fillRoundedRect(renderer_, swX + 38, swY + 62, 26, 38, 6, SDL_Color{255, 255, 255, 65});
                 }
 
-                text_.draw(text_.small(), isEn() ? sp.nameEn : sp.namePt, cx + 76, cy + 16, COL_TEXT, cw - 98);
-                text_.draw(text_.small(), isEn() ? sp.subEn : sp.subPt, cx + 76, cy + 44, COL_TEXT_MUTED, cw - 84);
+                text_.draw(text_.body(), isEn() ? sp.nameEn : sp.namePt, cx + 90, cy + 20, COL_TEXT, cw - 98);
+                text_.draw(text_.small(), isEn() ? sp.subEn : sp.subPt, cx + 90, cy + 54, COL_TEXT_MUTED, cw - 98);
                 if (active) {
-                    fillCircle(renderer_, cx + cw - 18, cy + 22, 10, accent_);
-                    text_.draw(text_.small(), "✓", cx + cw - 18, cy + 14, COL_WHITE, 0, true);
+                    fillRoundedRect(renderer_, cx + 90, cy + 104, 62, 22, 11, accent_);
+                    text_.draw(text_.small(), tr("ATIVO", "ON"), cx + 121, cy + 106, COL_WHITE, 0, true);
                 }
             }
         }
 
-        // =====================================================================
-        // ALWAYS-VISIBLE LIVE PREVIEW STRIP (Bottom of Right Pane)
-        // =====================================================================
-        int pvX = px + 24, pvY = 456, pvW = pw - 48, pvH = 192;
-        fillRoundedRect(renderer_, pvX, pvY, pvW, pvH, 18, COL_BG);
-        strokeRoundedRect(renderer_, pvX, pvY, pvW, pvH, 18, COL_BORDER);
-
+        // Welcome Splash Live Preview Strip (shown ONLY in Section 3 so the rest of Tema & Cores stays clean!)
         if (designSection_ == 3) {
-            // LIVE WELCOME SPLASH PREVIEW (Shows the REAL anime artwork + Switch username in sticker font!)
+            int pvX = px + 24, pvY = 456, pvW = pw - 48, pvH = 192;
+            fillRoundedRect(renderer_, pvX, pvY, pvW, pvH, 18, COL_BG);
+            strokeRoundedRect(renderer_, pvX, pvY, pvW, pvH, 18, COL_BORDER);
+
             int previewIdx = rightFocused ? std::clamp(designSplashCursor_, 0, NUM_WELCOME_STYLES - 1) : curSplash;
             const auto& pws = WELCOME_STYLES[previewIdx];
             ensureSplashBgLoaded(previewIdx);
@@ -13491,7 +13496,6 @@ private:
             }
             strokeRoundedRect(renderer_, imgX, imgY, imgW, imgH, 12, pws.accent);
 
-            // Overlay live miniature chunky sticker "Bem-vindo" + Switch Username!
             int mCx = (previewIdx == 0) ? (imgX + imgW / 2)
                                         : (pws.textOnLeft ? (imgX + 86) : (imgX + 214));
             SDL_Color mPuff = pws.darkBg ? SDL_Color{248, 240, 212, 0} : COL_WHITE;
@@ -13500,7 +13504,6 @@ private:
             text_.drawStickerText(text_.body(), displaySwitchUsername(),
                                   mCx, imgY + 90, pws.userCol, pws.userBorder, mPuff, 148, 255, true);
 
-            // Right details + big Replay button
             int dx = imgX + imgW + 24;
             text_.draw(text_.heading(),
                        std::string(isEn() ? pws.nameEn : pws.namePt) +
@@ -13525,174 +13528,13 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v5.1.1");
+                         "HajinTV v5.2.0");
             return;
         }
 
-        if (g_themePreset == 0) {
-            // LIVE NEUMORPHIC UI ELEMENTS SHOWCASE (EXACT recreation of all 9 elements from the reference kit!)
-            text_.draw(text_.body(), tr("NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE",
-                                        "NEUMORPHIC UI ELEMENTS  •  CLEAN • MODERN • VERSATILE"),
-                       pvX + 18, pvY + 10, COL_TEXT);
-            double demoAnim = 0.5 + 0.35 * std::sin(static_cast<double>(now) / 900.0);
-
-            // 1. 3D Rotary Knob with dot arc (left)
-            drawNeuKnob(renderer_, pvX + 68, pvY + 84, 30, demoAnim, accent_);
-            text_.draw(text_.small(), "KNOB", pvX + 68, pvY + 132, COL_TEXT_DIM, 0, true);
-
-            // 2. Toggle OFF + Toggle ON + Home Icon Button (top-mid)
-            drawNeuToggle(renderer_, pvX + 136, pvY + 52, 74, 34, false, accent_);
-            text_.draw(text_.small(), "OFF", pvX + 173, pvY + 91, COL_TEXT_DIM, 0, true);
-            drawNeuToggle(renderer_, pvX + 226, pvY + 52, 74, 34, true, accent_);
-            text_.draw(text_.small(), "ON", pvX + 263, pvY + 91, accentBright_, 0, true);
-            drawNeuRaisedBox(renderer_, pvX + 318, pvY + 46, 46, 46, 13, COL_SURFACE);
-            drawGridIcon(renderer_, pvX + 341, pvY + 69, COL_TEXT);
-
-            // 3. Horizontal Slider (bottom-left-mid)
-            drawNeuSlider(renderer_, pvX + 136, pvY + 128, 228, 12, demoAnim, accent_);
-            text_.draw(text_.small(), "SLIDER", pvX + 250, pvY + 150, COL_TEXT_DIM, 0, true);
-
-            // 4. Primary Button (Periwinkle Blue) + Secondary Button (Matte Clay)
-            drawNeuRaisedBox(renderer_, pvX + 388, pvY + 46, 138, 44, 14, accent_);
-            text_.draw(text_.body(), "Primary", pvX + 457, pvY + 57, COL_WHITE, 0, true);
-            drawNeuRaisedBox(renderer_, pvX + 542, pvY + 46, 138, 44, 14, COL_SURFACE);
-            text_.draw(text_.body(), "Secondary", pvX + 611, pvY + 57, COL_TEXT, 0, true);
-
-            // 5. Bottom Row: Heart Circle Button + Concave Search Bar + Checkbox ✓
-            drawNeuCircleRaised(renderer_, pvX + 412, pvY + 134, 22, COL_SURFACE);
-            drawHeartIcon(renderer_, pvX + 412, pvY + 134, COL_TEXT_MUTED);
-            drawNeuInsetBox(renderer_, pvX + 450, pvY + 114, 170, 40, 14, COL_PANEL);
-            drawSearchIcon(renderer_, pvX + 468, pvY + 133, 6, COL_TEXT_DIM);
-            text_.draw(text_.small(), "Search...", pvX + 484, pvY + 125, COL_TEXT_DIM);
-            drawNeuCheckbox(renderer_, pvX + 636, pvY + 114, 42, true, accent_);
-
-            // 6. Right Card Element with 3 Bars Icon
-            int ceX = pvX + 700, ceY = pvY + 46, ceW = pvW - 718, ceH = 114;
-            drawNeuRaisedBox(renderer_, ceX, ceY, ceW, ceH, 18, COL_SURFACE);
-            drawNeuCardBarsIcon(renderer_, ceX + ceW / 2, ceY + 38, COL_TEXT_MUTED);
-            text_.draw(text_.small(), "Card Element", ceX + ceW / 2, ceY + 64, COL_TEXT, ceW - 14, true);
-            text_.draw(text_.small(), "Clean • Modern", ceX + ceW / 2, ceY + 86, COL_TEXT_DIM, ceW - 14, true);
-
-            renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
-                            "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v5.1.1");
-            return;
-        }
-
-        if (g_themePreset == 10) {
-            // LIVE MATCHA ARIS ✿ MINI SHOWCASE inside Design Live Preview!
-            ensureArisAssetsLoaded();
-            text_.draw(text_.body(), tr("Pré-visualização ao Vivo — Tema Matcha Aris ✿ (Personagem Completa)",
-                                        "Live Preview — Matcha Aris ✿ Theme (Full Character)"),
-                       pvX + 18, pvY + 12, COL_TEXT);
-            int pY = pvY + 44;
-            if (arisHeroTex_) {
-                fillRoundedRect(renderer_, pvX + 18, pY, 134, 134, 18, SDL_Color{128, 138, 96, 255});
-                SDL_Rect hD{pvX + 22, pY + 4, 126, 126};
-                drawLiveAnimeCharacter(renderer_, arisHeroTex_, hD, now, 0, 0.50, 2.2, SDL_Color{250, 230, 218, 255});
-            }
-            if (arisAvatarTex_) {
-                fillCircle(renderer_, pvX + 36, pY + 18, 20, COL_WHITE);
-                SDL_Rect aD{pvX + 18, pY, 36, 36};
-                SDL_RenderCopy(renderer_, arisAvatarTex_, nullptr, &aD);
-                fillCircle(renderer_, pvX + 51, pY + 5, 8, SDL_Color{128, 138, 96, 255});
-                text_.draw(text_.small(), "+", pvX + 51, pY - 3, COL_WHITE, 0, true);
-            }
-            // Sage Search pill + 3 bars + LOVELY / CUTE
-            fillRoundedRect(renderer_, pvX + 168, pY + 2, 180, 28, 14, SDL_Color{164, 186, 124, 255});
-            text_.draw(text_.small(), "Search...", pvX + 182, pY + 7, COL_WHITE);
-            fillRoundedRect(renderer_, pvX + 180, pY + 36, 166, 6, 3, SDL_Color{206, 226, 188, 255});
-            fillRoundedRect(renderer_, pvX + 168, pY + 46, 178, 7, 3, SDL_Color{128, 138, 96, 255});
-            fillRoundedRect(renderer_, pvX + 168, pY + 62, 84, 26, 13, SDL_Color{148, 166, 106, 255});
-            text_.draw(text_.small(), "LOVELY", pvX + 210, pY + 66, COL_WHITE, 0, true);
-            fillRoundedRect(renderer_, pvX + 258, pY + 62, 74, 26, 13, COL_WHITE);
-            strokeRoundedRect(renderer_, pvX + 258, pY + 62, 74, 26, 13, SDL_Color{148, 166, 106, 255});
-            text_.draw(text_.small(), "CUTE", pvX + 295, pY + 66, SDL_Color{116, 128, 82, 255}, 0, true);
-
-            // Eye strip + Dual Mini Photos
-            if (arisEyesStripTex_) {
-                fillRoundedRect(renderer_, pvX + 168, pY + 96, 168, 36, 18, COL_WHITE);
-                SDL_Rect esD{pvX + 171, pY + 99, 162, 30};
-                SDL_RenderCopy(renderer_, arisEyesStripTex_, nullptr, &esD);
-            }
-            fillRoundedRect(renderer_, pvX + 366, pY + 12, 160, 86, 14, SDL_Color{128, 138, 96, 255});
-            if (arisMini1Tex_) { SDL_Rect m1{pvX + 372, pY + 18, 72, 72}; SDL_RenderCopy(renderer_, arisMini1Tex_, nullptr, &m1); }
-            if (arisMini2Tex_) { SDL_Rect m2{pvX + 448, pY + 18, 72, 72}; SDL_RenderCopy(renderer_, arisMini2Tex_, nullptr, &m2); }
-            text_.draw(text_.small(), tr("Aperte [X] Menu para ver o quadro completo!", "Press [X] Menu for the full character board!"),
-                       pvX + 366, pY + 108, SDL_Color{96, 108, 74, 255}, 340);
-
-            // 3-Dot Matcha Capsule + Aris 06. tag on right
-            int cx3 = pvX + pvW - 148;
-            fillRoundedRect(renderer_, cx3, pY + 8, 34, 98, 17, COL_WHITE);
-            strokeRoundedRect(renderer_, cx3, pY + 8, 34, 98, 17, SDL_Color{128, 138, 96, 255});
-            fillCircle(renderer_, cx3 + 17, pY + 26, 11, SDL_Color{212, 218, 182, 255});
-            fillCircle(renderer_, cx3 + 17, pY + 57, 11, SDL_Color{142, 152, 108, 255});
-            fillCircle(renderer_, cx3 + 17, pY + 88, 11, SDL_Color{206, 226, 188, 255});
-
-            fillRoundedRect(renderer_, cx3 + 50, pY + 22, 74, 74, 16, COL_WHITE);
-            strokeRoundedRect(renderer_, cx3 + 50, pY + 22, 74, 74, 16, SDL_Color{212, 218, 182, 255});
-            text_.draw(text_.heading(), "Aris", cx3 + 87, pY + 34, SDL_Color{148, 174, 106, 255}, 0, true);
-            text_.draw(text_.small(), "06.", cx3 + 87, pY + 66, SDL_Color{128, 138, 96, 255}, 0, true);
-
-            renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
-                            "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v5.1.1");
-            return;
-        }
-
-        text_.draw(text_.body(), tr("Pré-visualização ao Vivo (Layout Switch)", "Live Preview (Switch Layout)"),
-                   pvX + 18, pvY + 14, COL_TEXT);
-        std::string badgeTxt = std::string(config_.lightTheme ? tr("Branco", "White") : tr("Preto", "Black")) +
-                               " • " + (isEn() ? cornerNamesEn[g_cornerStyle] : cornerNamesPt[g_cornerStyle]) +
-                               " • " + colorToHex(accent_);
-        int bwBadge = text_.measureWidth(text_.small(), badgeTxt) + 26;
-        fillRoundedRect(renderer_, pvX + pvW - 18 - bwBadge, pvY + 12, bwBadge, 28, 14, accentSoft_);
-        strokeRoundedRect(renderer_, pvX + pvW - 18 - bwBadge, pvY + 12, bwBadge, 28, 14, accent_);
-        text_.draw(text_.small(), badgeTxt, pvX + pvW - 18 - bwBadge / 2, pvY + 17, accentBright_, 0, true);
-
-        // 1) Live Focused Switch Card (demonstrates Theme + Corners + Lift + Focus Effect!)
-        int mcX = pvX + 18, mcY = pvY + 56 - lift, mcW = 248, mcH = 118;
-        fillRoundedRect(renderer_, mcX, mcY, mcW, mcH, 16, COL_CARD_FOCUS);
-        drawFocusEffect(renderer_, mcX, mcY, mcW, mcH, 16, accent_, accentBright_, pulse);
-        fillRoundedRect(renderer_, mcX + 12, mcY + 12, 62, 22, 11, accent_);
-        text_.draw(text_.small(), tr("SÉRIE", "SERIES"), mcX + 43, mcY + 14, COL_WHITE, 0, true);
-        text_.draw(text_.body(), "Hajin Originals", mcX + 12, mcY + 46, COL_TEXT, mcW - 24);
-        text_.draw(text_.small(), tr("Card focado com efeito", "Focused card w/ effect"),
-                   mcX + 12, mcY + 74, COL_TEXT_MUTED, mcW - 24);
-        fillRoundedRect(renderer_, mcX + 12, mcY + 102, mcW - 24, 5, 2, COL_PANEL);
-        fillRoundedRect(renderer_, mcX + 12, mcY + 102, (mcW - 24) * 65 / 100, 5, 2, accent_);
-
-        // 2) Live Switch Buttons & Pills
-        int mbX = pvX + 286, mbY = pvY + 56;
-        fillRoundedRect(renderer_, mbX, mbY, 240, 44, 22, accent_);
-        drawPlayIcon(renderer_, mbX + 28, mbY + 22, 14, COL_WHITE);
-        text_.draw(text_.body(), tr("Assistir Agora", "Watch Now"), mbX + 52, mbY + 11, COL_WHITE);
-
-        fillRoundedRect(renderer_, mbX, mbY + 58, 114, 40, 16, COL_CARD);
-        strokeRoundedRect(renderer_, mbX, mbY + 58, 114, 40, 16, COL_BORDER);
-        text_.draw(text_.small(), tr("★ Favorito", "★ Favorite"), mbX + 57, mbY + 69, COL_TEXT, 0, true);
-
-        fillRoundedRect(renderer_, mbX + 126, mbY + 58, 114, 40, 16, COL_PANEL);
-        strokeRoundedRect(renderer_, mbX + 126, mbY + 58, 114, 40, 16, accent_);
-        text_.draw(text_.small(), tr("Episódios", "Episodes"), mbX + 183, mbY + 69, accentBright_, 0, true);
-
-        // 3) Live Mini Clean Player Preview
-        int mpX = pvX + 546, mpY = pvY + 52, mpW = pvW - 564, mpH = 124;
-        fillRoundedRect(renderer_, mpX, mpY, mpW, mpH, 16, SDL_Color{8, 10, 15, 255});
-        strokeRoundedRect(renderer_, mpX, mpY, mpW, mpH, 16, accent_);
-        text_.draw(text_.small(), "HAJIN PLAYER • T1 E01", mpX + 14, mpY + 10, COL_WHITE);
-        fillCircle(renderer_, mpX + 54, mpY + 64, 20, accent_);
-        drawPlayIcon(renderer_, mpX + 54, mpY + 64, 14, COL_WHITE);
-        fillRoundedRect(renderer_, mpX + mpW - 144, mpY + 48, 130, 30, 15, SDL_Color{16, 20, 30, 238});
-        strokeRoundedRect(renderer_, mpX + mpW - 144, mpY + 48, 130, 30, 15, accent_);
-        text_.draw(text_.small(), tr("Pular Abertura", "Skip Intro"), mpX + mpW - 79, mpY + 55, COL_WHITE, 0, true);
-        fillRoundedRect(renderer_, mpX + 14, mpY + 104, mpW - 28, 6, 3, SDL_Color{42, 48, 62, 255});
-        fillRoundedRect(renderer_, mpX + 14, mpY + 104, (mpW - 28) * 48 / 100, 6, 3, accent_);
-        fillCircle(renderer_, mpX + 14 + (mpW - 28) * 48 / 100, mpY + 107, 5, COL_WHITE);
-
-        renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
-                        "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v5.1.1");
+        renderFooter(tr("[Setas] Navegar   [A] Aplicar   [B] Voltar   [Y] Claro/Preto   [-] Padrão   [X] Menu",
+                        "[D-Pad] Browse   [A] Apply   [B] Back   [Y] Light/Dark   [-] Defaults   [X] Menu"),
+                     "HajinTV v5.2.0");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -13857,7 +13699,7 @@ private:
                     const auto* hist = findHistoryByUrl(ch.url);
                     if (hist && ch.category != hajin::MediaCategory::Live) {
                         if (hist->completed) {
-                            drawBadge(renderer_, text_, tr("✓ VISTO", "✓ SEEN"),
+                            drawBadge(renderer_, text_, tr("VISTO", "SEEN"),
                                       badgeX, iy + 16, {20, 62, 42, 255}, COL_GREEN, badgeX);
                         } else if (hist->positionSec >= 5.0) {
                             drawBadge(renderer_, text_, formatTimeSec(hist->positionSec),
@@ -14002,7 +13844,7 @@ private:
         fillRoundedRect(renderer_, 550 + heroSlideX, 236, 246, 48, 24, seriesShowComments_ ? accent_ : COL_PANEL);
         strokeRoundedRect(renderer_, 550 + heroSlideX, 236, 246, 48, 24, accent_);
         text_.draw(text_.body(),
-                   std::string(tr("💬 Comentários (", "💬 Comments (")) + std::to_string(commCount) + ") [ZR]",
+                   std::string(tr("Comentários (", "Comments (")) + std::to_string(commCount) + ") [ZR]",
                    673 + heroSlideX, 249, seriesShowComments_ ? COL_WHITE : COL_TEXT, 230, true);
 
         if (seriesShowComments_) {
@@ -14067,13 +13909,13 @@ private:
                         text_.draw(text_.body(), cleanTxt, 44, ry + 34, COL_TEXT, SCREEN_W - 92);
                     }
                     // Bottom Report Spoiler & Report Abuse actions right under every comment!
-                    text_.draw(text_.small(), tr("[X] 🙈 Denunciar Spoiler    •    [-] 🚩 Denunciar    •    [A] Ver Spoiler",
-                                                 "[X] 🙈 Report Spoiler    •    [-] 🚩 Report    •    [A] Reveal Spoiler"),
+                    text_.draw(text_.small(), tr("[X] Denunciar Spoiler    •    [-] Denunciar    •    [A] Ver Spoiler",
+                                                 "[X] Report Spoiler    •    [-] Report    •    [A] Reveal Spoiler"),
                                44, ry + 66, COL_TEXT_DIM);
                 }
             }
-            renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v5.1.1");
+            renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] Denunciar Spoiler   [-] Denunciar   [ZR/B] Episódios",
+                            "[Y] Comment   [A] Open Spoiler   [X] Report Spoiler   [-] Report   [ZR/B] Episodes"), "HajinTV v5.2.0");
             return;
         }
 
@@ -14169,7 +14011,7 @@ private:
             SDL_Color epStatusCol = sel ? accentBright_ : COL_TEXT_DIM;
             if (epHist) {
                 if (epHist->completed) {
-                    epStatus = tr("✓ Assistido", "✓ Watched");
+                    epStatus = tr("Assistido", "Watched");
                     epStatusCol = COL_GREEN;
                 } else if (epHist->positionSec >= 5.0) {
                     epStatus = std::string(tr("Parou em ", "Stopped at ")) + formatTimeSec(epHist->positionSec);
@@ -14593,7 +14435,7 @@ private:
                 SDL_Color cardSubCol = playingNow ? accentBright_ : COL_TEXT_DIM;
                 if (!playingNow && epHist) {
                     if (epHist->completed) {
-                        cardSub = tr("✓ Assistido", "✓ Watched");
+                        cardSub = tr("Assistido", "Watched");
                         cardSubCol = COL_GREEN;
                     } else if (epHist->positionSec >= 5.0) {
                         cardSub = std::string(tr("Parou em ", "Resume ")) + formatTimeSec(epHist->positionSec);
@@ -14765,7 +14607,7 @@ private:
             strokeRoundedRect(renderer_, mx, my, mw, mh, 22, accent_);
 
             fillCircle(renderer_, SCREEN_W / 2, my + 62, 26, COL_GREEN);
-            text_.draw(text_.heading(), "✓", SCREEN_W / 2, my + 48, COL_WHITE, 0, true);
+            text_.draw(text_.heading(), "OK", SCREEN_W / 2, my + 48, COL_WHITE, 0, true);
             text_.draw(text_.title(),
                        std::string(tr("Atualização v", "Update v")) + latestManifest_.latestVersion +
                            tr(" instalada!", " installed!"),
@@ -14833,15 +14675,15 @@ private:
                     lines.push_back({true, 0, topRel->title});
                 }
                 if (!topRel->novidades.empty()) {
-                    lines.push_back({true, 0, tr("✦ Novidades", "✦ What's New")});
+                    lines.push_back({true, 0, tr("★ Novidades", "★ What's New")});
                     for (const auto& s : topRel->novidades) lines.push_back({false, 0, "• " + s});
                 }
                 if (!topRel->correcoes.empty()) {
-                    lines.push_back({true, 1, tr("✔ Erros Corrigidos", "✔ Bug Fixes")});
+                    lines.push_back({true, 1, tr("+ Erros Corrigidos", "+ Bug Fixes")});
                     for (const auto& s : topRel->correcoes) lines.push_back({false, 1, "• " + s});
                 }
                 if (!topRel->diagnostico.empty()) {
-                    lines.push_back({true, 2, tr("◆ Diagnóstico do que alterou", "◆ Change Diagnostics")});
+                    lines.push_back({true, 2, tr("• Diagnóstico do que alterou", "• Change Diagnostics")});
                     for (const auto& s : topRel->diagnostico) lines.push_back({false, 2, "• " + s});
                 }
             }
@@ -14915,7 +14757,7 @@ private:
         renderDedicatedTitleCapsule("v", tr("Versões Anteriores", "Version History"));
         renderGlobalStatusCapsule(SCREEN_W - 24, 37);
 
-        // 2. LEFT COLUMN: 6 Clean Centered Version Pills (v4.4.5, v4.4.4, v4.4.3...) + "1 / N" bottom-left pill
+        // 2. LEFT COLUMN: 6 Clean Centered Version Pills + NOVA badge on newer versions + "1 / N" pill
         int cnt = static_cast<int>(releaseHistory_.size());
         constexpr int maxVis = 6;
         for (int i = 0; i < maxVis; ++i) {
@@ -14923,17 +14765,31 @@ private:
             if (idx >= cnt) break;
             const auto& rel = releaseHistory_[idx];
             bool sel = (idx == whatsNewSelectedIdx_);
+            int cmp = hajin::compareSemVer(rel.version, hajin::APP_CURRENT_VERSION);
+            bool isNewer = (cmp > 0);
+            bool isCurrent = (cmp == 0);
 
             int rx = 28, ry = 92 + i * 78, rw = 284, rh = 66;
             if (sel) {
-                fillRoundedRect(renderer_, rx, ry, rw, rh, 12, accentSoft_);
-                drawFocusEffect(renderer_, rx, ry, rw, rh, 12, accent_, accentBright_, pulse);
+                fillRoundedRect(renderer_, rx, ry, rw, rh, 14, accentSoft_);
+                drawFocusEffect(renderer_, rx, ry, rw, rh, 14, accent_, accentBright_, pulse);
             } else {
-                fillRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_SURFACE);
-                strokeRoundedRect(renderer_, rx, ry, rw, rh, 12, COL_BORDER);
+                fillRoundedRect(renderer_, rx, ry, rw, rh, 14, COL_SURFACE);
+                strokeRoundedRect(renderer_, rx, ry, rw, rh, 14, isNewer ? accent_ : COL_BORDER);
             }
-            text_.draw(text_.heading(), std::string("v") + rel.version, rx + rw / 2, ry + 20,
-                       COL_TEXT, rw - 24, true);
+            if (isNewer) {
+                text_.draw(text_.heading(), std::string("v") + rel.version, rx + 26, ry + 20, COL_TEXT, rw - 114);
+                fillRoundedRect(renderer_, rx + rw - 76, ry + 20, 60, 26, 13, accent_);
+                text_.draw(text_.small(), tr("NOVA", "NEW"), rx + rw - 46, ry + 24, COL_WHITE, 0, true);
+            } else if (isCurrent) {
+                text_.draw(text_.heading(), std::string("v") + rel.version, rx + 26, ry + 20, COL_TEXT, rw - 118);
+                fillRoundedRect(renderer_, rx + rw - 82, ry + 20, 66, 26, 13, COL_PANEL);
+                strokeRoundedRect(renderer_, rx + rw - 82, ry + 20, 66, 26, 13, COL_GREEN);
+                text_.draw(text_.small(), tr("ATUAL", "LIVE"), rx + rw - 49, ry + 24, COL_GREEN, 0, true);
+            } else {
+                text_.draw(text_.heading(), std::string("v") + rel.version, rx + rw / 2, ry + 20,
+                           COL_TEXT, rw - 24, true);
+            }
         }
 
         // Bottom-Left Version Counter Pill ("1 / 18") — exact match to reference video!
@@ -14943,57 +14799,75 @@ private:
         strokeRoundedRect(renderer_, 28, 654, 118, 42, 12, COL_BORDER);
         text_.draw(text_.body(), cntPill, 28 + 59, 663, COL_TEXT, 100, true);
 
-        // 3. RIGHT PANEL: Single Clean Full-Height Changelog Card ("| vX.Y.Z", "Publicado em ...", "| Changelog", "- ...")
+        // 3. RIGHT PANEL: Single Clean Full-Height Changelog Card + Prominent New Update Banner!
         const int px = 332, py = 92, pw = 920, ph = 548;
         drawSoftCardShadow(renderer_, px, py, pw, ph, 16);
         fillRoundedRect(renderer_, px, py, pw, ph, 16, COL_SURFACE);
         strokeRoundedRect(renderer_, px, py, pw, ph, 16, COL_BORDER);
 
+        int topOff = 0;
+        if (updatePhase_ == UpdatePhase::UpdateAvailable && !latestManifest_.latestVersion.empty()) {
+            topOff = 78;
+            fillRoundedRect(renderer_, px + 24, py + 16, pw - 48, 64, 16, accentSoft_);
+            strokeRoundedRect(renderer_, px + 24, py + 16, pw - 48, 64, 16, accent_);
+            std::string bTitle = std::string(tr("NOVA ATUALIZAÇÃO DISPONÍVEL: v", "NEW UPDATE AVAILABLE: v")) +
+                                 latestManifest_.latestVersion;
+            text_.draw(text_.heading(), bTitle, px + 42, py + 24, COL_TEXT, pw - 340);
+            text_.draw(text_.small(),
+                       std::string(tr("Instalada: v", "Installed: v")) + hajin::APP_CURRENT_VERSION +
+                           tr("  •  Aperte [A] ou toque aqui para atualizar agora!",
+                              "  •  Press [A] or tap here to update now!"),
+                       px + 42, py + 52, accentBright_, pw - 340);
+            fillRoundedRect(renderer_, px + pw - 246, py + 27, 206, 42, 21, accent_);
+            text_.draw(text_.body(), tr("Atualizar [A]", "Update [A]"), px + pw - 143, py + 37, COL_WHITE, 0, true);
+        }
+
         if (cnt > 0 && whatsNewSelectedIdx_ >= 0 && whatsNewSelectedIdx_ < cnt) {
             const auto& rel = releaseHistory_[whatsNewSelectedIdx_];
 
-            // Top-Left inside card: "| v4.4.5"
-            fillRoundedRect(renderer_, px + 30, py + 28, 3, 24, 1, COL_TEXT_MUTED);
-            text_.draw(text_.heading(), std::string("v") + rel.version, px + 44, py + 26, COL_TEXT);
+            // Top-Left inside card: "| vX.Y.Z"
+            fillRoundedRect(renderer_, px + 30, py + 28 + topOff, 3, 24, 1, COL_TEXT_MUTED);
+            text_.draw(text_.heading(), std::string("v") + rel.version, px + 44, py + 26 + topOff, COL_TEXT);
 
-            // Top-Right inside card: Inline OTA Update / Check button (no extra modal/circle!)
-            std::string updBtnTxt;
-            SDL_Color updBg = COL_PANEL;
-            SDL_Color updFg = COL_TEXT;
-            if (updatePhase_ == UpdatePhase::Checking) {
-                updBtnTxt = tr("Verificando GitHub...", "Checking GitHub...");
-                updBg = accentSoft_; updFg = accentBright_;
-            } else if (updatePhase_ == UpdatePhase::UpdateAvailable) {
-                updBtnTxt = tr("⬆ Atualizar Agora [A]", "⬆ Update Now [A]");
-                updBg = accent_; updFg = COL_WHITE;
-            } else if (updatePhase_ == UpdatePhase::UpToDate) {
-                updBtnTxt = tr("✓ Atualizado  •  [A] Checar", "✓ Up to date  •  [A] Check");
-                updBg = COL_PANEL; updFg = COL_GREEN;
-            } else {
-                updBtnTxt = tr("↻ Procurar Atualização [A]", "↻ Check Updates [A]");
-                updBg = COL_PANEL; updFg = COL_TEXT;
+            // Top-Right inside card: Inline OTA Update / Check button (shown when top banner isn't active)
+            if (topOff == 0) {
+                std::string updBtnTxt;
+                SDL_Color updBg = COL_PANEL;
+                SDL_Color updFg = COL_TEXT;
+                if (updatePhase_ == UpdatePhase::Checking) {
+                    updBtnTxt = tr("Verificando GitHub...", "Checking GitHub...");
+                    updBg = accentSoft_; updFg = accentBright_;
+                } else if (updatePhase_ == UpdatePhase::UpToDate) {
+                    updBtnTxt = tr("Atualizado  •  [A] Checar", "Up to date  •  [A] Check");
+                    updBg = COL_PANEL; updFg = COL_GREEN;
+                } else {
+                    updBtnTxt = tr("Procurar Atualização [A]", "Check Updates [A]");
+                    updBg = COL_PANEL; updFg = COL_TEXT;
+                }
+                int ubW = std::clamp(text_.measureWidth(text_.small(), updBtnTxt) + 34, 210, 300);
+                int ubX = px + pw - 28 - ubW;
+                fillRoundedRect(renderer_, ubX, py + 20, ubW, 38, 19, updBg);
+                strokeRoundedRect(renderer_, ubX, py + 20, ubW, 38, 19, COL_BORDER);
+                text_.draw(text_.small(), updBtnTxt, ubX + ubW / 2, py + 30, updFg, ubW - 16, true);
             }
-            int ubW = std::clamp(text_.measureWidth(text_.small(), updBtnTxt) + 34, 200, 290);
-            int ubX = px + pw - 28 - ubW;
-            fillRoundedRect(renderer_, ubX, py + 20, ubW, 38, 19, updBg);
-            strokeRoundedRect(renderer_, ubX, py + 20, ubW, 38, 19,
-                              updatePhase_ == UpdatePhase::UpdateAvailable ? accent_ : COL_BORDER);
-            text_.draw(text_.small(), updBtnTxt, ubX + ubW / 2, py + 30, updFg, ubW - 16, true);
 
-            // Subtitle: "Publicado em 2026-12-07" (just like "Published 1 d ago" in the video!)
+            // Subtitle: "Publicado em 2026-12-26"
             std::string pubLine = std::string(tr("Publicado em ", "Published ")) +
-                                  (rel.date.empty() ? "2026-12-07" : rel.date);
-            if (hajin::compareSemVer(rel.version, hajin::APP_CURRENT_VERSION) == 0) {
+                                  (rel.date.empty() ? "2026-12-26" : rel.date);
+            int cmp = hajin::compareSemVer(rel.version, hajin::APP_CURRENT_VERSION);
+            if (cmp == 0) {
                 pubLine += tr("   •   Versão instalada no Switch", "   •   Installed on Switch");
+            } else if (cmp > 0) {
+                pubLine += tr("   •   Nova versão pronta para baixar!", "   •   New version ready to download!");
             }
-            text_.draw(text_.small(), pubLine, px + 30, py + 62, COL_TEXT_DIM, pw - 60);
+            text_.draw(text_.small(), pubLine, px + 30, py + 62 + topOff, cmp > 0 ? accentBright_ : COL_TEXT_DIM, pw - 60);
 
             // Section Title: "| Changelog"
-            fillRoundedRect(renderer_, px + 30, py + 98, 3, 22, 1, COL_TEXT_MUTED);
-            text_.draw(text_.heading(), tr("Changelog", "Changelog"), px + 44, py + 96, COL_TEXT);
+            fillRoundedRect(renderer_, px + 30, py + 98 + topOff, 3, 22, 1, COL_TEXT_MUTED);
+            text_.draw(text_.heading(), tr("Changelog", "Changelog"), px + 44, py + 96 + topOff, COL_TEXT);
 
             // Clean Hyphenated Changelog Lines ("- ...") covering Added, Changed, Fixed, Removed!
-            int ly = py + 136;
+            int ly = py + 136 + topOff;
             const int maxY = py + ph - 24;
             const int textW = pw - 68;
             auto drawBullet = [&](const std::string& line, SDL_Color col) {
@@ -15049,6 +14923,64 @@ private:
         text_.draw(text_.heading(), title, SCREEN_W / 2, 304, accentBright_, 0, true);
         text_.draw(text_.body(), loader_.sourceName, SCREEN_W / 2, 348, COL_TEXT, 540, true);
         text_.draw(text_.small(), prog, SCREEN_W / 2, 392, COL_TEXT_MUTED, 540, true);
+    }
+
+    struct ClickRipple {
+        int x = 0;
+        int y = 0;
+        Uint32 startTick = 0;
+        bool isBack = false;
+    };
+    std::vector<ClickRipple> clickRipples_;
+    Uint32 pageTransTick_ = 0;
+    int pageTransDir_ = 1;
+    bool startupUpdateCheckedOk_ = false;
+
+    void triggerClickFx(int x, int y, Uint32 now, bool isBack) {
+        if (g_effectsMode == 0) return;
+        clickRipples_.push_back(ClickRipple{x, y, now, isBack});
+        if (clickRipples_.size() > 8) clickRipples_.erase(clickRipples_.begin());
+    }
+
+    void renderGlobalClickAndPageFx(Uint32 now) {
+        if (g_effectsMode == 0) return;
+        // 1. Smooth Directional Page Transition Accent Sweep + Soft Veil (forward or back!)
+        if (pageTransTick_ > 0 && now >= pageTransTick_) {
+            Uint32 pel = now - pageTransTick_;
+            const Uint32 pDur = (g_effectsMode == 3) ? 280 : 210;
+            if (pel < pDur) {
+                double p = static_cast<double>(pel) / static_cast<double>(pDur);
+                double fade = (1.0 - easeOutCubic(p));
+                Uint8 veilA = static_cast<Uint8>(fade * (g_lightTheme ? 42.0 : 60.0));
+                fillRect(renderer_, 0, 74, SCREEN_W, SCREEN_H - 122,
+                         SDL_Color{accent_.r, accent_.g, accent_.b, veilA});
+                // Luminous directional edge sweep bar (glides right on forward, left on back!)
+                int barW = static_cast<int>(180.0 * fade) + 24;
+                int barX = (pageTransDir_ >= 0)
+                    ? static_cast<int>(easeOutCubic(p) * (SCREEN_W + barW)) - barW
+                    : (SCREEN_W - static_cast<int>(easeOutCubic(p) * (SCREEN_W + barW)));
+                fillRect(renderer_, barX, 74, barW, 3,
+                         SDL_Color{accentBright_.r, accentBright_.g, accentBright_.b, static_cast<Uint8>(fade * 210.0)});
+            }
+        }
+        // 2. Tactile Expanding Click / Press Ripples (60 FPS!)
+        for (auto it = clickRipples_.begin(); it != clickRipples_.end(); ) {
+            Uint32 el = (now >= it->startTick) ? (now - it->startTick) : 0;
+            const Uint32 rDur = (g_effectsMode == 3) ? 310 : 230;
+            if (el >= rDur) {
+                it = clickRipples_.erase(it);
+                continue;
+            }
+            double t = static_cast<double>(el) / static_cast<double>(rDur);
+            double ease = easeOutCubic(t);
+            int rad = 10 + static_cast<int>(ease * (g_effectsMode == 3 ? 58.0 : 42.0));
+            Uint8 ringA = static_cast<Uint8>((1.0 - t) * 165.0);
+            Uint8 fillA = static_cast<Uint8>((1.0 - t) * 38.0);
+            SDL_Color col = it->isBack ? COL_TEXT_MUTED : accent_;
+            fillCircle(renderer_, it->x, it->y, std::max(4, rad / 2), SDL_Color{col.r, col.g, col.b, fillA});
+            strokeCircle(renderer_, it->x, it->y, rad, 2, SDL_Color{col.r, col.g, col.b, ringA});
+            ++it;
+        }
     }
 
     void renderToast() {

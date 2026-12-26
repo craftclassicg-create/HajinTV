@@ -28,7 +28,7 @@ ROMFS		:=	romfs
 #---------------------------------------------------------------------------------
 export APP_TITLE	:=	HajinTV
 export APP_AUTHOR	:=	Hajin
-export APP_VERSION	:=	5.1.1
+export APP_VERSION	:=	5.2.0
 ICON		:=	icon.jpg
 
 #---------------------------------------------------------------------------------

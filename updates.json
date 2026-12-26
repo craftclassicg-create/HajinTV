@@ -1,9 +1,28 @@
 {
-  "latest_version": "5.1.1",
+  "latest_version": "5.2.0",
   "required": true,
-  "published_at": "2026-12-25",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v5.1.1/HajinTV.nro",
+  "published_at": "2026-12-26",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v5.2.0/HajinTV.nro",
   "releases": [
+    {
+      "version": "5.2.0",
+      "date": "2026-12-26",
+      "title": "Polimento Real Switch OLED: Layouts 100%, Tema & Cores Limpo, Cantos & Fonte OLED + Auto-Update",
+      "novidades": [
+        "Motor de imagens reescrito com std::fopen + decodificador FFmpeg direto: artes romfs:/ (Matcha Aris, Veltrium Silk, 10 Layouts) e capas sdmc:/ agora carregam de verdade no Switch OLED (sem blocos vermelhos)",
+        "Aba 'Tema & Cores' redesenhada: mais limpa, suave e espaçosa (removidos blocos redundantes e ampliados os cards de 13 Temas e 10 Layouts)",
+        "Tipografia aprimorada para Switch OLED + cantos arredondados contínuos em todos os botões e cards",
+        "Novos efeitos táteis ao clicar/tocar (ondas 60 FPS) e transições suaves ao abrir ou voltar de páginas",
+        "Auto-update aprimorado ao reabrir o app (anti-cache + retry Wi-Fi) + banner 'NOVA ATUALIZAÇÃO DISPONÍVEL' e selo 'NOVA' em Versões Anteriores"
+      ],
+      "correcoes": [
+        "Removidos todos os símbolos que renderizavam como caixinhas [X] no Switch",
+        "Todos os 10 Layouts customizados do Catálogo agora funcionam com navegação [◀/▶], categorias [▲/▼] e atalho [A] para Configurar Listas"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp, source/m3u.hpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "5.1.1",
       "date": "2026-12-25",
