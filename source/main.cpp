@@ -5567,8 +5567,10 @@ private:
                            [&](const hajin::PlaylistSource& p) { return p.location == chosen.location; }),
             remotePlaylists_.end());
         hajin::saveRemotePlaylists(remotePlaylists_);
+        hajin::removeUrlFromLinksTxt(chosen.location);
         refreshAllPlaylists();
-        setToast(std::string(tr("Link removido: ", "Link removed: ")) + chosen.name);
+        if (playlists_.empty()) focusPane_ = FocusPane::Groups;
+        setToast(std::string(tr("Lista removida: ", "Playlist removed: ")) + chosen.name);
     }
 
     void switchTab(AppTab newTab, bool pushHistory = true) {
@@ -7834,10 +7836,12 @@ private:
                                     "Movies & Series URL cleared. Click Save & Load."));
                     }
                 } else if (focusPane_ == FocusPane::Items) {
-                    editSelectedPlaylistHeaders();
+                    deleteSelectedRemotePlaylist();
                 }
-            } else if (kDown & HidNpadButton_Minus && focusPane_ == FocusPane::Items) {
+            } else if ((kDown & HidNpadButton_Minus) && focusPane_ == FocusPane::Items) {
                 deleteSelectedRemotePlaylist();
+            } else if (((kDown & HidNpadButton_ZL) || (kDown & HidNpadButton_ZR)) && focusPane_ == FocusPane::Items) {
+                editSelectedPlaylistHeaders();
             }
             return true;
         }
@@ -9377,13 +9381,18 @@ private:
                     }
                     return;
                 }
-            } else if (tx >= 674 && tx <= 1256 && ty >= 122) {
-                int rel = (ty - 122) / 64;
+            } else if (tx >= 674 && tx <= 1256 && ty >= 142) {
+                int rel = (ty - 142) / 64;
                 int idx = listScroll_ + rel;
                 if (idx >= 0 && idx < static_cast<int>(playlists_.size())) {
                     focusPane_ = FocusPane::Items;
                     selectedListIdx_ = idx;
-                    startLoadingPlaylist(playlists_[idx]);
+                    // Tapping the right red "Excluir" pill deletes that playlist directly!
+                    if (tx >= 1114 && tx <= 1244 && !playlists_[idx].isLocal) {
+                        deleteSelectedRemotePlaylist();
+                    } else {
+                        startLoadingPlaylist(playlists_[idx]);
+                    }
                 }
             }
             return;
@@ -9784,7 +9793,7 @@ private:
         fillRect(renderer_, 0, SCREEN_H - 48, SCREEN_W, 1, COL_BORDER);
 
         // Left: Floating Index / Status Capsule (cornerRadius = 17, height = 34)
-        std::string idxText = rightHint.empty() ? "HajinTV v5.1.0" : rightHint;
+        std::string idxText = rightHint.empty() ? "HajinTV v5.1.1" : rightHint;
         int iw = std::clamp(text_.measureWidth(text_.small(), idxText) + 28, 112, 270);
         int iy = SCREEN_H - 41;
         fillRoundedRect(renderer_, 20, iy, iw, 34, 17, COL_SURFACE);
@@ -10265,7 +10274,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v5.1.0");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v5.1.1");
             return;
         }
 
@@ -10295,7 +10304,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin 🛡", "[-] Admin Login 🛡"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v5.1.0");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v5.1.1");
             return;
         }
 
@@ -10329,7 +10338,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] ✓ Aprovar   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Excluir   [ZL/ZR] Usuários",
-                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v5.1.0");
+                            "[A] ✓ Approve   [Y] 🙈 Spoiler   [X] 🏷 Tag   [-] 🗑 Delete   [ZL/ZR] Users"), "HajinTV v5.1.1");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -10356,7 +10365,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] ⏳ Penalidade Dias (1/3/7/15/30d)   [Y] 🚫 Banir/Desbanir   [X] 🏷 Tag   [-] ⚠ Aviso   [ZL/ZR] Comentários",
-                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v5.1.0");
+                            "[A] ⏳ Mute Days (1/3/7/15/30d)   [Y] 🚫 Ban/Unban   [X] 🏷 Tag   [-] ⚠ Warn   [ZL/ZR] Comments"), "HajinTV v5.1.1");
         }
     }
 
@@ -10617,7 +10626,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v5.1.0");
+            "HajinTV v5.1.1");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -10914,7 +10923,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v5.1.0");
+            "HajinTV v5.1.1");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -10972,7 +10981,7 @@ private:
                           "Add your Channels URL in Manage Sources or check your console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v5.1.0");
+                         "HajinTV v5.1.1");
             return;
         }
 
@@ -11092,7 +11101,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v5.1.0");
+                     "HajinTV v5.1.1");
     }
 
     // =========================================================================
@@ -11697,7 +11706,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [A] Abrir   [Y] Fav   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [A] Open   [Y] Fav   [-] Next Layout   [X] Menu"),
-                     "HajinTV v5.1.0");
+                     "HajinTV v5.1.1");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -11901,14 +11910,14 @@ private:
             // ROW 1 (LOGO ABAIXO!): Todo o Catálogo — Temas & Ranking (12 categorias: Filmes, Séries, 2026, Desenho, Terror, Comédia...)
             text_.draw(text_.body(), tr("Catálogo — Temas & Ranking (12 categorias com [ZL/ZR])", "Catalog — Themes & Ranking (12 themes w/ [ZL/ZR])"), 28, nextRowY, COL_TEXT);
 
-            struct CatCardSpec { const char* pt; const char* en; const char* icon; SDL_Color colA; SDL_Color colB; };
+            struct CatCardSpec { const char* pt; const char* en; const char* icon; SDL_Color tint; };
             static const CatCardSpec specs[6] = {
-                {"★ Melhores",  "★ Top Rated", "★", {245, 168,  18, 255}, {214,  88,  16, 255}},
-                {"Séries 2026", "2026 Picks",  "26",{ 14, 198, 212, 255}, {  0, 118, 218, 255}},
-                {"Séries",      "Series",      "S", {168,  66, 228, 255}, { 88,  92, 232, 255}},
-                {"Desenho",     "Cartoons",    "D", {252, 138,  32, 255}, {234,  68, 142, 255}},
-                {"Terror",      "Horror",      "T", {218,  38,  64, 255}, { 88,  16,  42, 255}},
-                {"Comédia",     "Comedy",      "C", { 16, 185, 148, 255}, {  8, 124, 178, 255}}
+                {"★ Melhores",  "★ Top Rated", "★",  {214, 158,  52, 255}},
+                {"Séries 2026", "2026 Picks",  "26", { 84, 152, 232, 255}},
+                {"Séries",      "Series",      "S",  {136, 118, 224, 255}},
+                {"Desenho",     "Cartoons",    "D",  {224, 128, 112, 255}},
+                {"Terror",      "Horror",      "T",  {184,  88, 102, 255}},
+                {"Comédia",     "Comedy",      "C",  { 68, 174, 154, 255}}
             };
 
             int catCardY = nextRowY + 26;
@@ -11916,24 +11925,34 @@ private:
                 int cx = 28 + i * 206;
                 int cy = catCardY;
                 int cw = 194;
-                int chH = 84;
+                int chH = 82;
                 bool sel = (catalogHubRow_ == 1 && catalogCatCardIdx_ == i);
 
-                if (sel) cy -= uiLift(6);
-                drawSoftCardShadow(renderer_, cx, cy, cw, chH, 20);
-                fillGradientRoundedRect(renderer_, cx, cy, cw, chH, 20, specs[i].colA, specs[i].colB);
+                if (sel) cy -= uiLift(5);
+                drawSoftCardShadow(renderer_, cx, cy, cw, chH, 18);
+                SDL_Color subtleBg = sel
+                    ? mixColor(COL_CARD_FOCUS, specs[i].tint, g_lightTheme ? 0.12 : 0.20)
+                    : mixColor(COL_CARD, specs[i].tint, g_lightTheme ? 0.04 : 0.08);
+                fillRoundedRect(renderer_, cx, cy, cw, chH, 18, subtleBg);
 
                 if (sel) {
-                    drawFocusEffect(renderer_, cx, cy, cw, chH, 20, specs[i].colA, COL_WHITE, uiPulse(now, 220.0));
+                    drawFocusEffect(renderer_, cx, cy, cw, chH, 18, accent_, accentBright_, uiPulse(now, 220.0));
+                } else {
+                    strokeRoundedRect(renderer_, cx, cy, cw, chH, 18, COL_BORDER);
                 }
 
-                // Frosted circular badge icon + crisp white bold typography
-                fillCircle(renderer_, cx + 30, cy + 42, 17, SDL_Color{255, 255, 255, 58});
-                text_.draw(text_.body(), specs[i].icon, cx + 30, cy + 32, COL_WHITE, 0, true);
+                // Subtle thin muted left indicator bar + soft pastel circular icon badge
+                SDL_Color softTone = mixColor(specs[i].tint, accent_, 0.25);
+                fillRoundedRect(renderer_, cx + 10, cy + 20, 3, chH - 40, 2,
+                                sel ? accent_ : mixColor(COL_BORDER, softTone, 0.55));
+                SDL_Color badgeBg = mixColor(COL_PANEL, softTone, g_lightTheme ? 0.20 : 0.30);
+                SDL_Color iconFg  = g_lightTheme ? mixColor(softTone, COL_TEXT, 0.32) : mixColor(softTone, COL_WHITE, 0.35);
+                fillCircle(renderer_, cx + 38, cy + chH / 2, 18, badgeBg);
+                text_.draw(text_.small(), specs[i].icon, cx + 38, cy + chH / 2 - 9, iconFg, 0, true);
 
-                text_.draw(text_.heading(), isEn() ? specs[i].en : specs[i].pt, cx + 56, cy + 22, COL_WHITE, cw - 64);
+                text_.draw(text_.body(), isEn() ? specs[i].en : specs[i].pt, cx + 64, cy + 20, COL_TEXT, cw - 72);
                 std::string cnt = std::to_string(catCounts_[i]) + tr(" títulos", " titles");
-                text_.draw(text_.small(), cnt, cx + 56, cy + 50, SDL_Color{255, 255, 255, 220}, cw - 64);
+                text_.draw(text_.small(), cnt, cx + 64, cy + 48, COL_TEXT_DIM, cw - 72);
             }
             nextRowY = catCardY + 96;
 
@@ -11998,7 +12017,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v5.1.0");
+                         "HajinTV v5.1.1");
             return;
         }
 
@@ -12231,7 +12250,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v5.1.0");
+                         "HajinTV v5.1.1");
             return;
         }
 
@@ -12801,7 +12820,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v5.1.0");
+                     "HajinTV v5.1.1");
     }
 
     void renderHistoryTab() {
@@ -12947,7 +12966,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v5.1.0");
+                     "HajinTV v5.1.1");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -13506,7 +13525,7 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v5.1.0");
+                         "HajinTV v5.1.1");
             return;
         }
 
@@ -13556,7 +13575,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Menu Neumórfico   [Y] Claro/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] Neumorphic Menu   [Y] Light/Dark   [-] Defaults"),
-                         "HajinTV v5.1.0");
+                         "HajinTV v5.1.1");
             return;
         }
 
@@ -13617,7 +13636,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Aplicar   [X] Ver Quadro Aris no Menu   [Y] Branco/Preto   [-] Padrão",
                             "[D-Pad] Browse   [A] Apply   [X] See Full Aris Board in Menu   [Y] White/Black   [-] Defaults"),
-                         "HajinTV v5.1.0");
+                         "HajinTV v5.1.1");
             return;
         }
 
@@ -13673,7 +13692,7 @@ private:
 
         renderFooter(tr("[Setas] Navegar   [A] Editar/Aplicar   [B] Voltar Menu   [Y] Branco/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Edit/Apply   [B] Back   [Y] White/Black   [-] Defaults   [X] Menu"),
-                     "HajinTV v5.1.0");
+                     "HajinTV v5.1.1");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -14054,7 +14073,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] 🙈 Denunciar Spoiler   [-] 🚩 Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v5.1.0");
+                            "[Y] Comment   [A] Open Spoiler   [X] 🙈 Report Spoiler   [-] 🚩 Report   [ZR/B] Episodes"), "HajinTV v5.1.1");
             return;
         }
 
@@ -14338,20 +14357,34 @@ private:
                 if (isActive) {
                     drawBadge(renderer_, text_, tr("ATIVA", "ACTIVE"), bx, lyRow + 7, accent_, COL_WHITE, bx);
                 }
-                text_.draw(text_.body(), p.name, bx + 4, lyRow + 7, COL_TEXT, rx + rw - bx - 24);
-                text_.draw(text_.small(), p.location, rx + 26, lyRow + 32, COL_TEXT_MUTED, rw - 52);
+                int rightReserve = p.isLocal ? 24 : 132;
+                text_.draw(text_.body(), p.name, bx + 4, lyRow + 7, COL_TEXT, rx + rw - bx - rightReserve);
+                text_.draw(text_.small(), p.location, rx + 26, lyRow + 32, COL_TEXT_MUTED, rw - rightReserve - 16);
+
+                // Clear clickable red "Excluir [Y]" button on every saved URL list!
+                if (!p.isLocal) {
+                    int dx = rx + rw - 126;
+                    int dy = lyRow + 12;
+                    int dw = 100;
+                    int dh = 32;
+                    fillRoundedRect(renderer_, dx, dy, dw, dh, 16,
+                                    isSel ? COL_LIVE_RED : SDL_Color{235, 64, 64, 34});
+                    strokeRoundedRect(renderer_, dx, dy, dw, dh, 16, COL_LIVE_RED);
+                    text_.draw(text_.small(), tr("Excluir [Y]", "Delete [Y]"),
+                               dx + dw / 2, dy + 7, isSel ? COL_WHITE : COL_LIVE_RED, dw - 8, true);
+                }
 
                 lyRow += 64;
             }
         }
 
         // Bottom-Left hint pill + Bottom-Right "(B) Voltar" pill (matching Switch app!)
-        drawSoftCardShadow(renderer_, 24, 654, 420, 42, 12);
-        fillRoundedRect(renderer_, 24, 654, 420, 42, 12, COL_SURFACE);
-        strokeRoundedRect(renderer_, 24, 654, 420, 42, 12, COL_BORDER);
-        text_.draw(text_.small(), tr("[A] Editar / Carregar   •   [Y] Limpar   •   [X] Menu",
-                                     "[A] Edit / Load   •   [Y] Clear   •   [X] Menu"),
-                   42, 666, COL_TEXT_MUTED, 390);
+        drawSoftCardShadow(renderer_, 24, 654, 490, 42, 12);
+        fillRoundedRect(renderer_, 24, 654, 490, 42, 12, COL_SURFACE);
+        strokeRoundedRect(renderer_, 24, 654, 490, 42, 12, COL_BORDER);
+        text_.draw(text_.small(), tr("[A] Editar / Carregar   •   [Y] Limpar / Excluir   •   [X] Menu",
+                                     "[A] Edit / Load   •   [Y] Clear / Delete   •   [X] Menu"),
+                   42, 666, COL_TEXT_MUTED, 460);
 
         drawSoftCardShadow(renderer_, SCREEN_W - 172, 654, 148, 42, 21);
         fillRoundedRect(renderer_, SCREEN_W - 172, 654, 148, 42, 21, COL_SURFACE);

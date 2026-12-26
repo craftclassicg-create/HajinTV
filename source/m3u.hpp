@@ -457,7 +457,14 @@ inline bool endsWithIgnoreCase(const std::string& str, const char* suffix) {
 }
 
 inline bool isHttpUrl(const std::string& loc) {
-    return startsWithIgnoreCase(loc, "http://") || startsWithIgnoreCase(loc, "https://");
+    size_t hostStart = 0;
+    if (startsWithIgnoreCase(loc, "http://")) hostStart = 7;
+    else if (startsWithIgnoreCase(loc, "https://")) hostStart = 8;
+    else return false;
+    if (loc.size() <= hostStart + 2) return false;
+    size_t slash = loc.find('/', hostStart);
+    std::string host = (slash == std::string::npos) ? loc.substr(hostStart) : loc.substr(hostStart, slash - hostStart);
+    return host.find('.') != std::string::npos || host.find(':') != std::string::npos || host == "localhost";
 }
 
 inline void ensureDirectories() {
@@ -1129,7 +1136,12 @@ inline std::vector<PlaylistSource> loadSavedRemotePlaylists() {
                 PlaylistSource src;
                 src.name = trim(cols[0]);
                 src.location = trim(cols[1]);
-                src.isLocal = !isHttpUrl(src.location);
+                if (startsWithIgnoreCase(src.location, "http://") || startsWithIgnoreCase(src.location, "https://")) {
+                    if (!isHttpUrl(src.location)) continue; // Auto-clean invalid bare "https://" entries!
+                    src.isLocal = false;
+                } else {
+                    src.isLocal = true;
+                }
                 if (cols.size() >= 3) src.userAgent = trim(cols[2]);
                 if (cols.size() >= 4) src.referer = trim(cols[3]);
                 if (src.name.empty()) src.name = derivePlaylistName(src.location);
@@ -1173,13 +1185,38 @@ inline bool saveRemotePlaylists(const std::vector<PlaylistSource>& remotes) {
     std::ofstream f(PLAYLISTS_FILE, std::ios::out | std::ios::trunc);
     if (!f.is_open()) return false;
     for (const auto& p : remotes) {
-        if (p.isLocal) continue;
+        if (p.isLocal || !isHttpUrl(p.location)) continue;
         f << sanitizeTsvField(p.name) << '\t'
           << sanitizeTsvField(p.location) << '\t'
           << sanitizeTsvField(p.userAgent) << '\t'
           << sanitizeTsvField(p.referer) << '\n';
     }
     return true;
+}
+
+inline void removeUrlFromLinksTxt(const std::string& targetUrl) {
+    std::ifstream in(LINKS_TXT_FILE);
+    if (!in.is_open()) return;
+    std::vector<std::string> kept;
+    std::string line;
+    bool changed = false;
+    while (std::getline(in, line)) {
+        std::string t = trim(line);
+        std::string loc = t;
+        size_t sep = t.find('|');
+        if (sep != std::string::npos && !isHttpUrl(t.substr(0, sep))) {
+            loc = trim(t.substr(sep + 1));
+        }
+        if (loc == targetUrl) {
+            changed = true;
+            continue;
+        }
+        kept.push_back(line);
+    }
+    in.close();
+    if (!changed) return;
+    std::ofstream out(LINKS_TXT_FILE, std::ios::out | std::ios::trunc);
+    for (const auto& k : kept) out << k << '\n';
 }
 
 inline std::string makeSeriesFavoriteKey(const std::string& seriesName) {
@@ -2221,12 +2258,14 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
     std::string raw;
     std::string err;
 
-    // 1. Load Channels Source (supports Saimo base URL -> canais.txt OR direct .m3u/.m3u8 link)
+    // 1. Load Channels Source (supports direct .m3u/.m3u8/query URLs, Saimo canais.txt portal, AND smart fallback!)
     if (!cfg.channelsSourceUrl.empty() && isHttpUrl(cfg.channelsSourceUrl) &&
         !(cancelFlag && cancelFlag->load())) {
         if (progressCb) progressCb("Carregando canais ao vivo...");
-        if (endsWithIgnoreCase(cfg.channelsSourceUrl, ".m3u") ||
-            endsWithIgnoreCase(cfg.channelsSourceUrl, ".m3u8")) {
+        bool directM3u = endsWithIgnoreCase(cfg.channelsSourceUrl, ".m3u") ||
+                         endsWithIgnoreCase(cfg.channelsSourceUrl, ".m3u8") ||
+                         cfg.channelsSourceUrl.find('?') != std::string::npos;
+        if (directM3u) {
             if (fetchWithHandle(curl, cfg.channelsSourceUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err, cancelFlag)) {
                 auto chs = parseM3UContent(raw, favorites);
                 outChannels.reserve(outChannels.size() + chs.size());
@@ -2238,22 +2277,51 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
             std::string chUrl = endsWithIgnoreCase(cfg.channelsSourceUrl, ".txt")
                                     ? cfg.channelsSourceUrl
                                     : (ensureTrailingSlash(cfg.channelsSourceUrl) + "canais.txt");
+            bool loadedCh = false;
             if (fetchWithHandle(curl, chUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err, cancelFlag)) {
-                auto chs = parseSaimoChannelsTxt(raw, favorites);
-                outChannels.reserve(outChannels.size() + chs.size());
-                outChannels.insert(outChannels.end(),
-                                   std::make_move_iterator(chs.begin()),
-                                   std::make_move_iterator(chs.end()));
+                auto chs = (raw.find("#EXTINF") != std::string::npos || raw.find("#EXTM3U") != std::string::npos)
+                               ? parseM3UContent(raw, favorites)
+                               : parseSaimoChannelsTxt(raw, favorites);
+                if (!chs.empty()) {
+                    loadedCh = true;
+                    outChannels.reserve(outChannels.size() + chs.size());
+                    outChannels.insert(outChannels.end(),
+                                       std::make_move_iterator(chs.begin()),
+                                       std::make_move_iterator(chs.end()));
+                }
+            }
+            // Smart fallback for custom links/portals that don't host /canais.txt
+            if (!loadedCh && !(cancelFlag && cancelFlag->load())) {
+                std::string base = ensureTrailingSlash(cfg.channelsSourceUrl);
+                std::vector<std::string> fallbacks = {cfg.channelsSourceUrl, base + "lista.m3u", base + "lista.m3u8", base + "canais.m3u"};
+                for (const auto& fb : fallbacks) {
+                    if (fb == chUrl) continue;
+                    std::string fbRaw, fbErr;
+                    if (fetchWithHandle(curl, fb, cfg.defaultUserAgent, cfg.defaultReferer, fbRaw, fbErr, cancelFlag)) {
+                        auto chs = (fbRaw.find("#EXTINF") != std::string::npos || fbRaw.find("#EXTM3U") != std::string::npos)
+                                       ? parseM3UContent(fbRaw, favorites)
+                                       : parseSaimoChannelsTxt(fbRaw, favorites);
+                        if (!chs.empty()) {
+                            loadedCh = true;
+                            err.clear();
+                            outChannels.reserve(outChannels.size() + chs.size());
+                            outChannels.insert(outChannels.end(),
+                                               std::make_move_iterator(chs.begin()),
+                                               std::make_move_iterator(chs.end()));
+                            break;
+                        }
+                    }
+                }
             }
             // Release canais.txt raw buffer before downloading epg.json
             std::string().swap(raw);
 
             // Also fetch EPG / Sports Events guide (epg.json) from the same Channels base!
-            if (!endsWithIgnoreCase(cfg.channelsSourceUrl, ".txt") && !(cancelFlag && cancelFlag->load())) {
+            if (loadedCh && !endsWithIgnoreCase(cfg.channelsSourceUrl, ".txt") && !(cancelFlag && cancelFlag->load())) {
                 if (progressCb) progressCb("Carregando guia de eventos e jogos ao vivo...");
-                std::string epgRaw;
+                std::string epgRaw, epgErr;
                 if (fetchWithHandle(curl, ensureTrailingSlash(cfg.channelsSourceUrl) + "epg.json",
-                                    cfg.defaultUserAgent, cfg.defaultReferer, epgRaw, err, cancelFlag)) {
+                                    cfg.defaultUserAgent, cfg.defaultReferer, epgRaw, epgErr, cancelFlag)) {
                     parseSaimoEpgJson(epgRaw, outVodIndex.epgBySlug);
                 }
                 std::string().swap(epgRaw);
@@ -2262,11 +2330,13 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
         std::string().swap(raw);
     }
 
-    // 2. Load Movies & Series Source (supports Saimo base URL -> indice.txt/filmes-*.txt/series-*.txt OR direct .m3u)
+    // 2. Load Movies & Series Source (supports direct .m3u/.m3u8/query URLs, Saimo indice.txt portal, AND smart fallback!)
     if (!cfg.vodSourceUrl.empty() && isHttpUrl(cfg.vodSourceUrl) &&
         !(cancelFlag && cancelFlag->load())) {
-        if (endsWithIgnoreCase(cfg.vodSourceUrl, ".m3u") ||
-            endsWithIgnoreCase(cfg.vodSourceUrl, ".m3u8")) {
+        bool directVodM3u = endsWithIgnoreCase(cfg.vodSourceUrl, ".m3u") ||
+                            endsWithIgnoreCase(cfg.vodSourceUrl, ".m3u8") ||
+                            cfg.vodSourceUrl.find('?') != std::string::npos;
+        if (directVodM3u) {
             if (progressCb) progressCb("Carregando lista de filmes e séries...");
             if (fetchWithHandle(curl, cfg.vodSourceUrl, cfg.defaultUserAgent, cfg.defaultReferer, raw, err, cancelFlag)) {
                 auto chs = parseM3UContent(raw, favorites);
@@ -2282,7 +2352,28 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
 
             if (progressCb) progressCb("Baixando índice do catálogo VOD...");
             std::string indexRaw;
-            if (fetchWithHandle(curl, vodBase + "indice.txt", cfg.defaultUserAgent, cfg.defaultReferer, indexRaw, err, cancelFlag)) {
+            bool gotVodIndex = fetchWithHandle(curl, vodBase + "indice.txt", cfg.defaultUserAgent, cfg.defaultReferer, indexRaw, err, cancelFlag);
+            if (!gotVodIndex && !(cancelFlag && cancelFlag->load())) {
+                // Smart fallback: try direct M3U or common VOD filenames
+                std::vector<std::string> vodFallbacks = {cfg.vodSourceUrl, vodBase + "filmes.m3u", vodBase + "lista.m3u", vodBase + "vod.m3u"};
+                for (const auto& fb : vodFallbacks) {
+                    std::string fbRaw, fbErr;
+                    if (fetchWithHandle(curl, fb, cfg.defaultUserAgent, cfg.defaultReferer, fbRaw, fbErr, cancelFlag)) {
+                        if (fbRaw.find("#EXTINF") != std::string::npos || fbRaw.find("#EXTM3U") != std::string::npos) {
+                            auto chs = parseM3UContent(fbRaw, favorites);
+                            if (!chs.empty()) {
+                                err.clear();
+                                outChannels.reserve(outChannels.size() + chs.size());
+                                outChannels.insert(outChannels.end(),
+                                                   std::make_move_iterator(chs.begin()),
+                                                   std::make_move_iterator(chs.end()));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (gotVodIndex) {
                 std::vector<std::string> letters;
                 size_t estMovies = 0;
                 size_t estSeries = 0;
@@ -2518,7 +2609,11 @@ inline bool loadConfiguredSources(const AppConfig& cfg,
     outVodIndex.seriesRefs.shrink_to_fit();
 
     if (outChannels.empty() && outVodIndex.seriesRefs.empty()) {
-        errorOut = err.empty() ? "Nenhum conteúdo encontrado nos endereços informados." : err;
+        if (err.find("404") != std::string::npos) {
+            errorOut = "Link não encontrado (HTTP 404). Verifique se o endereço existe e está digitado corretamente.";
+        } else {
+            errorOut = err.empty() ? "Nenhum conteúdo encontrado nos endereços informados." : err;
+        }
         return false;
     }
     return true;
@@ -2659,7 +2754,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "5.1.0";
+constexpr const char* APP_CURRENT_VERSION = "5.1.1";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2865,6 +2960,14 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"5.1.1", "2026-12-25", "Capa Oficial no Switch (icon.jpg), Exclusão de Listas, Links Inteligentes & Categorias Sutis",
+         {"Adicionada capa/ícone oficial do HajinTV (icon.jpg 256x256) embutida no HajinTV.nro para aparecer perfeitamente no Sphaira e Homebrew Menu!",
+          "Botão visível 'Excluir [Y]' em cada lista salva em 'Minhas Listas M3U & SD' — funciona com 1 toque na tela ou apertando [Y] / [-] no Joy-Con!",
+          "Carregamento inteligente de links: suporta URLs diretas .m3u/.m3u8, links Xtream com parâmetros (?username=...), portais e fallback automático + limpeza de links vazios ('https://')",
+          "Cards de categorias do Catálogo (Melhores, Séries 2026, Séries, Desenho, Terror, Comédia) redesenhados com visual sutil, elegante e 100% harmonizado com o tema ativo"},
+         {"Corrigido problema que impedia deletar listas salvas na lateral direita e filtrados links incompletos como 'https://'",
+          "Mensagem clara quando um link digitado retorna HTTP 404 (endereço inexistente ou digitado incorretamente)"},
+         {"Arquivos alterados: icon.jpg (novo 256x256 baseline), Makefile, source/m3u.hpp, source/main.cpp, updates.json"}},
         {"5.1.0", "2026-12-13", "Novo Tema & Layout Veltrium Silk Glass (Fundo de Seda Animado + Vidro Fosco)!",
          {"Novo Tema #13 'Veltrium Silk Glass ◈' em Tema & Cores e no Menu (X) -> Configurações Básicas: fundo de ondas de seda líquida gerado pelo Nano Banana (romfs/themes/veltrium_silk.jpg) animado a 60 FPS com tingimento em tempo real pela sua cor de destaque!",
           "Novo Layout #10 'Veltrium Silk Glass' no Catálogo: janela de vidro fosco translúcido sobre as ondas de seda com barra lateral CATÁLOGO/WORKSPACE, cards de vidro em 2 colunas e troca instantânea de cor (Chrome Branco, Ciano, Violeta, Carmesim ou HSV) no rodapé da barra lateral!",

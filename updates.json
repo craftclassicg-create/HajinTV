@@ -1,9 +1,27 @@
 {
-  "latest_version": "5.1.0",
+  "latest_version": "5.1.1",
   "required": true,
-  "published_at": "2026-12-13",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v5.1.0/HajinTV.nro",
+  "published_at": "2026-12-25",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v5.1.1/HajinTV.nro",
   "releases": [
+    {
+      "version": "5.1.1",
+      "date": "2026-12-25",
+      "title": "Capa Oficial no Switch (icon.jpg), Exclusão de Listas, Links Inteligentes & Categorias Sutis",
+      "novidades": [
+        "Capa/ícone oficial do HajinTV (icon.jpg 256x256) embutida no HajinTV.nro para aparecer no Sphaira e Homebrew Menu",
+        "Botão 'Excluir [Y]' visível em cada lista salva em 'Minhas Listas M3U & SD' (funciona por toque ou botão [Y] / [-])",
+        "Carregamento inteligente de links (.m3u, .m3u8, Xtream ?username=..., portais e fallback automático) + limpeza automática de URLs vazias ('https://')",
+        "Cards de categorias (Melhores, Séries 2026, Séries, Desenho, Terror, Comédia) redesenhados com cores sutis harmonizadas ao tema"
+      ],
+      "correcoes": [
+        "Corrigido botão de exclusão de listas na coluna direita e bloqueado salvamento de links incompletos como 'https://'",
+        "Aviso claro quando um endereço digitado retorna HTTP 404"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: icon.jpg, Makefile, source/m3u.hpp, source/main.cpp, updates.json"
+      ]
+    },
     {
       "version": "5.1.0",
       "date": "2026-12-13",
