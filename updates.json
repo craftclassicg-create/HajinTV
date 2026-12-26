@@ -1,9 +1,24 @@
 {
-  "latest_version": "5.2.0",
+  "latest_version": "5.2.1",
   "required": true,
   "published_at": "2026-12-26",
-  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v5.2.0/HajinTV.nro",
+  "download_url": "https://github.com/craftclassicg-create/HajinTV/releases/download/v5.2.1/HajinTV.nro",
   "releases": [
+    {
+      "version": "5.2.1",
+      "date": "2026-12-26",
+      "title": "Correção Definitiva do Auto-Update OTA no Nintendo Switch (Liberação do RomFS)",
+      "novidades": [
+        "Auto-update OTA corrigido no Nintendo Switch: desmonta o romfs (romfsExit) antes de substituir o HajinTV.nro no SD e remonta logo em seguida",
+        "Substituição reforçada com 3 métodos em cascata (rename com backup, remove+rename e cópia binária direta) + normalização automática de sdmc:/"
+      ],
+      "correcoes": [
+        "Corrigido erro 'Não foi possível substituir o arquivo HajinTV.nro no cartão SD' causado pelo bloqueio de arquivo do Horizon OS enquanto o romfs estava montado"
+      ],
+      "diagnostico": [
+        "Arquivos alterados: source/main.cpp, source/m3u.hpp, updates.json, Makefile"
+      ]
+    },
     {
       "version": "5.2.0",
       "date": "2026-12-26",

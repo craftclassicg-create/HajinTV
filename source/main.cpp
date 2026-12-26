@@ -2545,13 +2545,17 @@ struct RepeatTimer {
     }
 };
 
+static bool g_romfsMounted = false;
+
 class HajinApp {
 public:
     bool init(const std::string& selfNroPath = "") {
         if (!selfNroPath.empty() && selfNroPath.size() > 4) {
-            std::string lo = hajin::toLowerAscii(selfNroPath);
+            std::string norm = selfNroPath;
+            if (norm[0] == '/') norm = std::string("sdmc:") + norm;
+            std::string lo = hajin::toLowerAscii(norm);
             if (lo.size() >= 4 && lo.compare(lo.size() - 4, 4, ".nro") == 0) {
-                selfNroPath_ = selfNroPath;
+                selfNroPath_ = norm;
             }
         }
         releaseHistory_ = hajin::getBuiltInReleaseHistory();
@@ -6574,13 +6578,15 @@ private:
         std::string ua = config_.defaultUserAgent;
         std::string targetNro = selfNroPath_;
         std::string tmpNro = targetNro + ".tmp";
+        pendingUpdateTmpPath_ = tmpNro;
 
-        updateWorker_.worker = std::thread([this, url, ua, targetNro, tmpNro]() {
+        updateWorker_.worker = std::thread([this, url, ua, tmpNro]() {
             std::string err;
             bool ok = hajin::downloadFileWithProgress(
                 url, tmpNro, ua, updateWorker_.dlProgress, &updateWorker_.cancel, err);
             if (ok) {
-                ok = hajin::installDownloadedNro(tmpNro, targetNro, err);
+                ok = hajin::verifyNroBinaryFile(tmpNro, err);
+                if (!ok) std::remove(tmpNro.c_str());
             }
             {
                 std::lock_guard<std::mutex> lk(updateWorker_.mtx);
@@ -6649,10 +6655,27 @@ private:
             }
         } else {
             if (ok) {
-                updatePhase_ = UpdatePhase::ReadyToRestart;
-                updateModalOpen_ = true;
-                setToast(tr("Atualização instalada! Pressione [A] para reiniciar.",
-                            "Update installed! Press [A] to restart."), 3200);
+                // CRITICAL FOR NINTENDO SWITCH: romfsInit() holds an open Horizon OS FsFile handle
+                // on the running HajinTV.nro! Unmount RomFS on the main thread before replacing the
+                // .nro so rename/remove/overwrite succeeds cleanly on the SD card, then remount!
+                if (g_romfsMounted) {
+                    romfsExit();
+                    g_romfsMounted = false;
+                }
+                std::string swapErr;
+                bool swapped = hajin::installDownloadedNro(pendingUpdateTmpPath_, selfNroPath_, swapErr);
+                g_romfsMounted = R_SUCCEEDED(romfsInit());
+                if (swapped) {
+                    updatePhase_ = UpdatePhase::ReadyToRestart;
+                    updateModalOpen_ = true;
+                    setToast(tr("Atualização instalada! Pressione [A] para reiniciar.",
+                                "Update installed! Press [A] to restart."), 3200);
+                } else {
+                    updateErrorMsg_ = swapErr;
+                    updatePhase_ = UpdatePhase::Error;
+                    updateModalBtn_ = 1; // Retry
+                    setToast(tr("Falha ao instalar atualização no SD.", "Failed to install update on SD."), 3000);
+                }
             } else {
                 updateErrorMsg_ = err;
                 updatePhase_ = UpdatePhase::Error;
@@ -9812,7 +9835,7 @@ private:
         fillRect(renderer_, 0, SCREEN_H - 48, SCREEN_W, 1, COL_BORDER);
 
         // Left: Floating Index / Status Capsule (cornerRadius = 17, height = 34)
-        std::string idxText = rightHint.empty() ? "HajinTV v5.2.0" : rightHint;
+        std::string idxText = rightHint.empty() ? "HajinTV v5.2.1" : rightHint;
         int iw = std::clamp(text_.measureWidth(text_.small(), idxText) + 28, 112, 270);
         int iy = SCREEN_H - 41;
         fillRoundedRect(renderer_, 20, iy, iw, 34, 17, COL_SURFACE);
@@ -10293,7 +10316,7 @@ private:
             text_.draw(text_.body(), tr("[-] Login Admin", "[-] Admin Login"), cx + 635, cy + 234, COL_WHITE, 0, true);
             text_.draw(text_.small(), tr("Dica Admin: usuário 'admin' • senha 'hajin2026'", "Admin default: 'admin' / 'hajin2026'"),
                        cx + cw / 2, cy + 340, COL_TEXT_DIM, 0, true);
-            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v5.2.0");
+            renderFooter(tr("[A] Login   [Y] Cadastro   [-] Acesso Administrador   [X] Menu", "[A] Sign In   [Y] Register   [-] Admin Login   [X] Menu"), "HajinTV v5.2.1");
             return;
         }
 
@@ -10323,7 +10346,7 @@ private:
             text_.draw(text_.body(), tr("[Y] Sair da Conta", "[Y] Sign Out"), cx + 154, cy + 330, COL_TEXT, 0, true);
             fillRoundedRect(renderer_, cx + 286, cy + 318, 240, 48, 24, SDL_Color{180, 24, 34, 255});
             text_.draw(text_.body(), tr("[-] Login Admin", "[-] Admin Login"), cx + 406, cy + 330, COL_WHITE, 0, true);
-            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v5.2.0");
+            renderFooter(tr("[Y] Sair   [-] Entrar como Admin   [X] Menu", "[Y] Sign Out   [-] Admin Login   [X] Menu"), "HajinTV v5.2.1");
             return;
         }
 
@@ -10357,7 +10380,7 @@ private:
                 text_.draw(text_.heading(), tr("Nenhum comentário na fila ainda.", "No comments in queue yet."), SCREEN_W / 2, 360, COL_TEXT_DIM, 0, true);
             }
             renderFooter(tr("[A] Aprovar   [Y] Spoiler   [X] Tag   [-] Excluir   [ZL/ZR] Usuários",
-                            "[A] Approve   [Y] Spoiler   [X] Tag   [-] Delete   [ZL/ZR] Users"), "HajinTV v5.2.0");
+                            "[A] Approve   [Y] Spoiler   [X] Tag   [-] Delete   [ZL/ZR] Users"), "HajinTV v5.2.1");
         } else {
             int maxShow = 6;
             int start = std::max(0, adminSelectedIdx_ - 2);
@@ -10384,7 +10407,7 @@ private:
                 text_.draw(text_.small(), sub, 48, ry + 42, u.warningMsg.empty() ? COL_TEXT_DIM : COL_GOLD, SCREEN_W - 110);
             }
             renderFooter(tr("[A] Penalidade Dias (1/3/7/15/30d)   [Y] Banir/Desbanir   [X] Tag   [-] Aviso   [ZL/ZR] Comentários",
-                            "[A] Mute Days (1/3/7/15/30d)   [Y] Ban/Unban   [X] Tag   [-] Warn   [ZL/ZR] Comments"), "HajinTV v5.2.0");
+                            "[A] Mute Days (1/3/7/15/30d)   [Y] Ban/Unban   [X] Tag   [-] Warn   [ZL/ZR] Comments"), "HajinTV v5.2.1");
         }
     }
 
@@ -10645,7 +10668,7 @@ private:
         renderFooter(
             tr("[Setas] Navegar   [A] Escolher / Digitar / Enviar   [ZL/ZR] Alternar Lista   [Y] Apagar item   [-] Webhook   [L/R] Abas",
                "[D-Pad] Navigate   [A] Pick / Type / Submit   [ZL/ZR] Switch List   [Y] Delete item   [-] Webhook   [L/R] Tabs"),
-            "HajinTV v5.2.0");
+            "HajinTV v5.2.1");
     }
 
     // SaimoTV-inspired Global Search Tab ("Buscar"): clean pill input, Buscas recentes + Limpar, unified results grid!
@@ -10942,7 +10965,7 @@ private:
         renderFooter(
             tr("[A] Digitar / Abrir   [X] Teclado   [Y] Favorito / Limpar   [ZL/ZR] Filtrar   [L/R] Abas",
                "[A] Type / Open   [X] Keyboard   [Y] Favorite / Clear   [ZL/ZR] Filter   [L/R] Tabs"),
-            "HajinTV v5.2.0");
+            "HajinTV v5.2.1");
     }
 
     // SaimoTV-inspired Sports Events Tab ("Eventos"): Hero match header + Ao vivo agora | Hoje mais tarde | Amanhã!
@@ -11000,7 +11023,7 @@ private:
                           "Add your Channels URL in Manage Sources or check your console date/time."),
                        SCREEN_W / 2, 428, COL_TEXT_DIM, 0, true);
             renderFooter(tr("[L/R] Abas   [X] Pesquisar   [+] Sair", "[L/R] Tabs   [X] Search   [+] Exit"),
-                         "HajinTV v5.2.0");
+                         "HajinTV v5.2.1");
             return;
         }
 
@@ -11120,7 +11143,7 @@ private:
 
         renderFooter(tr("[Setas] Escolher jogo   [A] Ir direto pro Canal Ao Vivo   [X] Buscar   [L/R] Abas   [+] Sair",
                         "[D-Pad] Select match   [A] Jump straight to Live Channel   [X] Search   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v5.2.0");
+                     "HajinTV v5.2.1");
     }
 
     // =========================================================================
@@ -11736,7 +11759,7 @@ private:
                          (isEn() ? UI_LAYOUTS[lay].nameEn : UI_LAYOUTS[lay].namePt) +
                          tr("   [◀/▶] Passar   [▲/▼] Categoria   [A] Abrir   [-] Próximo Layout   [X] Menu",
                             "   [◀/▶] Browse   [▲/▼] Category   [A] Open   [-] Next Layout   [X] Menu"),
-                     "HajinTV v5.2.0");
+                     "HajinTV v5.2.1");
     }
 
     // SaimoTV "On Demand" inspired unified Catalog tab ("Catálogo")!
@@ -12047,7 +12070,7 @@ private:
 
             renderFooter(tr("[Setas] Navegar   [A] Abrir   [Y] Favorito/Remover   [ZL/ZR] Categorias   [X] Buscar   [L/R] Abas",
                             "[D-Pad] Browse   [A] Open   [Y] Fav/Remove   [ZL/ZR] Categories   [X] Search   [L/R] Tabs"),
-                         "HajinTV v5.2.0");
+                         "HajinTV v5.2.1");
             return;
         }
 
@@ -12280,7 +12303,7 @@ private:
 
             renderFooter(tr("[◀/▶] Passar lateral   [A] Abrir/Assistir   [Y] Favoritar (+Rank)   [ZL/ZR] 12 Temas   [-] Lista   [B] Voltar",
                             "[◀/▶] Browse Sideways   [A] Open/Watch   [Y] Favorite (+Rank)   [ZL/ZR] 12 Themes   [-] List   [B] Back"),
-                         "HajinTV v5.2.0");
+                         "HajinTV v5.2.1");
             return;
         }
 
@@ -12850,7 +12873,7 @@ private:
 
         renderFooter(tr("[Esq/Dir] Navegar   [A] Abrir/Assistir   [Y] Remover favorito   [ZL/ZR] Filtro   [L/R] Abas",
                         "[Left/Right] Browse   [A] Open/Watch   [Y] Remove favorite   [ZL/ZR] Filter   [L/R] Tabs"),
-                     "HajinTV v5.2.0");
+                     "HajinTV v5.2.1");
     }
 
     void renderHistoryTab() {
@@ -12996,7 +13019,7 @@ private:
 
         renderFooter(tr("[A] Continuar assistindo   [Y] Assistir do início   [-] Remover   [L/R] Abas   [+] Sair",
                         "[A] Resume watching   [Y] Play from start   [-] Remove   [L/R] Tabs   [+] Exit"),
-                     "HajinTV v5.2.0");
+                     "HajinTV v5.2.1");
     }
 
     void renderVisualTab(Uint32 now) {
@@ -13528,13 +13551,13 @@ private:
 
             renderFooter(tr("[Setas] Escolher Estilo   [A] Aplicar Abertura   [Y] Testar Tela Cheia   [B] Voltar   [-] Padrão   [X] Menu",
                             "[D-Pad] Browse Styles   [A] Apply Splash   [Y] Test Fullscreen   [B] Back   [-] Defaults   [X] Menu"),
-                         "HajinTV v5.2.0");
+                         "HajinTV v5.2.1");
             return;
         }
 
         renderFooter(tr("[Setas] Navegar   [A] Aplicar   [B] Voltar   [Y] Claro/Preto   [-] Padrão   [X] Menu",
                         "[D-Pad] Browse   [A] Apply   [B] Back   [Y] Light/Dark   [-] Defaults   [X] Menu"),
-                     "HajinTV v5.2.0");
+                     "HajinTV v5.2.1");
     }
 
     void renderMediaTab(Uint32 now) {
@@ -13915,7 +13938,7 @@ private:
                 }
             }
             renderFooter(tr("[Y] Comentar   [A] Abrir Spoiler   [X] Denunciar Spoiler   [-] Denunciar   [ZR/B] Episódios",
-                            "[Y] Comment   [A] Open Spoiler   [X] Report Spoiler   [-] Report   [ZR/B] Episodes"), "HajinTV v5.2.0");
+                            "[Y] Comment   [A] Open Spoiler   [X] Report Spoiler   [-] Report   [ZR/B] Episodes"), "HajinTV v5.2.1");
             return;
         }
 
@@ -15312,6 +15335,7 @@ private:
 
     UpdateWorker updateWorker_;
     std::string selfNroPath_ = hajin::DEFAULT_NRO_PATH;
+    std::string pendingUpdateTmpPath_;
     std::vector<hajin::ReleaseNoteEntry> releaseHistory_;
     hajin::UpdateManifest latestManifest_;
     UpdatePhase updatePhase_ = UpdatePhase::Idle;
@@ -15342,7 +15366,7 @@ int main(int argc, char* argv[]) {
 
     socketInitializeDefault();
     plInitialize(PlServiceType_User);
-    bool romfsOk = R_SUCCEEDED(romfsInit());
+    g_romfsMounted = R_SUCCEEDED(romfsInit());
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
         {
@@ -15355,7 +15379,10 @@ int main(int argc, char* argv[]) {
         }
 
     curl_global_cleanup();
-    if (romfsOk) romfsExit();
+    if (g_romfsMounted) {
+        romfsExit();
+        g_romfsMounted = false;
+    }
     plExit();
     socketExit();
     return 0;

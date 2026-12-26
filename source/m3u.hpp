@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -2754,7 +2755,7 @@ inline bool loadPlaylistChannels(const PlaylistSource& src,
 // ============================================================================
 // OTA Auto-Update System (Mandatory update check, live NRO download & changelog)
 // ============================================================================
-constexpr const char* APP_CURRENT_VERSION = "5.2.0";
+constexpr const char* APP_CURRENT_VERSION = "5.2.1";
 constexpr const char* UPDATE_MANIFEST_URL =
     "https://raw.githubusercontent.com/craftclassicg-create/HajinTV/main/updates.json";
 constexpr const char* DEFAULT_NRO_PATH = "sdmc:/switch/HajinTV/HajinTV.nro";
@@ -2960,6 +2961,11 @@ inline bool parseUpdateManifestJson(const std::string& json, UpdateManifest& out
 
 inline std::vector<ReleaseNoteEntry> getBuiltInReleaseHistory() {
     return {
+        {"5.2.1", "2026-12-26", "Correção Definitiva do Auto-Update OTA no Nintendo Switch (Liberação do RomFS)",
+         {"Corrigido erro 'Não foi possível substituir o arquivo HajinTV.nro no cartão SD' durante o auto-update no Switch: agora o app desmonta o romfs (romfsExit) antes de trocar o .nro no SD e remonta em seguida!",
+          "Substituição do HajinTV.nro reforçada com 3 métodos em cascata (rename com backup, remove+rename e gravação direta em blocos de 64 KB) + normalização automática do caminho sdmc:/ do argv[0]"},
+         {"Corrigido bloqueio de arquivo (FsFile lock) do Horizon OS que impedia substituir o .nro enquanto o romfs estava montado"},
+         {"Arquivos alterados: source/main.cpp, source/m3u.hpp, updates.json, Makefile"}},
         {"5.2.0", "2026-12-26", "Polimento Real Switch OLED: Imagens/Layouts 100%, Tema & Cores Limpo, Cantos & Fonte OLED + Auto-Update",
          {"Motor de imagens reescrito com std::fopen + decodificador FFmpeg direto: todas as artes romfs:/ (Matcha Aris, Veltrium Silk, 10 Layouts) e capas sdmc:/ agora carregam de verdade no Nintendo Switch (adeus quadrados vermelhos!)",
           "Aba 'Tema & Cores' limpa, espaçosa e suave: removidos o bloco redundante 'ESTILO ATUAL' e a faixa repetida de pré-visualização, ampliando os cards de Temas (13) e Layouts (10) no Switch OLED",
@@ -3322,6 +3328,35 @@ inline bool verifyNroBinaryFile(const std::string& path, std::string& errorOut) 
     return true;
 }
 
+inline bool copyFileBinary(const std::string& srcPath, const std::string& dstPath) {
+    FILE* in = std::fopen(srcPath.c_str(), "rb");
+    if (!in) return false;
+    FILE* out = std::fopen(dstPath.c_str(), "wb");
+    if (!out) {
+        std::fclose(in);
+        return false;
+    }
+    std::vector<unsigned char> buf(65536);
+    bool ok = true;
+    while (true) {
+        size_t n = std::fread(buf.data(), 1, buf.size(), in);
+        if (n > 0) {
+            if (std::fwrite(buf.data(), 1, n, out) != n) {
+                ok = false;
+                break;
+            }
+        }
+        if (n < buf.size()) {
+            if (std::ferror(in)) ok = false;
+            break;
+        }
+    }
+    if (std::fflush(out) != 0) ok = false;
+    std::fclose(out);
+    std::fclose(in);
+    return ok;
+}
+
 inline bool installDownloadedNro(const std::string& tmpPath,
                                  const std::string& targetPath,
                                  std::string& errorOut) {
@@ -3329,17 +3364,33 @@ inline bool installDownloadedNro(const std::string& tmpPath,
         std::remove(tmpPath.c_str());
         return false;
     }
+    // 1. Atomic backup + rename (fastest path once RomFS lock is released)
     std::string backupPath = targetPath + ".bak";
     std::remove(backupPath.c_str());
     bool hadExisting = (std::rename(targetPath.c_str(), backupPath.c_str()) == 0);
-    if (std::rename(tmpPath.c_str(), targetPath.c_str()) != 0) {
-        if (hadExisting) std::rename(backupPath.c_str(), targetPath.c_str());
-        std::remove(tmpPath.c_str());
-        errorOut = "Não foi possível substituir o arquivo HajinTV.nro no cartão SD.";
-        return false;
+    if (std::rename(tmpPath.c_str(), targetPath.c_str()) == 0) {
+        if (hadExisting) std::remove(backupPath.c_str());
+        return true;
     }
-    if (hadExisting) std::remove(backupPath.c_str());
-    return true;
+    // 2. Fallback: explicit remove + rename (for Switch FAT32/exFAT edge cases)
+    if (!hadExisting) {
+        std::remove(targetPath.c_str());
+        if (std::rename(tmpPath.c_str(), targetPath.c_str()) == 0) {
+            return true;
+        }
+    }
+    // 3. Final fallback: direct binary stream copy over targetPath
+    if (copyFileBinary(tmpPath, targetPath)) {
+        std::remove(tmpPath.c_str());
+        if (hadExisting) std::remove(backupPath.c_str());
+        return true;
+    }
+    int lastErr = errno;
+    if (hadExisting) std::rename(backupPath.c_str(), targetPath.c_str());
+    std::remove(tmpPath.c_str());
+    errorOut = std::string("Não foi possível substituir ") + targetPath +
+               " (" + (lastErr != 0 ? std::strerror(lastErr) : "arquivo bloqueado") + ").";
+    return false;
 }
 
 // ============================================================================
